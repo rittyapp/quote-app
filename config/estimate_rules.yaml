@@ -1,0 +1,352 @@
+# ============================================================================
+# 見積ルール(価格計算の正本)  (版は下の rule_version)  作成: 2026-10-21
+# ----------------------------------------------------------------------------
+# このファイルの数値 × 図面JSONの「事実」(材質・寸法・穴数…) → 見積価格。
+# 価格はコード(src/quote/estimate.py)が決める。AI は数値を決めない(事実を数えるだけ)。
+#
+# 方針(ユーザー指示 2026-10-21):
+#   ・最初から最後まで「一貫性」を優先。絶対値は補正値(config/corrections.yaml)で人が合わせる
+#   ・値は一般的な市場相場ベース。出典があるものは source に書き、無いものは "general"(一般相場の推定)
+#   ・値を変えたら rule_version を上げ、docs/見積ルール.md の変更履歴に1行書く
+#
+# 価格式(1個あたり):
+#   原価   = 材料費 + 加工費(ロット分は数量で按分) + 外注処理費(ロット分は数量で按分)
+#   売価   = 原価 × 販売係数 × 補正(全体) × 補正(客先) × 補正(加工種別) × 補正(材質) × 補正(図面)
+#   売価は rounding で丸める
+# ============================================================================
+rule_version: "2026.12-r13"
+
+# ---------------------------------------------------------------------------
+# 1. チャージ単価(円/時間)= 協力工場の加工賃(人+機械+協力工場の利益込み)
+#    出典: 関東精密「切削加工の費用相場」(2026閲覧) 汎用旋盤3-6千, NC旋盤5-10千, MC(3軸)5-12千,
+#          5軸10-20千, 平面研削6-12千, 放電5-10千 円/h。地方の協力工場を想定し下〜中位を採用。
+# ---------------------------------------------------------------------------
+charge_rates:                    # r10: Z0095 仕入れ原価実績(100図面)で全体を×0.6(協力工場の実際のチャージに近づけた)
+  LATHE:      3600   # NC旋盤/汎用旋盤
+  SHEET:      3600   # 板金: レーザー/タレパンの切り抜き・穴(r8 general)
+  BEND:       3000   # 板金: ベンダー曲げ(r8 general)
+  WELD:       3300   # 板金: 溶接(TIG/半自動)(r8 general)
+  MILL:       3900   # 汎用フライス(段取り多い角物の外形・面)
+  MACHINING:  4200   # マシニングセンタ(3軸)
+  MACHINING5: 7200  # 5軸(使う時は process_main=machining5)
+  GRIND:      4800   # 平面/円筒研削
+  WEDM:       3000   # ワイヤー放電(無人運転が長いので安め)
+  EDM:        4200   # 形彫・細穴放電
+  RESIN:      3300   # 樹脂切削
+  CUT:        2400   # 切断・板の切り出し(パネルソー/バンドソー)
+  DEBURR:     2400   # バリ取り・仕上げ・洗浄・梱包
+  ASSEMBLY:   2700   # 組立・接着
+  LINING:     5000   # ウレタンライニング(2026-11-06 ユーザー指示: t10×100×100 の体積まで一律60分=5,000円)
+  INSPECTION: 3000   # 検査・検査表作成
+
+# process_main → 主に使うチャージ
+main_rate:
+  mill: MACHINING
+  lathe: LATHE
+  lathe+mill: LATHE        # 旋盤分。フライス追加分は items 側で MACHINING を使う
+  machining5: MACHINING5
+  resin: RESIN
+  grind: GRIND
+  sheet_cut: CUT
+  sheet_flat: SHEET        # 板金板物(曲げなし。均一の板厚・レーザー等の切り抜き)  r8
+  sheet_bend: SHEET        # 板金曲げ加工(均一の板厚・内R/外Rの指定なしの曲げ)。曲げは BEND  r8
+  sheet_weld: SHEET        # 板金溶接(板金部品を溶接して組む)。溶接は WELD  r8
+  assembly: ASSEMBLY
+  other: MACHINING
+
+# ---------------------------------------------------------------------------
+# 2. 加工時間(分)。「数えられる特徴 × 単位時間」で積み上げる
+#    per_lot = 1ロット1回(数量で按分) / per_part = 1個ごと
+# ---------------------------------------------------------------------------
+time:
+  # 細い穴・深い穴(2026-10-29 ユーザー指示)。時間は分。材質・大きさの係数は掛けない(指示の数字そのまま)
+  small_holes:
+    edm_max_dia: 0.5            # φ0.5以下の微細孔は原則 放電(EDM) …
+    edm_min_ld: 5               # … ただし深さが穴径の5倍未満(5D未満)ならキリで加工
+    drill_tiers:                # φ1.0未満のキリ穴。tool = 工具費(加工ごと=同じ径の穴1種類ごと、ロットに1回) / each = 1穴あたり
+      - {min_dia: 0.5, min_incl: true,  tool: 30,  each: 10}   # φ0.5以上〜φ1.0未満
+      - {min_dia: 0.1, min_incl: false, tool: 60,  each: 10}   # φ0.1超〜φ0.5未満
+      - {min_dia: 0.0, min_incl: false, tool: 300, each: 60}   # φ0.1以下
+    deep_extra: {min_dia: 1.0, max_dia: 2.0, over_ld: 10, each: 30}   # φ1〜2 で深さ10D超 → 1穴あたり30分追加
+    deep_warn: {max_dia: 4.0, over_ld: 20}                             # φ4以下で深さ20D超 → 深穴。見積と備考に注意を書く
+  per_lot:
+    prep_per_drawing: 10        # 図面確認・CAM/プログラム・材料手配(図面1枚1回)
+    prep_precision_extra: 10    # precision_class=precision/ultra のとき追加
+    setup_mill: 10              # 段取り1回(向き替え1回)
+    setup_lathe: 8
+    setup_grind: 15             # 研削の段取り1回
+    setup_resin: 8
+    inspection_report: 20       # 検査表(寸法検査成績書)提出
+    setup_sheet: 6               # 板金: プログラム・材料段取り(ロット1回)  r8
+    setup_bend_each: 4            # 板金: 曲げの段取り(型替え)1種類ごと  r8
+    setup_weld: 15                # 板金: 溶接治具・段取り  r8
+  per_part:
+    base: 8                     # 材取り・脱着・測定・バリ取りの基本(フライス・マシニング)
+    base_lathe: 3               # 同(旋盤。チャックでつかむだけで早い)  r5: 4→3
+    # --- 外形 ---
+    face_mill_per_dm2: 1.5      # 素材から面を削る場合 面積(dm²)あたり
+    face_mill_per_face: 1.0     # 面1つあたりの固定分
+    turn_base: 2.5              # 旋盤 外径・端面の基本  r5: 4→2.5(NC旋盤の小物は1サイクルが短い)
+    turn_per_cm3: 0.08          # 旋盤 外形体積(π/4·D²·L, cm³)あたり
+    heavy_cut_each: 15          # 重切削1か所: ブロックから形状を大きく削り出す(段・溝・逃げを深く)。2026-10-23 ユーザー(Z0095-10-011)
+    light_cut_each: 5           # 軽切削1か所: 浅い段・面取り以外の小さな削り
+    # 重切削・軽切削は「削る体積」から計算(2026-12-20 ユーザー指示)。分 = か所 × 固定分 + 削る体積(cm³) × 1cm³あたり。上の *_each は寸法が無く体積を出せない時だけ
+    # source: general(一般相場の推定。エンドミルの荒・仕上げ込みで鋼 約3cm³/分。材質・大きさの係数は別に掛かる)。補正値の画面で変えられる
+    heavy_cut_per_cm3: 0.3      # 重切削 削る体積1cm³あたりの分
+    heavy_cut_approach: 4       # 重切削 1か所の固定分(工具の出し入れ・仕上げ)
+    heavy_cut_ratio: 0.10       # 削る体積を読んでいない時: 1か所 = 外形の体積 × 0.10 と推定
+    heavy_cut_ratio_max: 0.6    # 推定の上限(外形の体積の6割)
+    light_cut_per_cm3: 0.3      # 軽切削 削る体積1cm³あたりの分
+    light_cut_approach: 2       # 軽切削 1か所の固定分
+    light_cut_ratio: 0.02       # 削る体積を読んでいない時: 1か所 = 外形の体積 × 0.02
+    light_cut_ratio_max: 0.2
+    step_each: 5                # 段・切欠・輪郭1か所(外形の段付き/L字/逃げ)
+    step_lathe_each: 2          # 旋盤の段付き(径の段)1か所
+    pocket_each: 10             # ポケット・窓1か所
+    slot_each: 6                # 長穴・溝・キー溝以外の溝1か所
+    keyway_each: 10             # キー溝
+    slit_each: 8                # すり割り
+    groove_each: 2              # 旋盤の溝・逃げ1か所
+    thread_cut_each: 3          # 旋盤ねじ切り1か所
+    taper_each: 4
+    knurl_each: 4               # ローレット
+    chamfer_each: 0.3           # 指示面取り(C/R)1か所。糸面取りは base に含む
+    # --- 穴 ---
+    drill_each: 1.0             # キリ穴・貫通/止まり穴
+    deep_hole_each: 4           # 深穴(L/D>5、エアー通路など)
+    tap_each: 0.8               # タップ(下穴込み)
+    reamer_each: 2              # リーマ・H7等の精密穴・ボーリング(2026-10-30 ユーザー指示 3→2分)
+    counterbore_each: 2.5       # 座ぐり
+    pin_each: 3                 # ピン穴(圧入公差)
+    hex_socket_each: 8          # 六角穴
+    helisert_each: 3            # ヘリサート挿入
+    # --- 精度 ---
+    tight_tol_each: 1.0           # ±0.01以下・H7/h7等の精密な寸法公差1か所(2026-10-30 ユーザー指示: ±0.05は精密ではない。±0.01から精密)
+    geo_tol_each: 5             # 幾何公差(平行度/平面度/直角度/同軸度)1か所
+    geo_tol_ultra_extra: 2      # 幾何公差 0.01以下はさらに追加
+    # --- 研削・仕上げ ---
+    grind_face_base: 5          # 平面研削1面の基本
+    grind_face_per_dm2: 4       # 平面研削 面積あたり
+    grind_cyl_each: 8           # 円筒研削1か所(径の公差部)
+    lap_each: 20                # ラップ仕上げ1か所
+    buff_each: 10               # バフ仕上げ1か所
+    # --- 特殊 ---
+    fine_hole_edm_each: 60      # 細穴放電 1穴 → EDM レート(φ0.5以下で深さ5D以上の穴だけ。下の small_holes)
+    wire_cut_per_10mm: 3        # ワイヤーカット輪郭長10mmあたり → WEDM
+    marking_each: 1.5           # 刻印・電気ペン図番記入  r5: 3→1.5
+    plug_glue_each: 4           # 栓の接着(アラルダイト)
+    insert_glue_each: 3         # 磁石・部品の埋込接着
+    clean_pack: 5               # 脱脂洗浄・クリーン梱包(クリーンルーム部品)
+    cut_piece: 3                # 切断のみ部品の切り出し1個
+    # --- 板金(r8 2026-10-22 ユーザー指示で追加。general の仮値。実績で直す) ---
+    # r9: ユーザー確認「Z0095-09-034 センサブラケット(SUS304 t1.5 曲げ1・M3×2・U溝2)の原価は 2個 約1,010円/10個 約640円」に合わせた
+    sheet_base: 1.5             # 材料出し・取り外し・バリ取り・梱包(1個)  r9: 1.0→3.0
+    sheet_tap_each: 2.5         # 板金のタップ1か所(バーリング・下穴含む)  r9
+    sheet_inspection: 2.5       # 板金の検査(曲げ角度・寸法)  r9
+    sheet_cut_per_100mm: 0.25   # レーザー等の切断長さ 100mm あたり(外周+穴・溝の周)
+    sheet_pierce_each: 0.1      # 穴・溝の開け始め1か所
+    bend_each: 0.5              # 曲げ1か所
+    weld_per_10mm: 0.6          # 溶接長さ 10mm あたり
+    weld_each: 3                # 溶接か所(長さが無い時の1か所)
+    inspection: 2               # 検査(1個)
+  # 大きさによる係数(1個あたりの時間に掛ける。小物は速く、大物は遅い)。完成品の最大寸法(mm)で決める
+  size_factor:                   # r10: 大きさの効きを弱くした(ユーザー指摘「大きくてもそれほど上がらない」・Z0095 実績)
+    - {max_mm: 30,    k: 0.6}
+    - {max_mm: 100,   k: 0.85}
+    - {max_mm: 300,   k: 1.0}
+    - {max_mm: 600,   k: 1.1}
+    - {max_mm: 99999, k: 1.2}
+  plate_rule:                    # r10: 板物(厚み6mm以下・6F材でない)は厚みを削らず外周だけ加工(ユーザー指摘「板状・L型は安い」)
+    max_thickness_mm: 6
+    std_thickness: true          # 2026-10-30 ユーザー指示: 厚みがJISの規格板厚(10・12など。下の stock.thickness_std_mm)なら厚みに関係なく板加工 = 6面は削らない(板厚のまま)
+    contour_per_100mm: 0.8       # 外周 100mm あたりの分
+    contour_base: 0
+  # r5: 準備(図面確認・プログラム)と段取りの大きさ係数。小物は段取りも軽い
+  #   (ユーザー指摘 2026-10-22: φ25×5 SUS303 皿ざぐり+面取り 6個 は原価1,000円を超えない。材料120円程度)
+  lot_size_factor:
+    - {max_mm: 30,    k: 0.4}
+    - {max_mm: 100,   k: 0.7}
+    - {max_mm: 300,   k: 1.0}
+    - {max_mm: 600,   k: 1.2}
+    - {max_mm: 99999, k: 1.4}
+  # 材質による加工時間係数(削りにくさ)。一般的な被削性の順位から設定
+  material_factor:
+    default: 1.0
+    SS400: 1.0
+    S45C: 1.0
+    S50C: 1.0
+    SCM435: 1.15
+    SCM440: 1.15
+    SKS3: 1.2
+    SKD11: 1.4
+    SKD61: 1.3
+    SUS303: 1.3
+    SUS304: 1.5
+    SUS316: 1.6
+    SUS430: 1.3
+    SUS420J2: 1.4
+    SUS440C: 1.6
+    A5052: 0.7
+    A6061: 0.7
+    A6063: 0.7
+    A2017: 0.7
+    A7075: 0.75
+    C3604: 0.7
+    POM: 0.8
+    MCナイロン: 0.8
+    PEEK: 1.0
+    PTFE: 0.9
+    PC: 0.9
+    アクリル: 0.9
+    ABS: 0.8
+    PPS: 1.0
+    塩ビ: 0.8
+    シリコンゴム: 1.5          # 柔らかく保持が難しい
+    超硬: 3.0                  # 研削・放電主体
+    銅タングステン: 1.6
+
+# ---------------------------------------------------------------------------
+# 3. 素材寸法(取り代)。仕入区分ごとに 完成寸法 → 購入寸法
+#    flat: [厚み, 幅, 長さ] に足すmm。thickness_std=true なら規格板厚に切上げ
+# ---------------------------------------------------------------------------
+stock:
+  precision_upgrade:              # 2026-10-23 ユーザー: 精度の高い部品は高精度材料(研削6面=サーフェース6F)から加工を始める
+    precision_classes: [precision, ultra]
+    min_tight_dims: 1               # ±0.1 以下などの寸法公差が1か所でもあれば
+    from: [HOT_6F, COLD_6F, PRECISION_CUT_6F, HOT_4F, COLD_4F, HOT_2F, COLD_2F, HOT_CUT, COLD_CUT]
+    to: GRIND_6G                    # 例 Z0095-10-011 SS400 26×38×66: 熱間6F 455円 → 研削6面 1,106円(ユーザー確認 1,100円)
+  flat:
+    HOT_6F:  {add: [0, 0, 0]}          # 6面フライス済みで完成寸法で買う(AB010実績)
+    COLD_6F: {add: [0, 0, 0]}
+    PRECISION_CUT_6F: {add: [0, 0, 0]}
+    GRIND_6G: {add: [0, 0, 0]}
+    GRIND_4F2G: {add: [0, 0, 0]}
+    GRIND_4F2RG: {add: [0, 0, 0]}
+    HOT_2F:  {add: [0, 3, 3]}
+    COLD_2F: {add: [0, 3, 3]}
+    HOT_4F:  {add: [2, 0, 3], thickness_std: true}
+    COLD_4F: {add: [1, 0, 3], thickness_std: true}
+    HOT_CUT: {add: [2, 5, 5], thickness_std: true}
+    COLD_CUT: {add: [1, 5, 5], thickness_std: true}
+    PLATE:   {add: [1.5, 5, 5], thickness_std: true}
+    RESIN_PLATE: {add: [1, 5, 5], thickness_std: true}
+    RESIN_CAST:  {add: [1, 5, 5], thickness_std: true}
+    SHEET_AS_IS: {add: [0, 2, 2]}      # 板厚そのまま使う切板(塩ビ板 T5 など)
+    PLATE_PROFILE_CUT: {add: [0, 0, 0]} # 材料屋でレーザー/プラズマ切断した厚板(外周の仕上げ不要)
+  round:
+    ROUND_BLACK:  {dia_add: 3, len_add: 8}
+    ROUND_PEELED: {dia_add: 2, len_add: 8}
+    ROUND_MIGAKI: {dia_add: 1, len_add: 8}
+    ROUND_GROUND_H7: {dia_add: 0, len_add: 8}
+    ROUND_GROUND_G6: {dia_add: 0, len_add: 8}
+    RESIN_ROD:    {dia_add: 2, len_add: 8}
+    HEX_BAR:      {dia_add: 1, len_add: 8}
+  thickness_std_mm: [1, 1.5, 2, 2.3, 3, 3.2, 4, 4.5, 5, 6, 8, 9, 10, 12, 15, 16, 19, 20, 22, 25, 28, 30, 32, 36, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 130, 150, 180, 200]
+  round_std_mm: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 25, 26, 28, 30, 32, 34, 35, 36, 38, 40, 42, 45, 48, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120, 130, 140, 150, 160, 180, 200, 220, 250, 300]
+
+# 仕入区分の自動提案(図面に書かれないので、AIが迷ったらこの順で決める)
+supply_default:
+  flat_steel_precision: HOT_6F     # 鋼の角物で 幾何公差≤0.01 or 研削(G)指示
+  flat_steel: HOT_6F               # 鋼の角物(治具・ブロック)。社内実績(AB010)が6Fのため既定
+  flat_sus: COLD_CUT               # SUSの角物 → 冷間フラットバー/板の切断
+  flat_alu: PLATE                  # アルミ角物 → 板の切板
+  flat_resin: RESIN_PLATE          # 樹脂角物 → 樹脂板
+  thin_sheet_cut_only: SHEET_AS_IS # 切断だけの板(塩ビ・ゴム板)
+  sheet_metal: SHEET_AS_IS         # 板金(sheet_flat/sheet_bend/sheet_weld): 定尺板から展開寸法で切り抜く  r8
+  round_steel: ROUND_MIGAKI
+  round_precision: ROUND_GROUND_H7
+  round_sus: ROUND_MIGAKI
+  round_resin: RESIN_ROD
+  special: ROUND_PEELED            # 超硬・CuW など特殊材の丸
+
+material_min_price_yen: 150        # 材料費の1個あたり最低額(切断手間・端材ロス)
+
+# ---------------------------------------------------------------------------
+# 4. 外注処理(熱処理・表面処理)。1ロットあたり max(最低料金, 量×単価) + 外注送料
+#    出典: エジソン熱処理 FAX見積 2021-03-22(高周波焼入 1,000円/個・送料1,000円) ← 実績
+#          めっき会社の料金表(黒染5,000円〜, 無電解Ni 12,500円〜, アルマイト7,500円〜, 硬質Cr 15,000円〜)
+#          Mitsuri掲載 S45C熱処理 40円/kg(量産バスケット) ← 量産値なので小口は大幅に上乗せ
+#          その他は general(一般相場の推定)
+# basis: per_kg(製品重量×数量) / per_dm2(表面積×数量) / per_piece(数量)
+# ---------------------------------------------------------------------------
+# ウレタンライニング(ゴム・ウレタンの溶着/ライニング。2026-11-06 ユーザー指示)
+#   t10×100×100(=100,000mm³)の体積以内なら一律60分(LINING 5,000円/h → 1個なら5,000円)。超えたら体積に比例
+#   数量で安くなるように 段取り(ロットごと)36分=3,000円 + 1個ごと24分=2,000円 に分ける(2026-11-06 ユーザー了承。1個=5,000円、10個=2.3万円)
+urethane_lining:
+  setup_minutes: 36               # ロットごと(体積に比例させない)
+  minutes: 24                     # 1個ごと(体積に比例)
+  base_volume_mm3: 100000
+  rate: LINING
+  keywords: [ライニング]          # 表面処理の文字(surface.raw)にこれが入っていれば対象(code が無い古い読み取りも拾う)
+
+outsourcing:
+  shipping_per_vendor_lot: 1000     # 外注先への送料(往復1回分)
+  surface:
+    NONE:      null
+    KURO:      {label: 黒染,           basis: per_kg,   rate: 300, min_lot: 3000}
+    CHROMATE3: {label: 三価クロメート, basis: per_kg,   rate: 300, min_lot: 3000}
+    ZN:        {label: 電気亜鉛,       basis: per_kg,   rate: 250, min_lot: 3000}
+    ENI:       {label: 無電解ニッケル, basis: per_dm2,  rate: 150, min_lot: 8000}
+    ALUMITE:   {label: アルマイト,     basis: per_dm2,  rate: 80,  min_lot: 5000}
+    ALUMITE_BK: {label: 黒アルマイト,  basis: per_dm2,  rate: 100, min_lot: 5000}
+    ALUMITE_HARD: {label: 硬質アルマイト, basis: per_dm2, rate: 150, min_lot: 6000}
+    HCR_FLASH: {label: HCrフラッシュ,  basis: per_dm2,  rate: 200, min_lot: 8000}
+    HCR:       {label: 硬質クロム,     basis: per_dm2,  rate: 300, min_lot: 12000}
+    TUFRAM:    {label: タフラム,       basis: per_dm2,  rate: 300, min_lot: 10000}
+    TUFFTRIDE: {label: タフトライド,   basis: per_kg,   rate: 600, min_lot: 8000}
+    ISONITE:   {label: イソナイト(塩浴軟窒化), basis: per_kg, rate: 600, min_lot: 8000}
+    BAKE_PAINT: {label: 焼付塗装,      basis: per_dm2,  rate: 100, min_lot: 5000}
+    DEGREASE:  null                    # 脱脂は内製(time.per_part.clean_pack を使う)
+    URETHANE_LINING: null              # ウレタンライニングは加工工程(urethane_lining)で計算
+  heat:
+    NONE:       null
+    QUENCH:     {label: 焼入焼戻(ズブ),   basis: per_kg, rate: 400, min_lot: 5000}
+    VACUUM_QUENCH: {label: 真空焼入焼戻, basis: per_kg, rate: 800, min_lot: 8000}
+    REFINE:     {label: 調質,             basis: per_kg, rate: 300, min_lot: 5000}
+    INDUCTION:  {label: 高周波焼入,       basis: per_piece, rate: 1000, min_lot: 2000}
+    CARBURIZE:  {label: 浸炭焼入,         basis: per_kg, rate: 600, min_lot: 8000}
+    NITRIDE:    {label: ガス窒化,         basis: per_kg, rate: 700, min_lot: 10000}
+    ANNEAL:     {label: 焼なまし,         basis: per_kg, rate: 250, min_lot: 4000}
+  # 小物の熱処理(2026.10-r4 ユーザー指示 2026-10-22): 「焼入れは100mm程度なら1個500円くらい。
+  #   1000mmを超えない部品に 6,000円(最低料金5,000+送料1,000)のような値を入れない」
+  #   → 最大寸法が max_len_mm 以下の部品は min_lot を使わず、1個あたりの目安(大きさ別)× 数量 と 重量/個数の計算 の大きい方。
+  #     送料は協力工場がまとめて持ち込む前提で 0(乗せる場合はここを変える)。実績: エジソン熱処理 高周波 229mm 1,000円/個
+  surface_small_part:            # r10: メッキ・アルマイトも小物は図面ごとの最低料金を使わない(案件まとめて出すため)。Z0095 実績
+    max_len_mm: 1000
+    shipping: 0
+    per_piece_by_size:
+      - [50, 200]
+      - [100, 300]
+      - [200, 600]
+      - [300, 1000]
+      - [500, 2000]
+      - [1000, 4000]
+  heat_small_part:
+    max_len_mm: 1000
+    shipping: 0
+    per_piece_by_size:        # [最大寸法mm以下, 円/個]
+      - [100, 500]
+      - [200, 800]
+      - [300, 1000]
+      - [500, 1500]
+      - [1000, 2500]
+
+# ---------------------------------------------------------------------------
+# 5. 販売(商社としての上乗せ)
+#    実績: バッファシュートレール 仕入24,000(加工)+全面焼入 → 売39,000 / ルーフ 仕入5,500+高周波1,000+送料 → 売10,000
+#          → 原価に対し 約1.4倍。これを既定の販売係数とする
+# ---------------------------------------------------------------------------
+sell_factor: 1.00
+quantity_tiers: [1, 5, 10]          # 参考価格を出す数量(図面数量も必ず出す)
+
+rounding:                            # 売価単価の丸め(切上げ)。実績 1,850 / 7,500 / 10,000 / 17,000 / 39,000 と整合
+  - {below: 2000,   unit: 10}
+  - {below: 10000,  unit: 50}
+  - {below: 100000, unit: 500}
+  - {below: null,   unit: 1000}
+
+# 精度クラス(図面全体の難しさ)。AIが features から決める(docs/見積ルール.md §3)
+precision_class:
+  general:   {desc: "普通公差のみ、または±0.02〜±0.05程度(±0.05は精密ではない。2026-10-30 ユーザー指示)"}
+  precision: {desc: "H7/h7・±0.01以下・幾何公差0.01〜0.05 が複数(精密は±0.01から)"}
+  ultra:     {desc: "幾何公差≤0.005・Ra0.8以下の研削・ラップ"}

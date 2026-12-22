@@ -1,0 +1,93 @@
+# 工程マスタ(TXTの 工程1〜N の正規値)  v0.2  2026-10-21
+# 金属機械加工・樹脂機械加工・製缶/溶接・熱処理・表面処理・外注 を横断して扱う。
+# pricing_method: time=時間単価×時間 / per_kg=重量単価 / per_area=面積単価 / per_piece=個単価 / lot=ロット料金 / fixed=固定額
+# rate: null = 未入力。【出典で相場を確認できなかった】ため値は入れていない。自社/外注先の実単価を入力すること。
+# internal: true=内製 / false=外注 / null=案件による
+
+families:
+  metal_machining: 金属機械加工
+  resin_machining: 樹脂機械加工
+  fabrication: 製缶・溶接・板金
+  heat_treatment: 熱処理
+  surface: 表面処理
+  misc: 材料・検査・物流など
+
+processes:
+  # ---- 材料・物流・検査 ----
+  - {code: MATERIAL,   label: 材料,     family: misc, aliases: [材料, 材料手配, 素材],              pricing_method: fixed,     rate: null, internal: false}
+  - {code: CUT,        label: 切断,     family: misc, aliases: [切断, バンドソー, カット, 切り出し],    pricing_method: per_piece, rate: null, internal: null}
+  - {code: SHIPPING,   label: 送料,     family: misc, aliases: [送料, 運賃, 配送, 外注送料],          pricing_method: fixed,     rate: null, internal: false}
+  - {code: INSPECTION, label: 検査,     family: misc, aliases: [検査, 寸法検査, 三次元測定, 3D測定, 外観検査], pricing_method: time, rate: null, internal: true}
+  - {code: ASSEMBLY,   label: 組立,     family: misc, aliases: [組立, 組付け, アッセンブリ],           pricing_method: time,      rate: null, internal: true}
+  - {code: DEBURR,     label: バリ取り・仕上げ, family: misc, aliases: [バリ取り, 面取り, 仕上げ, 研磨仕上げ, ラッピング], pricing_method: time, rate: null, internal: true}
+
+  # ---- 金属機械加工 ----
+  - {code: LATHE,      label: 旋盤,     family: metal_machining, aliases: [旋盤, NC旋盤, 汎用旋盤, ターニング, 複合旋盤], pricing_method: time, rate: null, internal: true}
+  - {code: MILL,       label: フライス, family: metal_machining, aliases: [フライス, 汎用フライス, 立フライス, 面削り],    pricing_method: time, rate: null, internal: true}
+  - {code: MACHINING,  label: マシニング, family: metal_machining, aliases: [マシニング, MC, マシニングセンタ, 5軸],       pricing_method: time, rate: null, internal: true}
+  - {code: DRILL,      label: 穴あけ,   family: metal_machining, aliases: [穴あけ, ボール盤, ドリル, 穴加工],              pricing_method: time, rate: null, internal: true}
+  - {code: TAP,        label: タップ,   family: metal_machining, aliases: [タップ, ねじ立て, ネジ切り, ねじ加工],           pricing_method: time, rate: null, internal: true}
+  - {code: REAM,       label: リーマ・精密穴, family: metal_machining, aliases: [リーマ, ボーリング, 精密穴, H7穴],         pricing_method: time, rate: null, internal: true}
+  - {code: GRIND_FLAT, label: 平面研削, family: metal_machining, aliases: [平面研削, 平研, サーフェス研削, 研削(平面)],     pricing_method: time, rate: null, internal: null}
+  - {code: GRIND_CYL,  label: 円筒研削, family: metal_machining, aliases: [円筒研削, 丸研, センターレス, 研削(円筒)],        pricing_method: time, rate: null, internal: null}
+  - {code: GRIND_JIG,  label: ジグ研削, family: metal_machining, aliases: [ジグ研, ジグ研削, 内面研削],                    pricing_method: time, rate: null, internal: null}
+  - {code: WEDM,       label: ワイヤー放電, family: metal_machining, aliases: [ワイヤー, ワイヤーカット, ワイヤ放電, WEDM],  pricing_method: time, rate: null, internal: null}
+  - {code: EDM,        label: 形彫放電, family: metal_machining, aliases: [放電, 形彫, 形彫り放電, 彫り放電],                pricing_method: time, rate: null, internal: null}
+
+  # ---- 樹脂機械加工 ----
+  - {code: RESIN_MACHINING, label: 樹脂切削, family: resin_machining, aliases: [樹脂切削, プラ切削, 樹脂加工, プラスチック切削], pricing_method: time, rate: null, internal: true,
+     note: "樹脂は熱変形・寸法安定性・切粉処理の違いから金属と別レートにする。旋盤/フライスの工程名は共通でも process_family=resin を付与"}
+  - {code: RESIN_POLISH, label: 樹脂磨き, family: resin_machining, aliases: [バフ研磨, 透明化, 樹脂磨き, ポリッシュ],    pricing_method: time, rate: null, internal: true}
+
+  # ---- 製缶・溶接・板金 ----
+  - {code: WELD_SMALL, label: 小物溶接, family: fabrication, aliases: [小物溶接, TIG溶接, 溶接(小物), 仮付け],            pricing_method: time, rate: null, internal: null}
+  - {code: WELD,       label: 溶接,     family: fabrication, aliases: [溶接, 半自動溶接, MAG溶接, アーク溶接],              pricing_method: time, rate: null, internal: null}
+  - {code: SEIKAN,     label: 製缶,     family: fabrication, aliases: [製缶, 製缶溶接, フレーム製作, 架台製作],                pricing_method: time, rate: null, internal: null,
+     note: "形鋼・板を切断→組立→溶接→歪取りまで含む。見積は工数(人時)ベースが基本。重量×円/kg で出す会社もある"}
+  - {code: SHEET_LASER, label: レーザー加工, family: fabrication, aliases: [レーザー, レーザー加工, レーザーカット],        pricing_method: per_piece, rate: null, internal: null}
+  - {code: SHEET_BEND, label: 曲げ,     family: fabrication, aliases: [曲げ, ベンダー, プレスブレーキ, 板金曲げ],            pricing_method: per_piece, rate: null, internal: null}
+  - {code: STRAIGHTEN, label: 歪取り,   family: fabrication, aliases: [歪取り, 歪み取り, 焼鈍(歪取り), 矯正],                pricing_method: time, rate: null, internal: null}
+
+  # ---- 熱処理(外注が多い。kg単価+最低料金が一般的だが相場は未確認) ----
+  - {code: HT_QUENCH,  label: 焼入れ,   family: heat_treatment, aliases: [焼入れ, 焼き入れ, 焼入, 焼入焼戻し, ズブ焼き, 真空焼入れ], pricing_method: per_kg, rate: null, internal: false}
+  - {code: HT_TEMPER,  label: 焼戻し,   family: heat_treatment, aliases: [焼戻し, 焼き戻し, 焼戻],                              pricing_method: per_kg, rate: null, internal: false}
+  - {code: HT_REFINE,  label: 調質,     family: heat_treatment, aliases: [調質, 調質処理, 熱処理(調質), Thermal refining],       pricing_method: per_kg, rate: null, internal: false}
+  - {code: HT_HF,      label: 高周波焼入れ, family: heat_treatment, aliases: [高周波, 高周波焼入れ, 高周波焼入],                pricing_method: per_piece, rate: null, internal: false}
+  - {code: HT_CARB,    label: 浸炭焼入れ, family: heat_treatment, aliases: [浸炭, 浸炭焼入れ, 浸炭焼入],                        pricing_method: per_kg, rate: null, internal: false}
+  - {code: HT_NITRIDE, label: 窒化,     family: heat_treatment, aliases: [窒化, ガス窒化, 軟窒化, タフトライド, タフラム],       pricing_method: per_kg, rate: null, internal: false}
+  - {code: HT_ANNEAL,  label: 焼なまし, family: heat_treatment, aliases: [焼なまし, 焼鈍, 焼きなまし, 応力除去],                   pricing_method: per_kg, rate: null, internal: false}
+
+  # ---- 表面処理(工程名は社内慣習で「メッキ」に集約。詳細は surface_treatments) ----
+  - {code: PLATING,    label: メッキ,   family: surface, aliases: [メッキ, めっき, 鍍金, 表面処理, 黒染, アルマイト, 塗装],  pricing_method: lot, rate: null, internal: false,
+     note: "社内サンプルでは 黒染 も工程名は『メッキ』。表面処理の種類は『表面処理』列に入れる"}
+
+# 表面処理(TXTの「表面処理」列の正規値)。工程は PLATING に集約。
+# 図面の表題欄は選択肢が印字され、丸数字(①など)が付いたものが採用(AB010: ①黒染)。印字された全項目を拾わないこと。
+surface_treatments:
+  - {code: KURO,      label: 黒染,           aliases: [黒染, 黒染め, 四三酸化鉄皮膜, 四酸化三鉄皮膜, ブラックオキサイド], applies_to: [steel]}
+  - {code: HCR_FLASH, label: HCrフラッシュ,   aliases: [HCrフラッシュ, 硬質クロムフラッシュ, フラッシュクロム, MFICr, "MF ICr"], applies_to: [steel]}
+  - {code: HCR,       label: 硬質クロム,     aliases: [硬質クロム, 硬質クロムめっき, ハードクロム, HCr], applies_to: [steel]}
+  - {code: BAKE_PAINT, label: 焼付塗装,      aliases: [焼付塗装, 焼き付け塗装, 塗装], applies_to: [steel, aluminum]}
+  - {code: ALUMITE,   label: アルマイト,     aliases: [アルマイト, 白アルマイト, 陽極酸化, 白アルマイト処理], applies_to: [aluminum]}
+  - {code: ALUMITE_BK, label: 黒アルマイト,  aliases: [黒アルマイト, 黒色アルマイト, アルマイト黒], applies_to: [aluminum]}
+  - {code: ALUMITE_HARD, label: 硬質アルマイト, aliases: [硬質アルマイト, 硬アルマイト, ハードアルマイト], applies_to: [aluminum]}
+  - {code: TUFRAM,    label: タフラム,       aliases: [タフラム], applies_to: [aluminum]}
+  - {code: TUFFTRIDE, label: タフトライド,   aliases: [タフトライド, 軟窒化], applies_to: [steel]}
+  - {code: ISONITE,   label: イソナイト,     aliases: [イソナイト, イソナイトLS, 塩浴軟窒化, 塩浴窒化], applies_to: [steel, stainless]}
+  - {code: DEGREASE,  label: 脱脂洗浄,       aliases: [脱脂, 脱脂洗浄, 洗浄], applies_to: [any], note: "内製(estimate_rules time.per_part.clean_pack)"}
+  - {code: CHROMATE3, label: 三価クロメート, aliases: [三価クロメート, クロメート, ユニクロ, 白色ユニクロ, 光沢クロメート, 黒クロメート, 三価ユニクロ], applies_to: [steel]}
+  - {code: ENI,       label: 無電解ニッケル, aliases: [無電解ニッケル, 無電解Ni, カニゼン, ENP], applies_to: [steel, aluminum, copper]}
+  - {code: ZN,        label: 電気亜鉛,       aliases: [電気亜鉛, 亜鉛メッキ], applies_to: [steel]}
+  - {code: URETHANE_LINING, label: ウレタンライニング, aliases: [ウレタンライニング, ライニング, ライニング溶着, ウレタンゴムライニング, ウレタン溶着, 導電性ウレタンゴム], applies_to: [any], note: "加工工程で計算(estimate_rules urethane_lining)。2026-11-06"}
+  - {code: NONE,      label: なし,           aliases: [なし, 無し, 処理なし, 無処理, ―, "-"], applies_to: [any]}
+
+# 熱処理(JSONの heat_treatment.code の正規値)。単価は estimate_rules.yaml outsourcing.heat
+heat_treatments:
+  - {code: NONE,        label: なし,         aliases: [なし, 無し, "-", ―]}
+  - {code: QUENCH,      label: 焼入焼戻,     aliases: [焼入れ, 焼き入れ, 焼入, 焼入焼戻, 焼入れ焼戻し, 焼入レ焼戻シ, ズブ焼き, 全面焼き, 全体焼入れ, 全体焼入]}
+  - {code: VACUUM_QUENCH, label: 真空焼入焼戻, aliases: [真空焼入れ, 真空焼入, 真空熱処理]}
+  - {code: REFINE,      label: 調質,         aliases: [調質, 調質材, 調質処理, 調質材HRC]}
+  - {code: INDUCTION,   label: 高周波焼入,   aliases: [高周波, 高周波焼入れ, 高周波焼入, 高周波焼き入れ]}
+  - {code: CARBURIZE,   label: 浸炭焼入,     aliases: [浸炭, 浸炭焼入れ]}
+  - {code: NITRIDE,     label: ガス窒化,     aliases: [窒化, ガス窒化]}
+  - {code: ANNEAL,      label: 焼なまし,     aliases: [焼なまし, 焼鈍, 焼きなまし, 応力除去]}

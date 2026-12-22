@@ -1,0 +1,4 @@
+# archive(【7】archive)の設定
+# include_in_analysis: true  … archive の図面も「似た図面の検索」「材料の曲線」「実績比較」に使う(索引から読むので軽い)
+#                      false … archive は計算・検索に使わない(図面が非常に増えて重くなった時に切り替える)
+include_in_analysis: true

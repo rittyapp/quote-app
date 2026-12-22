@@ -1,0 +1,104 @@
+{
+  "window_title": "見積入力",
+  "settings_version": 3,
+  "fixed_values": {},
+  "input_enabled": {
+    "区分": true,
+    "状態": true,
+    "品番": true,
+    "改訂": true,
+    "品名": true,
+    "優先度": true,
+    "材質": true,
+    "公差": true,
+    "数量": true,
+    "単位": true,
+    "材料費単価": true,
+    "材料費金額": true,
+    "加工費単価": true,
+    "加工費金額": true,
+    "外注費単価": true,
+    "外注費金額": true,
+    "処理費単価": true,
+    "処理費金額": true,
+    "掛率": true,
+    "単価": true,
+    "金額": true,
+    "支給区分": true,
+    "入数": true,
+    "備考コード": true,
+    "備考": true
+  },
+  "block_mouse": true,
+  "max_block_sec": 1800,
+  "enter_order": [
+    "区分",
+    "状態",
+    "品番",
+    "改訂",
+    "品名",
+    "優先度",
+    "材質",
+    "_skip",
+    "公差",
+    "数量",
+    "単位",
+    "材料費単価",
+    "材料費金額",
+    "加工費単価",
+    "加工費金額",
+    "外注費単価",
+    "外注費金額",
+    "処理費単価",
+    "処理費金額",
+    "掛率",
+    "単価",
+    "金額",
+    "支給区分",
+    "入数",
+    "備考コード",
+    "備考"
+  ],
+  "enter_order_verified": true,
+  "input_method": "paste",
+  "per_column_method": {
+    "区分": "index",
+    "状態": "index"
+  },
+  "combo_options": {
+    "区分": [
+      "製品",
+      "部品",
+      "構成小計",
+      "小計",
+      "メモ"
+    ],
+    "状態": [
+      "未受注",
+      "受注",
+      "失注",
+      "保留"
+    ]
+  },
+  "after_click_keys": "",
+  "timing": {
+    "activate": 0.6,
+    "after_click": 0.35,
+    "after_key": 0.12,
+    "after_paste": 0.15,
+    "after_row": 0.3,
+    "combo_key": 0.3
+  },
+  "pixel": {
+    "dark_threshold": 90,
+    "min_dark_pixels": 4,
+    "estimate_box": [
+      -15,
+      -5,
+      60,
+      5
+    ]
+  },
+  "speak": true,
+  "abort_corner_px": 5
+}

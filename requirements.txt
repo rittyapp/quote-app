@@ -1,0 +1,14 @@
+# Parts the quote app needs (the setup installs these). ASCII only: pip reads this file
+# with the Windows code page (cp932) and fails on Japanese text. (2026-12-19)
+pyyaml>=6
+pydantic>=2.5
+openpyxl>=3.1
+pymupdf>=1.23
+pillow>=9
+pystray>=0.19          # task tray
+numpy
+opencv-python-headless # title block frames, supplier quote images
+rapidocr>=3            # OCR for supplier quotes (downloads models on first use)
+onnxruntime
+rapidocr_onnxruntime   # OCR for the pre-read (drawing no. / material), models included
+pytest>=8              # tests (development only)

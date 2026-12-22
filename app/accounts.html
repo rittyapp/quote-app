@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>アカウント設定・更新</title>
+<style>
+:root{--bg:#111318;--card:#1a1d24;--card2:#20242d;--line:#2a2f3a;--text:#e6e8ee;--sub:#9aa3b2;--ok:#3ecf8e;--bad:#ff6b6b;--warn:#f5b942}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Yu Gothic UI","Meiryo UI","Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px}
+h1{font-size:21px;margin:0 0 4px}
+.sub{color:var(--sub);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:14px 0}
+.card h2{font-size:16px;margin:0 0 8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:700;padding:2px 10px;border-radius:99px;background:var(--card2)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+table{border-collapse:collapse;width:100%}td{padding:4px 8px 4px 0;vertical-align:top}td:first-child{color:var(--sub);white-space:nowrap;width:9em}
+code{background:var(--card2);padding:1px 6px;border-radius:5px;word-break:break-all}
+.btn{all:unset;cursor:pointer;padding:7px 16px;border-radius:8px;background:#3462e6;color:#fff;font-weight:700;font-size:13px;margin-top:8px;display:inline-block}
+.btn[disabled]{background:var(--card2);color:var(--sub);cursor:default}
+.redo{margin-top:10px;padding:10px 14px;border:1px solid var(--warn);border-radius:8px} .redo .btn.go{background:#b42318} .redo ul{margin:6px 0;padding-left:20px}
+.basic{border-top:1px solid var(--line);margin-top:14px;padding-top:10px} .basic h3{font-size:14px;margin:0}
+#msg{margin-top:8px;font-weight:700}
+a{color:#8fb4ff}
+.ord{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)} #ordRows{margin-top:10px}
+.ord .no{width:1.4em;text-align:center;font-size:16px;color:var(--sub)} .ord .mv{display:inline-flex;gap:4px}
+.ord .nm{flex:1;min-width:170px} .ord .st{min-width:190px} .ord small{display:block;color:var(--sub);word-break:break-all}
+.ord button,.ord select{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer} .ord button:disabled{opacity:.35;cursor:default}
+.ord .md{display:flex;flex-direction:column;gap:6px;min-width:215px} .ord button.td{font-size:12px} .ord button.td.on{border-color:var(--ok);color:var(--ok);font-weight:700}
+#order input[type=number]{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:3px 6px;width:64px} .ord small input[type=number]{width:46px;padding:1px 4px}
+.ord button.go{background:#3462e6;border-color:#3462e6;color:#fff;font-weight:700} .ord button.go:disabled{background:var(--card2);border-color:var(--line);color:var(--sub);opacity:.7}
+#ordNow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--card2);border-radius:8px;padding:8px 12px;margin-top:10px}
+#ordNow button{font:inherit;color:#fff;background:#b42318;border:0;border-radius:6px;padding:5px 16px;cursor:pointer;font-weight:700}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 18px;border-top:1px solid var(--line);padding:12px 0} .nums label{display:flex;flex-direction:column;gap:4px;font-weight:700;min-width:0} .nums small{font-weight:400;color:var(--sub)}
+.nums select{font:inherit;font-weight:400;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:4px 6px;width:100%;min-width:0} .nums span{font-weight:400}
+.ord select{padding:6px 8px} .ord button.lk{font-size:12px;padding:2px 8px}
+</style></head>
+<body><main>
+<h1>アカウント設定・更新</h1>
+<div class="sub">解析に使うAIの順番と動作、それぞれのログインの状態です。ログインやAPIキーが無い時は、ここから直します。 <a href="/monitor">常駐モニターへ</a></div>
+<div id="msg"></div>
+<div class="card" id="hk"><h2>白銅ネットサービス <span class="tag" id="hkTag">確認中…</span></h2>
+<div class="sub">材料見積で白銅にログインするアカウントです。入れたらアプリが実際に白銅へログインしてみて、できた時だけ Windows の資格情報マネージャー(このPC・このWindowsユーザーだけが読める場所)に保存します。ファイルやログには残しません。</div>
+<div id="hkNow" style="margin:8px 0"></div>
+<div id="hkForm"><table>
+<tr><td>メールアドレス</td><td><input id="hkUser" type="email" autocomplete="username" style="width:300px"></td></tr>
+<tr><td>パスワード</td><td><input id="hkPw" type="password" autocomplete="current-password" style="width:300px"></td></tr></table>
+<button class="btn" id="hkSave">ログインして保存</button> <button class="btn" id="hkDel" style="background:#555">保存したアカウントを消す</button></div>
+<div id="hkMsg" style="margin-top:6px;font-weight:700"></div>
+<div class="basic"><h3>基本情報</h3><div class="sub">このサーバーの中だけに保存します。</div><table>
+<tr><td>お届け先</td><td><select id="hkDeliv" style="width:310px"><option value="">読み込み中…</option></select></td></tr>
+<tr><td>見積の数量</td><td><select id="hkQMode"><option value="drawing">図面の数量を使う(読めない時は右の数量)</option><option value="fixed">いつも右の数量を使う</option></select> <input id="hkQty" type="number" min="1" max="9999" style="width:80px"> 個</td></tr></table><div class="sub">変えても、もう取れている値段はそのままです。変えて保存すると「すべて取り直す」ボタンが出ます。</div>
+<button class="btn" id="hkBSave">基本情報を保存</button> <span id="hkBMsg" role="status"></span><div class="redo" id="hkRedo" hidden></div></div></div>
+<div class="card" id="sx"><h2>シンクスコーポレーション(SHINX WEB) <span class="tag" id="sxTag">確認中…</span></h2>
+<div class="sub">材料見積でシンクスにログインするアカウントです。入れたらアプリが実際にシンクスへログインしてみて、できた時だけ Windows の資格情報マネージャー(このPC・このWindowsユーザーだけが読める場所)に保存します。ファイルやログには残しません。</div>
+<div id="sxNow" style="margin:8px 0"></div>
+<div id="sxForm"><table>
+<tr><td>ログインID</td><td><input id="sxUser" type="text" autocomplete="username" style="width:300px"></td></tr>
+<tr><td>パスワード</td><td><input id="sxPw" type="password" autocomplete="current-password" style="width:300px"></td></tr></table>
+<button class="btn" id="sxSave">ログインして保存</button> <button class="btn" id="sxDel" style="background:#555">保存したアカウントを消す</button></div>
+<div id="sxMsg" style="margin-top:6px;font-weight:700"></div>
+<div class="basic"><h3>基本情報</h3><div class="sub">このサーバーの中だけに保存します。</div><table>
+<tr><td>納品先名</td><td><input id="sxDeliv" list="sxDelivL" style="width:300px" autocomplete="off"><datalist id="sxDelivL"></datalist><div class="sub" id="sxMatch"></div></td></tr>
+<tr><td>見積の数量</td><td><select id="sxQMode"><option value="drawing">図面の数量を使う(読めない時は右の数量)</option><option value="fixed">いつも右の数量を使う</option></select> <input id="sxQty" type="number" min="1" max="9999" style="width:80px"> 個</td></tr>
+<tr><td>対象の図面</td><td>入力してから <input id="sxDays" type="number" min="1" max="3650" style="width:70px"> 日以内</td></tr></table><div class="sub">数量を変えると、数量の違う図面は自動で取り直します。変えて保存すると「すべて取り直す」ボタンも出ます。</div>
+<button class="btn" id="sxBSave">基本情報を保存</button> <span id="sxBMsg" role="status"></span><div class="redo" id="sxRedo" hidden></div></div></div>
+<div class="card" id="update"><h2>見積アプリの更新 <span class="tag" id="upTag">確認中…</span></h2>
+<div id="upBody" class="sub"></div>
+<button class="btn" id="upCheck" style="background:#555">今すぐ確認</button> <button class="btn" id="upGo" hidden>更新する</button>
+<div id="upMsg" style="margin-top:6px;font-weight:700"></div></div>
+<h2 style="font-size:17px;margin:20px 0 0">解析AI</h2>
+<div class="card" id="order"><h2>AIの優先順位と動作 <span class="tag" id="ordNext"></span></h2>
+<div class="sub">上から順に使います。上のAIがトークン切れや応答なしで止まると、次の「自動」のAIが続きを読みます。休む時間が過ぎると、上のAIに戻ります。</div>
+<div id="ordNow"></div>
+<div id="ordRows"></div><div id="ordMsg" style="margin-top:8px;font-weight:700;min-height:1.6em" role="status"></div>
+<div class="nums">
+<label>OpenCode のモデル<select id="numModel"></select><small id="modelNote"></small></label>
+<label>1回に渡す枚数<span><input type="number" data-num="batch_pages" min="1" max="20"> 枚</span><small>多いと速く、途中で止まった時のやり直しが増えます</small></label>
+<label>止まった時に休む時間<span><input type="number" data-num="probe_min" min="5" max="720"> 分</span><small>トークンが戻る時刻が分からない時だけ使います</small></label>
+<label>Gemini の今月の目安<span><input type="number" data-num="budget_usd" min="0" max="1000" step="0.5"> ドル</span><small id="costNote"></small></label></div>
+<div class="sub">自動で使うと、図面がそのAIの会社へ送られます。Gemini は有料のAPIキーで動くので料金がかかります。今月の目安を超えると、自動では使いません(0 = 目安なし)。</div></div>
+<div class="card" id="ocr"><h2>下読み(アプリの OCR) <span class="tag" id="ocrTag"></span></h2>
+<div class="sub">AIより先に、表題欄の図番と材質だけを読んで一覧に出します。トークンは使いません。寸法・穴・公差は読めないので、AIの代わりに解析を終わらせることはできません。</div>
+<label style="display:inline-flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ocrOn"> 使う</label><div class="sub" id="ocrSt"></div></div>
+<div id="list">読み込み中…</div>
+</main>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+let LOCAL = false;
+async function load(){
+  try{
+    const r = await (await fetch("/api/ai/accounts")).json();
+    LOCAL = r.local; ordShow(r.order); if (typeof hkLoad === "function") hkLoad(); if (typeof sxLoad === "function") sxLoad(); if (typeof bsLoad === "function" && !/part=ai/.test(location.search)) bsLoad();
+    document.getElementById("list").innerHTML = (r.accounts||[]).map(a => {
+      const cmd = a.found ? `<span class="ok">○ あり</span> <code>${esc(a.command)}</code>` : `<span class="bad">× 見つかりません</span>(インストールするか、config/agent.yaml の command に場所を書く)`;
+      const lg = a.login === true ? `<span class="ok">○</span> ${esc(a.login_note)}` : a.login === false ? `<span class="bad">×</span> ${esc(a.login_note)}` : `<span class="warn">?</span> ${esc(a.login_note)}`;
+      const tag = (a.found && a.login !== false) ? `<span class="tag ok">使えそう</span>` : `<span class="tag bad">要設定</span>`;
+      return `<div class="card"><h2>${esc(a.label)} ${tag}</h2><table>
+        <tr><td>コマンド</td><td>${cmd}</td></tr>
+        <tr><td>アカウント連携</td><td>${lg}</td></tr>
+        <tr><td>直し方</td><td>${esc(a.how)}</td></tr></table>
+        <button class="btn" ${(!LOCAL || !a.found) ? "disabled" : ""} onclick="openLogin('${a.key}')">ログイン用のターミナルを開く</button>
+        ${LOCAL ? "" : '<span class="sub"> (窓はサーバーPCでだけ開けます)</span>'}</div>`;
+    }).join("") + `<div class="sub">○ でも、最終的に動くかは実際に解析した時のログで確かめてください(常駐モニター)。ログインした後は、見積アプリを再起動すると確実です。</div>`;
+  }catch(e){ document.getElementById("list").textContent = "読み込めませんでした: " + e; }
+}
+let ORD = null;
+function ordShow(o){
+  if(!o) return; ORD = o; const el = document.getElementById("ordRows"), dis = LOCAL ? "" : "disabled", busy = !!o.running;
+  const M = [["auto","自動で使う"],["manual","ボタンを押した時だけ"],["off","使わない"]];
+  const nx = (o.rows.find(x => x.key === o.next) || {}).label;
+  const nt = document.getElementById("ordNext"); nt.className = "tag " + (nx ? "ok" : "warn"); nt.textContent = nx ? "次に使う: " + nx : "今すぐ自動で使えるAIがありません";
+  const r = o.running, pg = r && r.progress;
+  document.getElementById("ordNow").innerHTML = `<span>${r ? `<b class="ok">解析中</b> ${esc(r.label)} ${esc(r.since)} から${pg ? `(${pg.done} / ${pg.total} ページ)` : ""}` : "<b>止まっています</b>"} ・ 読み取り待ち <b>${o.todo ?? "?"}</b> ページ</span>${r ? `<button type="button" id="ordStop" ${dis}>止める</button>` : ""}`;
+  el.innerHTML = o.rows.map((x, i) => `<div class="ord"><b class="no">${i+1}</b>
+    <span class="mv"><button type="button" data-mv="-1" data-k="${x.key}" ${dis || (i ? "" : "disabled")} aria-label="${esc(x.label)} を上へ">▲</button><button type="button" data-mv="1" data-k="${x.key}" ${dis || (i < o.rows.length-1 ? "" : "disabled")} aria-label="${esc(x.label)} を下へ">▼</button></span>
+    <span class="nm"><b>${esc(x.label)}</b><small>${esc(x.model)} ・ 略称 <b>${esc(x.code)}</b></small></span>
+    <span class="md"><select data-mode="${x.key}" ${dis} aria-label="${esc(x.label)} の動作">${M.map(([v,l]) => `<option value="${v}" ${v===x.mode?"selected":""}>${l}</option>`).join("")}</select>
+      ${x.mode === "manual" ? `<button type="button" class="td ${x.today ? "on" : ""}" data-today="${x.key}" aria-pressed="${x.today}" ${dis} title="今日の終わりまで自動で使います。明日は「ボタンを押した時だけ」に戻ります">${x.today ? "✔ 今日だけ自動(押すと取り消し)" : "今日だけ自動にする"}</button>` : ""}</span>
+    <span class="st">${x.mode === "off" ? '<span class="sub">使いません</span>' : x.problem ? `<span class="${x.mode === "auto" || x.today ? "bad" : "warn"}">${esc(x.problem)}</span>` : x.rest ? `<span class="warn">${esc(x.rest)} まで休み中</span> <button type="button" class="lk" data-wake="${x.key}" ${dis}>今すぐ戻す</button>` : '<span class="ok">使えそう</span>'}
+      ${x.key === "opencode" ? "" : `<small>今日 ${x.used} 回 / 上限 <input type="number" data-num="${x.key}_runs" min="0" max="99" value="${x.limit}" ${dis} aria-label="${esc(x.label)} の1日の上限回数" title="0 = 上限なし"> 回${x.limit ? "" : "(上限なし)"}</small>`}</span>
+    <button type="button" class="go" data-run="${x.key}" ${dis || (busy || x.mode === "off" || !o.todo ? "disabled" : "")} title="${busy ? "解析中です" : !o.todo ? "読み取り待ちの図面がありません" : "読み取り待ちを、このAIで今から読みます"}">今すぐ解析</button></div>`).join("");
+  el.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { const a = ORD.rows.map(x => x.key), i = a.indexOf(b.dataset.k), j = i + Number(b.dataset.mv); [a[i], a[j]] = [a[j], a[i]]; ordSave({order: a}, "順番を保存しました"); });
+  el.querySelectorAll("[data-mode]").forEach(s => s.onchange = () => ordSave({mode: {[s.dataset.mode]: s.value}}, "動作を保存しました"));
+  el.querySelectorAll("[data-today]").forEach(b => b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; ordSave({today: {[b.dataset.today]: on}}, on ? "今日だけ自動で使います(明日は元に戻ります)" : "今日だけ自動を取り消しました"); });
+  el.querySelectorAll("[data-wake]").forEach(b => b.onclick = () => ordSave({wake: b.dataset.wake}, "順番に戻しました"));
+  el.querySelectorAll("[data-run]").forEach(b => b.onclick = () => ordPost("/api/ai/run", {key: b.dataset.run}));
+  const sp = document.getElementById("ordStop"); if(sp) sp.onclick = () => ordPost("/api/agent/stop", {by: "ボタン"});
+  document.querySelectorAll("#order .nums [data-num]").forEach(i => { i.value = o.num[i.dataset.num]; i.disabled = !LOCAL; });
+  document.querySelectorAll("#order [data-num]").forEach(i => i.onchange = () => ordSave({num: {[i.dataset.num]: i.value}}, "保存しました(次に始める解析から)"));
+  const ms = document.getElementById("numModel"); ms.disabled = !LOCAL;
+  ms.innerHTML = o.models.map(m => `<option value="${esc(m.id)}" ${m.id === o.model ? "selected" : ""}>${esc(m.code)} = ${esc(m.id.replace(/^opencode\//, ""))} — ${esc(m.note)}</option>`).join("");
+  ms.onchange = () => ordSave({model: ms.value}, "モデルを変えました(次に始める解析から)");
+  document.getElementById("modelNote").textContent = ((o.models.find(m => m.id === o.model) || {}).note || "") + "。" + (o.model_auto ? "今は、学習に使われないモデルをアプリが自動で選んでいます" : "人が選んだモデルで固定しています");
+  document.getElementById("costNote").textContent = o.cost ? `見込み: 今日 ${o.cost.today} ・ 今月 ${o.cost.month}` : "";
+  const p = o.preread_state || {}, on = document.getElementById("ocrOn"), tg = document.getElementById("ocrTag"), has = (p.parts || []).length, l = p.last;
+  on.checked = !!o.preread; on.disabled = !LOCAL; on.onchange = () => ordSave({preread: on.checked}, on.checked ? "下読みを使います" : "下読みを止めました");
+  tg.className = "tag " + (!has ? "bad" : o.preread ? "ok" : ""); tg.textContent = !has ? "部品が入っていません" : o.preread ? "使用中" : "止めています";
+  document.getElementById("ocrSt").textContent = !has ? "サーバーPCで 自動見積もりアプリサーバー初期設定.bat を実行すると、OCR の部品が入ります。"
+    : l ? `最後に読んだ図面: ${l.id} 図番 ${l.dno || "読めず"} ・ 材質 ${l.mat || "読めず"}(${String(l.at || "").replace("T", " ")})${l.error ? " " + l.error : ""}` : "起動してからは、まだ読んでいません(新しい図面が入ると読みます)。";
+}
+async function ordSave(b, ok){
+  const m = document.getElementById("ordMsg");
+  try{ const r = await fetch("/api/ai/order", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(b)}), j = await r.json();
+    if(!r.ok) throw new Error(j.error || r.status); ordShow(j.order); m.className = "ok"; m.textContent = ok; }
+  catch(e){ m.className = "bad"; m.textContent = "保存できませんでした: " + e.message; ordShow(ORD); }
+}
+async function ordPost(url, b){
+  const m = document.getElementById("ordMsg");
+  try{ const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(b)}), j = await r.json();
+    m.className = r.ok && (j.ok || j.stopped) ? "ok" : "bad"; m.textContent = j.message || j.error || ""; }
+  catch(e){ m.className = "bad"; m.textContent = "送れませんでした: " + e.message; }
+  setTimeout(ordPoll, 1500);
+}
+async function ordPoll(){                       // 入力中は書き換えない
+  const a = document.activeElement; if(document.hidden || (a && a.closest && a.closest("#order") && /INPUT|SELECT/.test(a.tagName))) return;
+  try{ const r = await fetch("/api/ai/order"); if(r.ok) ordShow((await r.json()).order); }catch(e){}
+}
+setInterval(ordPoll, 10000);
+async function openLogin(key){
+  const m = document.getElementById("msg");
+  try{
+    const r = await (await fetch("/api/ai/login", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key})})).json();
+    m.className = r.ok ? "ok" : "bad"; m.textContent = r.message || r.error || "";
+  }catch(e){ m.className = "bad"; m.textContent = "開けませんでした: " + e; }
+  setTimeout(load, 3000);
+}
+load();
+</script>
+
+<script>
+/* 白銅のアカウント・アプリの更新(2026-12-19) */
+const $ = id => document.getElementById(id);
+async function hkLoad(){
+  try{
+    const s = await (await fetch("/api/hakudo/status")).json();
+    $("hkTag").className = "tag " + (s.found ? "ok" : "bad"); $("hkTag").textContent = s.found ? "登録済み" : "未登録";
+    $("hkNow").innerHTML = s.found ? `今のアカウント: <code>${esc(s.user)}</code>(資格情報の名前: ${esc(s.name)})` : "まだ登録されていません。登録しないと、お試し(ゲスト)見積になります。";
+    $("hkForm").style.display = LOCAL ? "" : "none";
+    if (!LOCAL) $("hkNow").innerHTML += "<br><span class='warn'>登録は、見積アプリが動いているPC(サーバーPC)の画面からだけできます。サーバーPCで 常駐モニター →「連携アカウント」から開いてください。</span>";
+  }catch(e){ $("hkNow").textContent = "読み込めませんでした: " + e; }
+}
+$("hkSave").onclick = async () => {
+  const m = $("hkMsg"); m.className = ""; m.textContent = "白銅にログインしています…(10〜30秒)"; $("hkSave").disabled = true;
+  try{
+    const r = await (await fetch("/api/hakudo/account", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({user: $("hkUser").value, password: $("hkPw").value})})).json();
+    m.className = r.ok ? "ok" : "bad"; m.textContent = r.message || r.error || "";
+    if (r.ok) $("hkPw").value = "";
+  }catch(e){ m.className = "bad"; m.textContent = "送れませんでした: " + e; }
+  $("hkSave").disabled = false; hkLoad();
+};
+$("hkDel").onclick = async () => {
+  const r = await (await fetch("/api/hakudo/account/delete", {method:"POST"})).json();
+  $("hkMsg").className = "ok"; $("hkMsg").textContent = r.message || r.error || ""; hkLoad();
+};
+/* シンクスのアカウント(2026-12-22) */
+async function sxLoad(){
+  try{
+    const s = await (await fetch("/api/shinx/status")).json();
+    $("sxTag").className = "tag " + (s.found ? "ok" : "bad"); $("sxTag").textContent = s.found ? "登録済み" : "未登録";
+    $("sxNow").innerHTML = s.found ? `今のアカウント: <code>${esc(s.user)}</code>(資格情報の名前: ${esc(s.name)})` : "まだ登録されていません。登録しないと、シンクスの見積は取れません。";
+    $("sxForm").style.display = LOCAL ? "" : "none";
+    if (!LOCAL) $("sxNow").innerHTML += "<br><span class='warn'>登録は、見積アプリが動いているPC(サーバーPC)の画面からだけできます。サーバーPCで 常駐モニター →「連携アカウント」から開いてください。</span>";
+  }catch(e){ $("sxNow").textContent = "読み込めませんでした: " + e; }
+}
+$("sxSave").onclick = async () => {
+  const m = $("sxMsg"); m.className = ""; m.textContent = "シンクスにログインしています…(10〜30秒)"; $("sxSave").disabled = true;
+  try{
+    const r = await (await fetch("/api/shinx/account", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({user: $("sxUser").value, password: $("sxPw").value})})).json();
+    m.className = r.ok ? "ok" : "bad"; m.textContent = r.message || r.error || "";
+    if (r.ok) $("sxPw").value = "";
+  }catch(e){ m.className = "bad"; m.textContent = "送れませんでした: " + e; }
+  $("sxSave").disabled = false; sxLoad();
+};
+$("sxDel").onclick = async () => {
+  const r = await (await fetch("/api/shinx/account/delete", {method:"POST"})).json();
+  $("sxMsg").className = "ok"; $("sxMsg").textContent = r.message || r.error || ""; sxLoad();
+};
+/* 基本情報: お届け先・納品先(2026-12-22) */
+function bsShow(j){
+  const s = j.shinx; $("sxDeliv").value = s.delivery; $("sxQty").value = s.qty; $("sxQMode").value = s.qty_mode; $("hkQty").value = j.hakudo.qty; $("hkQMode").value = j.hakudo.qty_mode; $("sxDays").value = s.days;
+  $("sxDelivL").innerHTML = s.options.map(n => `<option value="${esc(n)}"></option>`).join("");
+  $("sxMatch").innerHTML = s.match ? `使う納品先: <b class="ok">${esc(s.match)}</b>` : s.options.length ? `<span class="bad">候補に合う納品先がありません。候補: ${esc(s.options.join(" / "))}</span>` : "シンクスの納品先名の一部でもかまいません";
+  const h = $("hkDeliv"); h.dataset.want = j.hakudo.delivery; if (h.options.length > 1) h.value = j.hakudo.delivery;
+}
+async function bsLoad(){
+  try{ bsShow(await (await fetch("/api/accounts/basic")).json()); }catch(e){ $("sxMatch").textContent = "読み込めませんでした: " + e; return; }
+  for (const i of ["hkDeliv","hkQMode","hkQty","hkBSave","sxDeliv","sxQMode","sxQty","sxDays","sxBSave"]) $(i).disabled = !LOCAL;
+  const h = $("hkDeliv"), w = h.dataset.want; if (h.options.length > 1) return;
+  try{ const d = await (await fetch("/api/hakudo/deliveries")).json(); const it = d.items || [];
+    h.innerHTML = `<option value="">(白銅の一覧の1番目)</option>` + (w && !it.some(x => x.code === w) ? `<option value="${esc(w)}">${esc(w)}(一覧にありません)</option>` : "") + it.map(x => `<option value="${esc(x.code)}">${esc(x.code)} ${esc(x.name)}</option>`).join("");
+  }catch(e){ h.innerHTML = `<option value="">(白銅の一覧の1番目)</option>` + (w ? `<option value="${esc(w)}">${esc(w)}</option>` : ""); }
+  h.value = w; BS0 = bsNow();
+}
+let BS0 = null;
+const bsNow = () => ({hakudo:[$("hkDeliv").value, $("hkQMode").value, $("hkQty").value].join("|"), shinx:[$("sxDeliv").value, $("sxQMode").value, $("sxQty").value].join("|")});
+async function bsSave(b, id){
+  const m = $(id), k = b.supplier, before = BS0 && BS0[k];
+  try{ const r = await fetch("/api/accounts/basic", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(b)}), j = await r.json(); if(!r.ok) throw new Error(j.error || r.status);
+    bsShow(j); m.className = "ok"; m.textContent = "保存しました"; const now = bsNow()[k]; if(before != null && before !== now) redoAsk(k); BS0 = {...BS0, [k]: now}; }
+  catch(e){ m.className = "bad"; m.textContent = "保存できませんでした: " + e.message; }
+}
+/* 基本情報を変えて保存したら「すべて取り直す」を出す。押すと忠告 → もう一度押すと消して取り直す(2026-12-22) */
+function redoAsk(k){
+  const box = $(k === "hakudo" ? "hkRedo" : "sxRedo"); box.hidden = false;
+  box.innerHTML = `<b>条件が変わりました。</b> 前の条件で取った値段が残っています。<br><button class="btn" data-a="hakudo,shinx">白銅・シンクスをすべて取り直す</button> <button class="btn" style="background:#555" data-a="${k}">${k === "hakudo" ? "白銅" : "シンクス"}だけ取り直す</button>`;
+  box.querySelectorAll("[data-a]").forEach(b => b.onclick = () => redoWarn(box, k, b.dataset.a.split(",")));
+}
+async function redoWarn(box, k, sups){
+  box.innerHTML = "件数を数えています…";
+  let p; try{ p = await (await fetch("/api/accounts/reset_plan")).json(); }catch(e){ box.innerHTML = `<span class="bad">数えられませんでした: ${esc(e)}</span>`; return; }
+  const v = sups.map(s => p[s]), lock = Math.max(...v.map(x => x.lock)), h = Math.max(...v.map(x => x.hours));
+  box.innerHTML = `<b class="warn">⚠ 今まで取った値段を全部消します。元には戻せません。</b><ul>
+    ${v.map(x => `<li>${esc(x.name)}: 取れた ${x.got}枚 と、取れなかった記録 ${x.fail}枚 を消します</li>`).join("")}
+    <li>取り直しは裏で1件ずつ。終わるまで 約${h < 1 ? Math.max(1, Math.round(h * 60)) + "分" : h + "時間"}</li>
+    <li>取り直すまで、その図面の材料費は計算の値になり、見積原価・見積売価も変わります</li>
+    <li>${esc(v.map(x => x.name).join("・"))}の見積履歴に、枚数ぶんの見積が新しく残ります</li>
+    <li>人が決めた条件(材質・加工・寸法)は残します${lock ? `。単価をロックした図面 ${lock}枚(見積書を出した物など)は消しません` : ""}</li></ul>
+    <button class="btn go" data-go>消して取り直す</button> <button class="btn" style="background:#555" data-no>やめる</button>`;
+  box.querySelector("[data-no]").onclick = () => redoAsk(k);
+  box.querySelector("[data-go]").onclick = async () => {
+    try{ const r = await fetch("/api/accounts/reset", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({suppliers: sups})}), j = await r.json(); if(!r.ok) throw new Error(j.error || r.status); redoPoll(box); }
+    catch(e){ box.innerHTML = `<span class="bad">始められませんでした: ${esc(e.message)}</span>`; } };
+}
+async function redoPoll(box){
+  let s = {on:true}; try{ s = await (await fetch("/api/accounts/reset_state")).json(); }catch(e){}
+  if (s.on){ box.innerHTML = `消しています… ${s.done || 0} / ${s.total || "?"} 枚`; return setTimeout(() => redoPoll(box), 1500); }
+  box.innerHTML = s.error ? `<span class="bad">${esc(s.error)}</span>` : `<span class="ok">${esc(s.message || "")}</span>`;
+}
+$("hkBSave").onclick = () => bsSave({supplier:"hakudo", qty:$("hkQty").value, qty_mode:$("hkQMode").value, ...($("hkDeliv").options.length > 1 ? {delivery:$("hkDeliv").value} : {})}, "hkBMsg");
+$("sxBSave").onclick = () => bsSave({supplier:"shinx", delivery:$("sxDeliv").value, qty:$("sxQty").value, qty_mode:$("sxQMode").value, days:$("sxDays").value}, "sxBMsg");
+function upShow(s){
+  const tag = $("upTag");
+  if (s.enabled === false){ tag.className = "tag"; tag.textContent = "対象外"; $("upBody").textContent = s.message || ""; $("upGo").hidden = true; return; }
+  if (s.error){ tag.className = "tag bad"; tag.textContent = "確認できません"; $("upBody").textContent = s.error; return; }
+  if (s.behind > 0){
+    tag.className = "tag warn"; tag.textContent = `新しい版 ${s.behind}件`; $("upGo").hidden = false;
+    $("upBody").innerHTML = "<table>" + (s.commits||[]).map(c => `<tr><td>${esc(c.at)}</td><td>${esc(c.title)}</td></tr>`).join("") + "</table>";
+  } else {
+    tag.className = "tag ok"; tag.textContent = "最新"; $("upGo").hidden = true;
+    $("upBody").textContent = `今の版: ${s.head || "?"}` + (s.ahead ? `(このPCの方が 配布されている版より ${s.ahead}件 新しい = 開発しているPC)` : "") + (s.checked_at ? ` ・ 確認 ${s.checked_at.replace("T"," ")}` : "");
+  }
+}
+async function upLoad(){ try{ upShow(await (await fetch("/api/update/status")).json()); }catch(e){} }
+$("upCheck").onclick = async () => { $("upMsg").textContent = "確認しています…"; try{ upShow(await (await fetch("/api/update/check", {method:"POST"})).json()); $("upMsg").textContent = ""; }catch(e){ $("upMsg").textContent = "確認できませんでした: " + e; } };
+$("upGo").onclick = async () => {
+  $("upGo").disabled = true; $("upMsg").className = ""; $("upMsg").textContent = "更新しています…";
+  const r = await (await fetch("/api/update/apply", {method:"POST"})).json();
+  $("upMsg").className = r.ok ? "ok" : "bad"; $("upMsg").textContent = r.message || "";
+  if (r.ok) setTimeout(() => location.reload(), 15000); else $("upGo").disabled = false;
+};
+upLoad();
+</script>
+<script>
+/* 常駐モニターの中で開く時(?embed=1): 更新は「起動と更新」にあるので出さない(2026-12-19) */
+if (/embed=1/.test(location.search)) { const u = document.getElementById("update"); if (u) u.style.display = "none"; const h = document.querySelector("h1"); if (h) h.style.display = "none"; }
+/* 常駐モニター(2026-12-21 分類の見直し): ?part=hk = 白銅だけ(設定 → 連携アカウント)/ ?part=ai = 解析AIだけ(解析AI → AIのアカウント) */
+{ const part = new URLSearchParams(location.search).get("part"); const sub = document.querySelector(".sub");
+  if (part === "hk") { for (const i of ["list", "order", "ocr"]) document.getElementById(i).style.display = "none"; [...document.querySelectorAll("h2")].filter(h => h.textContent.trim() === "解析AI").forEach(h => h.style.display = "none"); if (sub) sub.style.display = "none"; }
+  if (part === "ai") { for (const i of ["hk", "sx"]) document.getElementById(i).style.display = "none"; [...document.querySelectorAll("h2")].filter(h => h.textContent.trim() === "解析AI").forEach(h => h.style.display = "none"); }
+}
+</script>
+</body></html>

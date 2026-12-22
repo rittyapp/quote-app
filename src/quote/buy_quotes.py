@@ -1,0 +1,909 @@
+"""仕入れ見積もり(仕入先・外注先からの見積)を、図面の原価に使う(2026-12-11 ユーザー指示)。
+
+- 見積の1行 = 図番・仕入先・日付・数量・単価・含む範囲(材料/加工/熱処理/表面処理)・元の資料(ファイルとページ)
+  置き場: db/buy_quotes.jsonl(足していくだけ。直しは同じ id の新しい行が有効。消す時は "deleted": true)
+  もう読んである【5】の明細(market/records.jsonl の図番がある行)も、同じ形で候補に出す(id = "m:…")
+- 含む範囲: 見積の行に書いてあればそれ。無ければ仕入先の表(market/suppliers.csv の 材料込み・加工込み・表面処理込み・熱処理込み・全加工込み)
+  画面で直した仕入先の範囲は db/supplier_scope.json(CSV は変えない)
+- 原価の決め方: 同じ図番の見積のうち、図面の数量に一番近い数量の行を仕入先・資料ごとに1つ選ぶ。
+  「仕入れ値 + 見積に含まれない分(アプリの計算)」が一番安い物を自動で選ぶ。人が選んだ物(db/buy_quote_pick.json)があればそれ
+- 取り込み: Excel・CSV(列の名前で見分ける) / PDF・FAX の画像(OCR。AIは使わない)。資料は 【5】仕入れ見積もり\\取込\\年月\\ に置く
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+import threading
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+from . import fresh
+from .paths import BUY, DB, MARKET
+
+STORE = DB / "buy_quotes.jsonl"
+PICK = DB / "buy_quote_pick.json"
+SCOPE_EDIT = DB / "supplier_scope.json"
+IMPORT_DIR_NAME = "取込"
+SCOPE_KEYS = ("material", "machining", "heat", "surface")
+SCOPE_LABEL = {"material": "材料", "machining": "加工", "heat": "熱処理", "surface": "表面処理"}
+_LOCK = threading.Lock()
+_CACHE: dict = {"sig": None, "rows": []}
+
+
+# ---------------------------------------------------------------- 文字をそろえる
+def nk(s) -> str:
+    s = unicodedata.normalize("NFKC", str(s or "")).upper()
+    s = re.sub(r"[\s　]", "", s)
+    return re.sub(r"[‐‑‒–—―−ｰー]", "-", s)
+
+
+def dno_key(s) -> str:
+    """図番の照合キー: 全角半角・空白・ハイフンの種類をそろえ、ハイフンも外す(OCR・手入力の揺れ)"""
+    return nk(s).replace("-", "").replace("_", "")
+
+
+def _num(v) -> Optional[float]:
+    if v in (None, ""):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = unicodedata.normalize("NFKC", str(v)).replace(",", "").replace("円", "").replace("¥", "").replace("\\", "").strip()
+    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    return float(m.group(0)) if m else None
+
+
+_DATE_RE = re.compile(r"(20\d{2}|R\d{1,2}|令和\s*\d{1,2})\s*[./年-]\s*(\d{1,2})\s*[./月-]\s*(\d{1,2})")
+
+
+def _ymd(m) -> Optional[str]:
+    y = m.group(1)
+    if y.startswith("R") or y.startswith("令和"):
+        y = str(2018 + int(re.sub(r"\D", "", y)))
+    try:
+        return datetime(int(y), int(m.group(2)), int(m.group(3))).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def _date(v) -> Optional[str]:
+    """日付。書類の文から探す時は、発行日・見積日の近くを優先し、有効期限・納期の日付と未来の日付は使わない(2026-12-11)"""
+    if v in (None, ""):
+        return None
+    if hasattr(v, "strftime"):
+        return v.strftime("%Y-%m-%d")
+    s = unicodedata.normalize("NFKC", str(v))
+    found = []
+    for m in _DATE_RE.finditer(s):
+        d = _ymd(m)
+        if not d:
+            continue
+        before = s[max(0, m.start() - 12):m.start()]
+        found.append((d, before))
+    if not found:
+        return None
+    today = datetime.now().strftime("%Y-%m-%d")
+    for d, b in found:
+        if re.search(r"発行|見積日|作成日|日付", b) and d <= today:
+            return d
+    ok = [d for d, b in found if d <= today and not re.search(r"有効|期限|納期|納入", b)]
+    return ok[0] if ok else None
+
+
+# ---------------------------------------------------------------- 保存
+def _load_store() -> list[dict]:
+    rows = {}
+    try:
+        for ln in STORE.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                continue
+            rows[r["id"]] = {**rows.get(r["id"], {}), **r}
+    except OSError:
+        pass
+    return [r for r in rows.values() if not r.get("deleted")]
+
+
+def _market_rows() -> list[dict]:
+    out = []
+    p = MARKET / "records.jsonl"
+    try:
+        lines = p.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return out
+    for i, ln in enumerate(lines):
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if not r.get("drawing_no") or not r.get("unit_price"):
+            continue
+        scope = None
+        if any(k in r for k in ("material_included", "machining_included")):
+            scope = {"material": bool(r.get("material_included")), "machining": bool(r.get("machining_included")),
+                     "heat": bool(r.get("heat_included")), "surface": bool(r.get("surface_included"))}
+        out.append({"id": f"m:{i}", "origin": "market", "drawing_no": r.get("drawing_no"), "name": r.get("name"),
+                    "supplier": r.get("supplier_name"), "date": r.get("doc_date"), "qty": r.get("qty"),
+                    "unit_price": r.get("unit_price"), "scope": scope, "scope_word": r.get("scope_word"),
+                    "file": r.get("source_file"), "page": r.get("page") or 1})
+    return out
+
+
+def all_quotes() -> list[dict]:
+    """取り込んだ見積 + 【5】の読み取り済み明細(変わった時だけ読み直す)"""
+    sig = tuple(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT))
+    if _CACHE["sig"] != sig:
+        mine = _load_store()
+        moved = {r.get("src_name") for r in mine if r.get("src_name")}      # 【5】から取り込んだ資料は、前の読み取り(market)を出さない(2重)
+        rows = mine + [r for r in _market_rows() if Path(str(r.get("file") or "")).name not in moved]
+        ed = _scope_edits()
+        for r in rows:
+            r["_key"] = dno_key(r.get("drawing_no"))
+            raw = r.get("supplier_raw") or r.get("supplier")
+            e = _entry_for(raw, ed)
+            r["supplier_raw"] = raw
+            r["supplier"] = e["name"] if e else raw
+        _CACHE.update(sig=sig, rows=rows)
+    return _CACHE["rows"]
+
+
+def add_rows(rows: list[dict], by: str = "取込") -> list[dict]:
+    now = datetime.now().isoformat(timespec="seconds")
+    out = []
+    with _LOCK:
+        STORE.parent.mkdir(parents=True, exist_ok=True)
+        with STORE.open("a", encoding="utf-8") as f:
+            for i, r in enumerate(rows):
+                r = {**r, "id": r.get("id") or f"q{datetime.now():%y%m%d%H%M%S}{i:03d}", "at": now, "by": by}
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                out.append(r)
+        fresh.forget(STORE)
+    _CACHE["sig"] = None
+    return out
+
+
+def edit_row(qid: str, fields: dict) -> dict:
+    return edit_rows([(qid, fields)])[0]
+
+
+def edit_rows(items: list) -> list[dict]:
+    """[(qid, fields)] をまとめて直す。読むのも書くのも1回(2026-12-22。前は1行ごとに全部を読み直していた)"""
+    by = {r["id"]: r for r in all_quotes()}
+    return add_rows([_edited(by.get(q), q, f) for q, f in items], "人")
+
+
+def _edited(base: Optional[dict], qid: str, fields: dict) -> dict:
+    """取り込んだ見積の1行を直した行(図番の付け直し・範囲・消す)。【5】の読み取り(m:…)は直さず、直した行を新しく足す"""
+    if not base:
+        raise ValueError("見積が見つかりません")
+    typed = [k for k, v in fields.items() if k not in ("ignored",) and str(v if v is not None else "") != str(base.get(k) if base.get(k) is not None else "")]
+    hf = sorted(set(base.get("human_fields") or []) | set(typed))   # 人が入れた欄(画面で色を変える。2026-12-11)
+    if base.get("origin") == "market":
+        new = {k: v for k, v in base.items() if not k.startswith("_")}
+        new.update(fields, id=None, origin="market_edit", replaces=qid, human_fields=hf)
+        return new
+    return {"id": qid, **fields, "human_fields": hf}
+
+
+# ---------------------------------------------------------------- 仕入先ごとの含む範囲
+_FC: dict = {}
+
+
+def _cached(path: Path, reader):
+    """ファイルが変わった時だけ読み直す(何千行の一覧を出す時に、毎回 CSV・JSON を読まない。2026-12-11)"""
+    mt = fresh.mtime_ns(path)
+    if mt is None:
+        return None
+    c = _FC.get(str(path))
+    if c and c[0] == mt:
+        return c[1]
+    v = reader(path)
+    _FC[str(path)] = (mt, v)
+    return v
+
+
+def _supplier_csv() -> list[dict]:
+    def rd(p):
+        with p.open(encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f))
+    try:
+        return _cached(MARKET / "suppliers.csv", rd) or []
+    except OSError:
+        return []
+
+
+def _scope_edits() -> dict:
+    import copy
+    try:
+        v = _cached(SCOPE_EDIT, lambda p: json.loads(p.read_text(encoding="utf-8")))
+        return copy.deepcopy(v) if v else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _csv_scope(row: dict) -> dict:
+    def b(k):
+        return str(row.get(k) or "0").strip() in ("1", "○", "〇", "true", "True")
+    if b("全加工込み"):
+        return {k: True for k in SCOPE_KEYS}
+    return {"material": b("材料込み"), "machining": b("加工込み"), "heat": b("熱処理込み"), "surface": b("表面処理込み")}
+
+
+def _entry_for(raw: str, ed: Optional[dict] = None) -> Optional[dict]:
+    """正規化の表(画面で入れた 正式な会社名・正規化する言葉)で、読み取った会社名に合う物"""
+    ed = _scope_edits() if ed is None else ed
+    ed = {k: v for k, v in ed.items() if not v.get("deleted")}
+    n = nk(raw)
+    if not n:
+        return None
+    for v in ed.values():
+        if nk(v.get("name")) == n:
+            return v
+    dg = re.sub(r"\D", "", n)
+    if len(dg) >= 9:                                  # 電話番号で合わせる(正規化する言葉に電話番号を入れておけば、FAX のファイル名から会社名になる)
+        for v in ed.values():
+            for a in list(v.get("aliases") or []):
+                ad = re.sub(r"\D", "", nk(a))
+                if len(ad) >= 9 and ad == dg:
+                    return v
+    best = None
+    for v in ed.values():
+        for a in [v.get("name")] + list(v.get("aliases") or []):
+            a = nk(a)
+            if a and len(a) >= 2 and (a == n or a in n) and (best is None or len(a) > best[0]):
+                best = (len(a), v)
+    return best[1] if best else None
+
+
+def canon(raw) -> str:
+    """仕入先の名前をそろえる(例 ミクロエース見積専用 → ミクロエース。2026-12-11 ユーザー指示)。表に無ければそのまま"""
+    raw = str(raw or "").strip()
+    e = _entry_for(raw)
+    return e["name"] if e else raw
+
+
+def save_supplier(name: str, new_name: Optional[str] = None, aliases: Optional[list] = None,
+                  scope: Optional[dict] = None, note: Optional[str] = None) -> dict:
+    """仕入先の 正式な名前・正規化する言葉・含む範囲・メモ を保存。名前を変えた時は元の名前も正規化する言葉に入れる"""
+    with _LOCK:
+        ed = _scope_edits()
+        old = _entry_for(name, ed) or {}
+        okey = next((k for k, v in ed.items() if v is old), None)
+        new_name = (new_name or old.get("name") or name).strip()
+        al = list(old.get("aliases") or [])
+        for a in [name] + list(aliases or []):
+            a = str(a or "").strip()
+            if a and nk(a) != nk(new_name) and nk(a) not in [nk(x) for x in al]:
+                al.append(a)
+        if aliases is not None:                      # 画面で消した言葉は消す(元の名前は残す)
+            keep = {nk(a) for a in aliases} | {nk(name)}
+            al = [a for a in al if nk(a) in keep]
+        row = {"name": new_name, "aliases": al,
+               "scope": {k: bool(scope.get(k)) for k in SCOPE_KEYS} if scope is not None else old.get("scope"),
+               "note": note if note is not None else old.get("note", ""), "at": datetime.now().isoformat(timespec="seconds")}
+        if row["scope"] is None:
+            csc, _src = _csv_scope_for(name)
+            row["scope"] = csc
+        if okey and okey != nk(new_name):
+            ed.pop(okey, None)
+        ed.pop(nk(name), None) if (ed.get(nk(name)) or {}).get("deleted") and nk(name) != nk(new_name) else None
+        ed[nk(new_name)] = row
+        SCOPE_EDIT.parent.mkdir(parents=True, exist_ok=True)
+        SCOPE_EDIT.write_text(json.dumps(ed, ensure_ascii=False, indent=1), encoding="utf-8")
+        fresh.forget(SCOPE_EDIT)
+    _CACHE["sig"] = None
+    return row
+
+
+def delete_supplier(name: str, undo: bool = False) -> dict:
+    """仕入先を一覧から消す(元の CSV は変えず「消した」印を付ける)。undo=True で元に戻す"""
+    with _LOCK:
+        ed = _scope_edits()
+        k = nk(name)
+        row = ed.get(k) or next((v for v in ed.values() if nk(v.get("name")) == k), None)
+        if undo:
+            if row and row.get("deleted"):
+                if row.get("only_hide"):
+                    ed.pop(nk(row["name"]), None)
+                else:
+                    row.pop("deleted", None)
+        else:
+            if row:
+                row["deleted"] = True
+            else:
+                ed[k] = {"name": name, "aliases": [], "scope": None, "note": "", "deleted": True, "only_hide": True}
+            (ed.get(k) or row)["deleted_at"] = datetime.now().isoformat(timespec="seconds")
+        SCOPE_EDIT.parent.mkdir(parents=True, exist_ok=True)
+        SCOPE_EDIT.write_text(json.dumps(ed, ensure_ascii=False, indent=1), encoding="utf-8")
+        fresh.forget(SCOPE_EDIT)
+    _CACHE["sig"] = None
+    return {"ok": True}
+
+
+def _csv_scope_for(name: str) -> tuple[Optional[dict], str]:
+    n = nk(name)
+    for r in _supplier_csv():
+        names = [r.get("仕入先名") or ""] + [a for a in (r.get("別名") or "").split("/") if a.strip()]
+        if any(nk(x) and (nk(x) == n or nk(x) in n or n in nk(x)) for x in names):
+            return _csv_scope(r), "仕入先の表"
+    return None, ""
+
+
+def supplier_table() -> list[dict]:
+    """仕入先の一覧と、見積に含む範囲(画面で直した値が優先)"""
+    all_ed = _scope_edits()
+    gone = {nk(v.get("name")) for v in all_ed.values() if v.get("deleted")}
+    ed = {k: v for k, v in all_ed.items() if not v.get("deleted")}
+    seen, out = set(gone), []
+    for v in ed.values():                         # 画面で直した仕入先(正式な名前で1行)
+        seen.add(nk(v.get("name")))
+        out.append({"name": v.get("name"), "aliases": list(v.get("aliases") or []), "main": "", "price_range": "",
+                    "scope": v.get("scope"), "edited": True, "note": v.get("note") or ""})
+    for r in _supplier_csv():
+        raw = (r.get("仕入先名") or "").strip()
+        e = _entry_for(raw, ed)
+        if e:                                     # 正規化した仕入先に、CSV の区分を足す
+            row = next(x for x in out if nk(x["name"]) == nk(e["name"]))
+            row["main"] = row["main"] or r.get("主区分") or ""
+            row["price_range"] = row["price_range"] or r.get("価格範囲") or ""
+            continue
+        if not raw or nk(raw) in seen:
+            continue
+        seen.add(nk(raw))
+        out.append({"name": raw, "aliases": [a for a in (r.get("別名") or "").split("/") if a.strip()], "main": r.get("主区分") or "",
+                    "price_range": r.get("価格範囲") or "", "scope": _csv_scope(r), "edited": False, "note": r.get("備考") or ""})
+    for q in all_quotes():                        # 見積にだけ出てくる仕入先も一覧に出す(範囲は未設定)
+        n = (q.get("supplier") or "").strip()
+        if n and nk(n) not in seen:
+            seen.add(nk(n))
+            out.append({"name": n, "aliases": [], "main": "", "price_range": "", "scope": None, "edited": False, "note": "範囲が未設定"})
+    return out
+
+
+def set_supplier_scope(name: str, scope: dict, note: str = "") -> dict:
+    return save_supplier(name, scope=scope, note=note)
+
+
+_SC: dict = {"sig": None, "map": {}}
+
+
+def supplier_scope(name: str) -> tuple[Optional[dict], str]:
+    """仕入先の含む範囲と、どこから決めたか。見つからなければ (None, "")。
+    見積の行ごとに呼ぶので、仕入先ごとに1回だけ調べて覚える(2026-12-22: 687行で NAS に何千回も聞いて10秒かかっていた)"""
+    sig = (fresh.mtime_ns(SCOPE_EDIT), fresh.mtime_ns(MARKET / "suppliers.csv"))
+    c = _SC
+    if c["sig"] != sig:
+        c.update(sig=sig, map={})
+    m = c["map"]
+    if name not in m:
+        m[name] = _supplier_scope(name)
+    return m[name]
+
+
+def _supplier_scope(name: str) -> tuple[Optional[dict], str]:
+    if not name:
+        return None, ""
+    e = _entry_for(name)
+    if e and e.get("scope"):
+        return e["scope"], "仕入先の表(画面で設定)"
+    for x in ([name] + ([e["name"]] + list(e.get("aliases") or []) if e else [])):
+        sc, src = _csv_scope_for(x)
+        if sc:
+            return sc, src
+    return None, ""
+
+
+def scope_of(q: dict) -> tuple[dict, str, bool]:
+    """見積の行の含む範囲。(範囲, 出どころ, 確かか)。分からない時は「加工だけ」とみなして要確認"""
+    own = {k: bool(v) for k, v in (q.get("scope") or {}).items() if k in SCOPE_KEYS}
+    if len(own) == len(SCOPE_KEYS):
+        return own, "見積の資料", True
+    sc, src = supplier_scope(q.get("supplier") or "")
+    if sc:
+        base, sure = {k: bool(sc.get(k)) for k in SCOPE_KEYS}, True
+    else:
+        base, src, sure = {"material": False, "machining": True, "heat": False, "surface": False}, "不明(加工だけとみなす)", False
+    if own:
+        return {**base, **own}, "見積の資料+" + src, sure
+    return base, src, sure
+
+
+def scope_label(sc: dict) -> str:
+    inc = [SCOPE_LABEL[k] for k in SCOPE_KEYS if sc.get(k)]
+    if len(inc) == 4:
+        return "全加工(材料・加工・熱処理・表面処理)"
+    return ("一部(" + "・".join(inc) + ")") if inc else "範囲なし"
+
+
+# ---------------------------------------------------------------- 図面ごとの候補
+def _picks() -> dict:
+    try:
+        return dict(_cached(PICK, lambda p: json.loads(p.read_text(encoding="utf-8"))) or {})
+    except (OSError, ValueError):
+        return {}
+
+
+def set_pick(page_id: str, qid: Optional[str]) -> None:
+    """人が選んだ見積(qid)。"off" = 仕入れ見積を使わない / None = 自動(一番安い物)に戻す"""
+    with _LOCK:
+        p = _picks()
+        if qid:
+            p[page_id] = {"qid": qid, "at": datetime.now().isoformat(timespec="seconds")}
+        else:
+            p.pop(page_id, None)
+        PICK.parent.mkdir(parents=True, exist_ok=True)
+        PICK.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
+        fresh.forget(PICK)
+
+
+def pick_of(page_id: str) -> Optional[str]:
+    return (_picks().get(page_id) or {}).get("qid")
+
+
+def doc_url(q: dict) -> Optional[str]:
+    if not q.get("file"):
+        return None
+    from urllib.parse import quote
+    return f"/api/buyq/doc?f={quote(str(q['file']))}" + (f"#page={int(q.get('page') or 1)}" if str(q["file"]).lower().endswith(".pdf") else "")
+
+
+def candidates(drawing_no, qty: int) -> list[dict]:
+    """同じ図番の見積を、仕入先・資料ごとに、数量が一番近い行1つにまとめる"""
+    key = dno_key(drawing_no)
+    if not key or len(key) < 3:
+        return []
+    rows = [q for q in all_quotes() if q.get("_key") == key and _num(q.get("unit_price")) and not q.get("ignored")]
+    replaced = {q.get("replaces") for q in rows if q.get("replaces")}
+    rows = [q for q in rows if q["id"] not in replaced]
+    groups: dict = {}
+    for q in rows:
+        g = (nk(q.get("supplier")), q.get("date"), q.get("file"), q.get("page"))
+        groups.setdefault(g, []).append(q)
+    out = []
+    for g in groups.values():
+        best = min(g, key=lambda q: (abs((_num(q.get("qty")) or 1) - qty), -(_num(q.get("qty")) or 1)))
+        sc, src, sure = scope_of(best)
+        out.append({"id": best["id"], "supplier": best.get("supplier") or "(仕入先不明)", "date": best.get("date"),
+                    "qty": _num(best.get("qty")), "unit_price": round(_num(best.get("unit_price"))), "scope": sc,
+                    "scope_label": scope_label(sc), "scope_from": src, "scope_sure": sure, "origin": best.get("origin") or "取込",
+                    "name": best.get("name"), "doc_url": doc_url(best), "file": best.get("file"), "page": best.get("page")})
+    return out
+
+
+# ---------------------------------------------------------------- 取り込み(Excel・CSV)
+HEAD = {"drawing_no": ("図番", "図面番号", "品番", "部品番号", "DWG", "図面No", "図面NO"),
+        "name": ("品名", "名称", "部品名"), "size": ("サイズ", "寸法", "外形", "規格寸法"), "qty": ("数量", "個数", "員数", "数"),
+        "unit_price": ("単価", "見積単価", "仕入単価", "回答単価", "金額(単価)"), "amount": ("金額", "合計", "見積金額"),
+        "supplier": ("仕入先", "会社名", "業者", "外注先", "取引先", "メーカー", "見積先"),
+        "date": ("日付", "見積日", "回答日", "発行日"), "range": ("範囲", "加工範囲", "全加工", "一部"),
+        "material": ("材料",), "machining": ("加工",), "heat": ("熱処理",), "surface": ("表面処理", "メッキ"),
+        "note": ("備考", "メモ")}
+
+
+def _col_map(header: list) -> dict:
+    m = {}
+    hs = [nk(h) for h in header]
+    for key, words in HEAD.items():
+        for i, h in enumerate(hs):
+            if i in m.values() or not h:
+                continue
+            if any(h == nk(w) for w in words) or (key in ("drawing_no", "unit_price", "supplier", "qty", "date", "name", "size")
+                                                  and any(nk(w) in h for w in words)):
+                m[key] = i
+                break
+    return m
+
+
+def _flag(v) -> Optional[bool]:
+    if v in (None, ""):
+        return None
+    s = nk(v)
+    if s in ("○", "〇", "◯", "1", "TRUE", "含む", "込", "込み", "有", "あり", "Y", "YES"):
+        return True
+    if s in ("×", "✕", "0", "FALSE", "含まない", "別", "無", "なし", "N", "NO", "-"):
+        return False
+    return None
+
+
+def parse_table(name: str, data: bytes, supplier: str = "", date: str = "") -> list[dict]:
+    """Excel・CSV の表を見積の行にする。1行目〜10行目のどこかにある見出し(図番・単価 など)で列を見分ける"""
+    ext = Path(name).suffix.lower()
+    if ext in (".xlsx", ".xlsm"):
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        tables = [[list(r) for r in ws.iter_rows(values_only=True)] for ws in wb.worksheets]
+    elif ext == ".csv":
+        for enc in ("utf-8-sig", "cp932"):
+            try:
+                text = data.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            raise ValueError("CSV の文字コードが読めません(UTF-8 か Shift-JIS で保存してください)")
+        tables = [list(csv.reader(io.StringIO(text)))]
+    else:
+        raise ValueError("Excel(.xlsx)か CSV を選んでください(.xls は Excel で .xlsx に保存し直してください)")
+    out = []
+    for rows in tables:
+        hi, cm = None, {}
+        for i, r in enumerate(rows[:10]):
+            m = _col_map([("" if c is None else str(c)) for c in r])
+            if "drawing_no" in m and ("unit_price" in m or "amount" in m):
+                hi, cm = i, m
+                break
+        if hi is None:
+            continue
+        for r in rows[hi + 1:]:
+            def g(k):
+                i = cm.get(k)
+                return r[i] if i is not None and i < len(r) else None
+            dno = g("drawing_no")
+            if dno in (None, "") or not str(dno).strip():
+                continue
+            qty = _num(g("qty"))
+            up = _num(g("unit_price"))
+            if up is None and _num(g("amount")) and qty:
+                up = _num(g("amount")) / qty
+            if not up:
+                continue
+            sc = None
+            flags = {k: _flag(g(k)) for k in SCOPE_KEYS}
+            rng = nk(g("range"))
+            if "全" in rng:
+                sc = {k: True for k in SCOPE_KEYS}
+            elif any(v is not None for v in flags.values()):
+                sc = {k: bool(v) for k, v in flags.items() if v is not None}   # 書いてある列だけ(無い列は仕入先の表で決める)
+            out.append({"drawing_no": str(dno).strip(), "name": (str(g("name")).strip() if g("name") else None),
+                        "size": (str(g("size")).strip() if g("size") else None),
+                        "qty": qty or 1, "unit_price": round(up, 2), "supplier": canon((str(g("supplier")).strip() if g("supplier") else supplier)) or None,
+                        "date": _date(g("date")) or date or None, "scope": sc, "note": (str(g("note")) if g("note") else None)})
+    return out
+
+
+# ---------------------------------------------------------------- ファイル名からの推定(2026-12-11 ユーザー指示)
+def from_filename(name: str) -> dict:
+    """FAX のファイル名「0978-25-6817-20261211084459062.pdf」= 送り元の電話番号 + 受け取った日時(17桁)。推定値として使う"""
+    stem = unicodedata.normalize("NFKC", Path(str(name or "")).stem)
+    stem = re.sub(r"_\d+$", "", stem)                     # 同じ名前の時に付けた _2 などは外す
+    out = {}
+    m = re.search(r"(20\d{2})(\d{2})(\d{2})\d{9}$", stem)
+    if m:
+        try:
+            out["date"] = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    head = stem[:m.start()].rstrip("-_ ") if m else stem
+    digits = re.sub(r"\D", "", head)
+    if 9 <= len(digits) <= 11 and digits.startswith("0") and not re.search(r"[^\d\-\s()]", head):
+        out["phone"] = head if "-" in head else digits
+        out["phone_digits"] = digits
+    elif head and not re.fullmatch(r"[\d\-_ ]*", head):
+        out["name_hint"] = head                         # 「CSID」「ｼﾝｸｽｺ-ﾎﾟﾚ-ｼｮﾝ」など、ファイル名の頭が会社名の時
+    return out
+
+
+def file_sha(data: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(data).hexdigest()
+
+
+def imported_sha() -> dict:
+    """もう取り込んだ資料のハッシュ → 資料の場所(同じ資料を2回読まない)"""
+    out = {}
+    for q in _load_store():
+        if q.get("sha") and q.get("file"):
+            out.setdefault(q["sha"], q["file"])
+    return out
+
+
+# ---------------------------------------------------------------- 取り込み(PDF・FAX の画像 → OCR)
+def save_doc(name: str, data: bytes) -> str:
+    """資料を 【5】仕入れ見積もり\\取込\\年月\\ に置く(同じ名前があれば _2…)。画像は PDF にしてから置く。BUY からの相対パスを返す"""
+    name = Path(name.replace("\\", "/")).name.strip() or "仕入れ見積.pdf"
+    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name)
+    folder = BUY / IMPORT_DIR_NAME / datetime.now().strftime("%Y%m")
+    folder.mkdir(parents=True, exist_ok=True)
+    ext = Path(name).suffix.lower()
+    if ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"):
+        import fitz
+        img = fitz.open(stream=data, filetype=ext.lstrip(".").replace("jpg", "jpeg").replace("tif", "tiff").replace("tifff", "tiff"))
+        data = img.convert_to_pdf()
+        name = Path(name).stem + ".pdf"
+    dest, i = folder / name, 2
+    while dest.exists():
+        dest = folder / f"{Path(name).stem}_{i}{Path(name).suffix}"
+        i += 1
+    dest.write_bytes(data)
+    return dest.relative_to(BUY).as_posix()
+
+
+def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", sha: str = "") -> list[dict]:
+    """PDF の各ページを OCR(RapidOCR 日本語。AIトークンなし)して、【5】の読み取りと同じ仕組みで明細にする"""
+    import sys
+    import fitz
+    import numpy as np
+    from PIL import Image
+    from .market import SupplierBook, extract_page, load_process_config, page_text
+    from rapidocr import RapidOCR
+    try:
+        from rapidocr import LangRec
+        eng = RapidOCR(params={"Global.log_level": "error", "Rec.lang_type": LangRec.JAPAN})
+    except Exception:  # noqa: BLE001
+        eng = RapidOCR(params={"Global.log_level": "error", "Rec.lang_type": "japan"})
+    book = SupplierBook.load()
+    cfg = load_process_config()
+    fn = from_filename(orig_name or Path(rel).name)
+    fn_sup = book.match_filename(orig_name or Path(rel).name) if (orig_name or rel) else None
+    out = []
+    with fitz.open(BUY / rel) as doc:
+        for pno in range(len(doc)):
+            pix = doc[pno].get_pixmap(dpi=200)
+            img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+            res = eng(np.array(img))
+            rows = []
+            for box, txt, sc in zip(res.boxes if res.boxes is not None else [], res.txts or [], res.scores or []):
+                xs = [float(p[0]) for p in box]; ys = [float(p[1]) for p in box]
+                rows.append({"x0": round(min(xs)), "y0": round(min(ys)), "x1": round(max(xs)), "y1": round(max(ys)),
+                             "cx": round(sum(xs) / 4), "cy": round(sum(ys) / 4), "text": str(txt), "score": round(float(sc), 3)})
+            ocr = {"file": rel, "page": pno + 1, "w": img.width, "h": img.height, "rows": rows}
+            text = page_text(ocr)
+            sup = (book.match_text(text) if not supplier else None) or fn_sup
+            guess = {}
+            sup_name = supplier or (sup.name if sup and sup.name else "")
+            if not sup_name and fn.get("phone"):          # 会社が分からない時は、ファイル名の電話番号を仕入先の推定に(後で正規化で会社名にそろえる)
+                sup_name = f"電話 {fn['phone']}"
+                guess["supplier"] = "ファイル名の電話番号"
+            elif not supplier and not (sup and book.match_text(text)) and fn_sup:
+                guess["supplier"] = "ファイル名の電話番号" if fn.get("phone") else "ファイル名"
+            if not sup:
+                from .market import _dummy_supplier
+                sup = _dummy_supplier()                  # 会社の型が分からなくても、表の読み方で明細を探す
+            dd = date or _date(text)
+            if not dd and fn.get("date"):
+                dd = fn["date"]
+                guess["date"] = "ファイル名の日付(受け取った日)"
+            from .market import _ensure_lines
+            lines = _ensure_lines(ocr)
+            for r in extract_page(ocr, sup, cfg) if sup else []:
+                if not r.get("unit_price"):
+                    continue
+                if not r.get("drawing_no") or not r.get("size_text"):
+                    fill = _from_line(lines, r)
+                    for k, v in fill.items():
+                        if v and not r.get(k):
+                            r[k] = v
+                sc = None
+                if any(k in r for k in ("material_included", "machining_included")):
+                    sc = {"material": bool(r.get("material_included")), "machining": bool(r.get("machining_included")),
+                          "heat": bool(r.get("heat_included")), "surface": bool(r.get("surface_included"))}
+                out.append({"drawing_no": r.get("drawing_no") or "", "name": r.get("name"), "size": r.get("size_text") or None, "qty": r.get("qty") or 1,
+                            "unit_price": r.get("unit_price"), "supplier": canon(sup_name) or None,
+                            "date": dd, "scope": sc, "file": rel, "page": pno + 1, "ocr": True, "sha": sha or None, "guess": guess or None})
+            if not any(o.get("page") == pno + 1 for o in out):
+                out.append({"drawing_no": "", "name": None, "qty": None, "unit_price": None, "supplier": canon(sup_name) or None, "date": dd,
+                            "file": rel, "page": pno + 1, "ocr": True, "sha": sha or None, "guess": guess or None,
+                            "unread": "明細を読めませんでした(資料を開いて入れてください)"})
+    return out
+
+
+_DNO_RE = re.compile(r"[A-Z]{1,4}\d{0,4}-[0-9A-Z]{1,8}(?:-[0-9A-Z]{1,8})*")
+_SIZE_RE = re.compile(r"\d+(?:\.\d+)?\s*[φΦøt]?\s*[xX×*]\s*\d+(?:\.\d+)?(?:\s*[xX×*]\s*\d+(?:\.\d+)?)?\s*[Lφ]?")
+
+
+def _from_line(lines: list, r: dict) -> dict:
+    """明細の行(単価の数字がある OCR の1行)の左の方から、図番・サイズ・品名を拾う(表の読み取りが空にした時だけ)"""
+    up = r.get("unit_price")
+    pats = {f"{up:,}", f"{up}", f"{up:,}.00", f"{up}.00"} if isinstance(up, int) or float(up).is_integer() else {str(up)}
+    for ln in lines:
+        txt = unicodedata.normalize("NFKC", ln["text"]).replace(" ", " ")
+        if not any(p in txt.replace(" ", "") for p in {x.replace(" ", "") for x in pats}):
+            continue
+        left = re.split(r"\b(ZnC|ZnB|ZnN|Ni|Cr|SUS|SS4|S45C)\w*|\s{2,}\d+\s*(ケ|個|本|枚|式)", txt)[0]
+        left = re.sub(r"^\s*\d{1,2}\s+", "", left)            # 行の No.
+        m = _DNO_RE.search(left.upper())
+        sz = _SIZE_RE.search(left)
+        return {"drawing_no": m.group(0) if m else None, "size_text": re.sub(r"\s+", "", sz.group(0)) if sz else None,
+                "name": left.strip()[:60] or None}
+    return {}
+
+
+# ---------------------------------------------------------------- 図番との突き合わせ・要確認
+_KNOWN: dict = {"at": 0.0, "map": {}, "busy": False}
+
+
+def known_drawings() -> dict:
+    """今アプリにある図面の図番 → その図面のフォルダ(解析済み索引 + 【2】【3】のフォルダ名)。
+    NAS の全ページを開くと遅いので、フォルダの名前だけを見て5分覚えておく(2026-12-11)。
+    5分を過ぎた時は、前の物をすぐ返して裏で作り直す(画面を待たせない。2026-12-22)"""
+    import time as _t
+    if _KNOWN["map"]:
+        if _t.time() - _KNOWN["at"] >= 300 and not _KNOWN["busy"]:
+            _KNOWN["busy"] = True
+            threading.Thread(target=_known_build, daemon=True).start()
+        return _KNOWN["map"]
+    return _known_build()
+
+
+def _known_build() -> dict:
+    import os
+    import time as _t
+    from .paths import DATA
+    from . import store
+    out = {}
+    try:
+        for ln in (DATA / "db" / "解析済み索引.tsv").read_text(encoding="utf-8").splitlines()[1:]:
+            c = ln.split("\t")
+            if len(c) >= 2 and c[1].strip():
+                out.setdefault(dno_key(c[1]), str(Path(c[-1]).parent.name))
+    except OSError:
+        pass
+    for base in (store.WORK, store.DONE):
+        try:
+            for d in os.scandir(base):               # scandir は一覧と一緒に種類も分かる(1つずつ NAS に聞かない)
+                if not d.is_dir() or d.name.startswith("_"):
+                    continue
+                out.setdefault(dno_key(d.name), d.name)
+                for part in re.split(r"[_ .()（）]", d.name):
+                    if len(part) >= 5:
+                        out.setdefault(dno_key(part), d.name)
+        except OSError:
+            pass
+    _KNOWN.update(at=_t.time(), map=out, busy=False)
+    return out
+
+
+def review_rows() -> list[dict]:
+    """図番が今の図面に見つからない・読めなかった取り込みの行(人が図番を選ぶ)"""
+    known = known_drawings()
+    out = []
+    for q in all_quotes():
+        if q.get("origin") == "market" or q.get("ignored"):
+            continue
+        if q.get("kind") == "材料" and q.get("check", {}).get("ok", True) and not q.get("_key"):
+            continue                                   # 材料の買値(図番なし)は要確認にしない
+        if not q.get("unit_price") or not q.get("_key") or q["_key"] not in known or not q.get("check", {}).get("ok", True):
+            out.append({**{k: v for k, v in q.items() if not k.startswith("_")}, "doc_url": doc_url(q)})
+    return out
+
+
+def list_rows() -> list[dict]:
+    """取り込んだ見積の全部(画面の「全件」)。状態: 一致(図面がある) / 要確認 / 使わない。表示用に全角半角をそろえる"""
+    known = known_drawings()
+    out = []
+    for q in all_quotes():
+        if q.get("origin") == "market":
+            continue
+        st = "使わない" if q.get("ignored") else ("一致" if q.get("unit_price") and q.get("_key") and q["_key"] in known else "要確認")
+        if st == "要確認" and q.get("kind") == "材料" and not q.get("_key") and q.get("check", {}).get("ok", True):
+            st = "材料"                                   # 材料の買値(シンクス等)。図番は無くてよい
+        r = {k: v for k, v in q.items() if not k.startswith("_")}
+        r.update(status=st, doc_url=doc_url(q), supplier=unicodedata.normalize("NFKC", str(q.get("supplier") or "")) or None,
+                 file_label=unicodedata.normalize("NFKC", Path(str(q.get("file") or "")).name), folder=known.get(q.get("_key") or ""))
+        sc, src, sure = scope_of(q)
+        r.update(scope_label=scope_label(sc), scope_sure=sure)
+        out.append(r)
+    out.sort(key=lambda r: (r.get("at") or "", r.get("file") or "", r.get("page") or 0), reverse=True)
+    return out
+
+
+def edit_many(qids: list, fields: dict) -> list[dict]:
+    return edit_rows([(q, dict(fields)) for q in qids])
+
+
+def pages_for(rows: list[dict]) -> list[str]:
+    """見積の図番に合う図面のページID(そのフォルダのページ)"""
+    from . import store
+    known = known_drawings()
+    out = set()
+    for folder in {known[dno_key(r.get("drawing_no"))] for r in rows if dno_key(r.get("drawing_no")) in known}:
+        for base in (store.WORK, store.DONE):
+            d = base / folder
+            if d.is_dir():
+                out.update(p.stem for p in d.glob("*_p*.json"))
+    return sorted(out)
+
+
+# ---------------------------------------------------------------- 【5】の資料を、仕入先ごとの読み方で取り込む(2026-12-11 ユーザー指示)
+DONE_DIR_NAME = "取込済"            # 読み終わった資料は 【5】仕入れ見積もり\取込済\<仕入先>\ へ移す(2重読みしない・進み具合が分かる)
+PROGRESS = DB / "buy5_progress.jsonl"
+
+
+def _safe(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|]', "_", str(name)).strip() or "不明"
+
+
+def buy5_progress() -> dict:
+    out = {}
+    try:
+        for ln in PROGRESS.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(ln)
+                out[r["name"]] = r
+            except (ValueError, KeyError):
+                continue
+    except OSError:
+        pass
+    return out
+
+
+def buy5_waiting(prefix: str = "") -> list[Path]:
+    """【5】の直下に残っている(まだ読んでいない)PDF"""
+    pre = unicodedata.normalize("NFKC", prefix)
+    return sorted(p for p in BUY.glob("*.pdf") if unicodedata.normalize("NFKC", p.name).startswith(pre))
+
+
+def reread_buy5(src_name: str) -> dict:
+    """取込済の資料を読み方で読み直す(読み方を直した後)。前の行は消して入れ直す。人が直した行(human_fields)は残す"""
+    import fitz  # noqa: F401
+    olds = [r for r in _load_store() if r.get("src_name") == src_name and r.get("origin") == "buy5"]
+    if not olds:
+        return {"status": "見つからない"}
+    if any(r.get("human_fields") for r in olds):
+        return {"status": "人が直した行があるので読み直さない"}
+    path = BUY / olds[0]["file"]
+    add_rows([{"id": r["id"], "deleted": True} for r in olds], "読み直し")
+    return import_buy5_file(path, move=False, force=True, rel=olds[0]["file"])
+
+
+def import_buy5_file(path: Path, move: bool = True, force: bool = False, rel: str = "") -> dict:
+    """1つの資料を、読み方ファイルで読んで db/buy_quotes.jsonl に入れ、取込済\\<仕入先>\\ へ移す"""
+    import os
+    from . import read_profiles as rp
+    import fitz
+    data = path.read_bytes()
+    sha = file_sha(data)
+    pr = rp.profile_for(path.name)
+    res = {"name": path.name, "sha": sha, "at": datetime.now().isoformat(timespec="seconds")}
+    if not pr:
+        return {**res, "status": "読み方なし"}
+    if sha in imported_sha() and not force:
+        res["status"] = "取り込み済み(同じ中身)"
+    else:
+        with fitz.open(path) as d:
+            n = d.page_count
+        rows, heads = [], []
+        for pg in range(1, n + 1):
+            hd, items = rp.read_page(rp.ocr_page(path, pg), pr)
+            heads.append(hd)
+            for k, it in enumerate(items, 1):
+                rows.append({"id": f"b5:{sha[:12]}:{pg}:{k}", "page": pg, **{x: it.get(x) for x in (
+                    "drawing_no", "name", "size", "dims", "qty", "unit_price", "amount", "material", "grade", "process", "note",
+                    "order_no", "due", "tolerance", "item_no", "ask", "shape")}, "check": {"ok": it["ok"], "why": it.get("check_why") or []}})
+        date = next((h["date"] for h in heads if h.get("date")), None) or from_filename(path.name).get("date")
+        total = next((h["total"] for h in heads if h.get("total")), None)
+        s = sum(r.get("amount") or 0 for r in rows)
+        doc_ok = total is not None and total == s
+        sup = canon(pr["name"]) or pr["name"]
+        folder = f"{DONE_DIR_NAME}/{_safe(sup)}"
+        rel = rel or (f"{folder}/{path.name}" if move else path.name)
+        meta = {"supplier": sup, "supplier_raw": pr["name"], "date": date, "doc_type": next((h.get("doc_type") for h in heads if h.get("doc_type")), None),
+                "doc_no": next((h.get("doc_no") for h in heads if h.get("doc_no")), None), "doc_total": total, "doc_total_ok": doc_ok,
+                "scope": {k: bool(pr.get("scope", {}).get(k)) for k in SCOPE_KEYS}, "kind": pr.get("kind") or "部品",
+                "file": rel, "src_name": path.name, "sha": sha, "ocr": True, "profile": pr.get("_file"), "origin": "buy5"}
+        if not rows:
+            rows = [{"id": f"b5:{sha[:12]}:0:0", "page": 1, "unread": "明細を読めませんでした(資料を開いて入れてください)", "check": {"ok": False, "why": ["明細が読めない"]}}]
+        for r in rows:
+            r.update(meta)
+            if total is None and r["check"]["ok"]:
+                r["check"]["why"] = r["check"]["why"] + ["資料の合計は読めなかった(明細の検算はOK)"]
+            elif not doc_ok and r["check"]["ok"]:
+                r["check"] = {"ok": False, "why": [f"明細の合計({s:,}) と 資料の合計({total:,})が合わない"]}
+        add_rows(rows, "【5】取込")
+        res.update(status="取込済" if all(r["check"]["ok"] for r in rows) else "要確認", rows=len(rows),
+                   ng=sum(not r["check"]["ok"] for r in rows), supplier=sup, file=rel, doc_ok=doc_ok)
+    if move:
+        dst = BUY / (res.get("file") or f"{DONE_DIR_NAME}/{_safe(canon(pr['name']) or pr['name'])}/{path.name}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists():
+            dst = dst.with_name(f"{dst.stem}_{sha[:6]}{dst.suffix}")
+        os.replace(path, dst)
+        res["moved_to"] = str(dst.relative_to(BUY)).replace("\\", "/")
+    with _LOCK:
+        with PROGRESS.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(res, ensure_ascii=False) + "\n")
+    return res

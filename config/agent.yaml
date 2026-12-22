@@ -1,0 +1,78 @@
+# 読み取りAI(OpenCode)の起動設定。見積アプリの「取り込み」の後と「図面解析」ボタンで使う。
+# モデル: OpenCode 全体の設定(~/.config/opencode/opencode.json)は変えず、見積アプリから起動する時だけ下の model を使う。
+#   ユーザー指示 2026-10-22: sarashina は荷が重い → deepseek v4.1 flash free(OpenCode の無料モデル。APIキー不要)
+#   空にすると OpenCode 側の設定のまま。名前は「opencode models」で出る「提供元/モデル」の形
+enabled: true                 # false にすると起動しない
+auto_after_ingest: true       # 取り込みで新しいページができたら自動で起動する
+auto_resume: true             # 【2】にTODOが残っていて止まっていれば、ボタン無しで続ける(2分ごとに確認。停止ボタンで止めた時・トークン切れの時は始めない。2026-11-04)
+utf8_console: true            # AIが使うシェルの文字コードを UTF-8 にして起動(日本語の文字化け対策。2026-11-11)。OpenCode が起動しなくなったら false
+fallback_engine: gemini       # OpenCode が止まった時の代わりのAI: claude / gemini(2026-11-26 ユーザー指示: Claude をやめて Gemini CLI に)
+gemini:                       # 代わりのAI。Gemini CLI は無料のGoogleログインが 2026-06-18 に終了したため、Antigravity CLI(agy)を使う(2026-11-26)
+  command: C:\Users\yujii\AppData\Local\agy\bin\agy.exe   # PATH に追加したら agy だけでよい。初回はターミナルで agy を一度起動して Googleでログイン
+  model: "gemini-3.8-flash"                   # 空 = agy の既定。固定する時は agy models で出る名前
+  model_flag: --model         # (Gemini CLI なら -m)
+  args: ["--dangerously-skip-permissions", "--output-format", "stream-json"]   # 確認なしで実行(Gemini CLI なら --yolo)。stream-json = 作業の途中経過もログに出す(最終ログで追える)
+  always: false               # false = 普段は OpenCode だけ。Gemini はサーバーPCのトレイ「Geminiで解析する」を押した時だけ。上限・枠切れで止まったら OpenCode に戻し、翌日も自動では戻さない(2026-12-08 ユーザー指示)。true = Gemini を先に使う(2026-11-26〜12-08)。
+                              # Gemini が1ページも読めずに終わったら probe_min(60分)は OpenCode で続け、その後また Gemini。false = 今まで通り OpenCode が先
+  daily_runs: 3               # 1日に Gemini を起動する回数の上限(1回3ページ)。2026-11-26: 有料APIキー(GEMINI_API_KEY)で動かすので少なめ。超えたら今日の残りは OpenCode
+  prices:                     # 料金の見込み計算用 USD/100万トークン [入力, 出力(考える分込み), キャッシュ読み]。モデル名の一部で選ぶ(2026-11-26時点)
+    3.8-flash: [0.75, 3.75, 0.075]     # 2026-12-31 まで。2027-01 から [1.50, 7.50, 0.15] に書き換える
+    hydrogen: [1.50, 7.50, 0.075]
+    3.1-pro: [2.00, 12.00, 0.20]
+    default: [2.00, 12.00, 0.20]       # モデル未指定(agy の既定 = 3.1 Pro)
+  budget_usd: 1.0             # 月の上限の目安(表示用。実際に止めるのは AI Studio の Spend cap)
+  usd_jpy: 155                # 円の目安表示用のレート
+claude:                       # Claude Code(Sonnet)。サーバーPCのトレイ「Claudeで解析する」を押した時だけ使う(自動では使わない。上限・枠切れで OpenCode に戻る。2026-12-09 ユーザー指示)
+  command: claude             # Claude Code の CLI(PATH に無ければフルパス)
+  model: sonnet
+  allowed_tools: "Read,Write,Edit,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*)"   # 読む・書く・python だけ許可
+  daily_runs: 3               # 1日に Claude を起動する回数の上限(1回3ページ)。超えたら今日の残りは OpenCode。0 = 上限なし(2026-12-09)
+command: opencode             # PATH 上のコマンド名。見つからない時はフルパス(例: C:\Users\…\opencode.cmd)
+args: [run]                   # opencode run --model <model> "<依頼>"  (非対話で1回作業して終わる)
+model: opencode/deepseek-v4.1-flash-free   # 初期モデル: DeepSeek V4.1 Flash 1214 の無料版(学習に使わない・保存しない・画像○)。考える深さは下の variant: medium(2026-12-20 ユーザー指示)
+model_auto: true              # true = 人が選ぶまでは、下の privacy の zero(学習に使わない・保存しない)で図面(画像)を読めるモデルを自動で使う(2026-12-19 ユーザー指示)。進捗ページでモデルを選ぶと false になる
+privacy:                      # 学習・保存のしかた(OpenCode Zen の説明 https://opencode.ai/docs/en/zen/ Privacy、2026-12-19 時点)。上から順に推奨
+  zero: [deepseek-v4.1-flash-free, hy4-flash-free]          # 学習に使わない・保存しない
+  no_train: [muse-ember-1.1-free]                           # 学習に使わない・30日保存
+  review: [subq-savant-1.4-free]                            # 学習に使わない・保存して不正利用の確認をされる
+  train: [big-pickle, tidepool-alpha-free, iceman-free, flint-v1.1-free]   # 学習に使われる(無料の期間)
+  trial: [nemotron-3.5-lightning-free, nemotron-3.5-super-vl-free]        # 試用のみ・機密データ不可
+ai_workdir: M:\自動見積もり作成   # 解析AIを動かす場所(NAS のアドレス \\サーバー\… を渡さない。2026-11-19 ユーザー指示)。開けない時は今まで通り
+variant: medium               # 考える深さ(モデルごとに low/high/max や minimal〜xhigh)。空 = モデルの既定。進捗ページで選べる
+all_free_models: true         # OpenCode の一覧(~/.cache/opencode/models.json)にある無料モデルを全部、選べる候補に出す
+models:                       # 進捗ページの「モデル」で選べる候補(上から順に、反応しない時の切り替え先にもなる)。OpenCode の無料モデル
+  - opencode/deepseek-v4.1-flash-free
+  # - opencode/glm-5.3-flash-free   # 2026-11-19 外す: 終了予定
+  # - opencode/muse-spark-1.3-contributor-free   # 2026-10-29 外す: 起動して1〜2秒で毎回 UnknownError(10/27〜10/29 で9回)
+  # - opencode/cat-jam-free         # 2026-11-19 外す: 終了予定
+lmstudio:                     # LM Studio(このPCのローカルモデル)。ユーザー指示 2026-10-22
+  enabled: true
+  base_url: http://127.0.0.1:1235/v1   # ユーザーのPCでは 1235(2026-10-22)
+  fallback_after_sec: 600     # ローカルはモデルの読み込みに時間がかかるので、応答待ちを長めに
+  context_length: 32768       # 読み込む時のコンテキスト長(指示書が長いので 32k 以上)
+  # ダウンロード済みのモデル(~/.lmstudio/models)も候補に出す。選ぶと lms(LM Studio のコマンド)でサーバー起動・読み込みをしてから使う
+fallback_after_sec: 180       # 起動してこの秒数たっても最初の1行(> build …)から先に進まない時は、次のモデルに切り替えて起動し直す(0 = しない)
+auto_switch_model: false      # 応答しない時に別のモデルへ自動で切り替えるか(2026-10-29 ユーザー指示: 人が選んだモデルで固定 → false)
+max_minutes: 45              # これより長く動いたら自動で止める(0 = 止めない)。3ページなら30分あれば足りる(2026-10-29: 240分→45分。10/28 に4時間止まったまま)。止めても読み終えたページは残り、続きを自動で起動
+allow_all: true               # OpenCode がファイル操作などの許可を求めても止まらないよう、全部「常に許可」で起動する(見積アプリから起動した時だけ)
+batch_pages: 3                # 1回の起動で渡すページ数。全部の画像を先に読んで何も書かないまま止まるのを防ぐ(残りは自動で続ける)。0 = 全部
+auto_continue: true           # 解析が終わってもTODOが残っていれば、優先 → 古い順で続けて起動する(読んだページが1つも無い時・停止した時は続けない)
+stall_sec: 300               # 作業中なのにログがこの秒数より長く増えない時、画面に「止まっているかも」と出す
+stall_kill_sec: 300          # ログがこの秒数(5分)より長く増えない時は止めて、アプリが解析依頼を出し直す(0 = しない。ユーザー指示 2026-10-29)
+stall_retry_max: 3           # 止めて出し直しても1ページも進まない事がこの回数続いたら、出し直しをやめる(同じページで止まり続ける時の無限ループ防止)
+probe_min: 60                # 応答なし・トークン切れで止まっている間、この分ごとに OpenCode に1行だけ聞き、返事が来たら自動で続ける(2026-11-25 ユーザー指示: 1時間ごとでよい)
+# OpenCode に渡す短い依頼文。作業の中身は 【6】DATA/見積もり依頼.md(この依頼の範囲だけ。AGENTS.md 全体の作業はさせない)
+#   {prompt_file} = 今回の対象ページを書いたファイル(「自動見積もり作成」からの場所)
+message: "【6】DATA/見積もり依頼.md の手順だけを実行してください(フォルダ名は先頭の【6】も含めて「【6】DATA」です)。今回の対象は {prompt_file} に書いてあります。ほかの作業はしないでください"
+# 今回の対象(依頼のたびに logs/agent_prompt_<日時>.md に保存)。{pages} = 対象ページ、{reason} = きっかけ
+prompt: |
+  # 今回の見積もり依頼({reason})
+
+  手順: 【6】DATA/見積もり依頼.md(この手順だけ。ほかの作業はしない)
+  書いてよいのは【2】見積もり中 の中の <フォルダ>/_作業用/ だけ(事実ファイルと拡大画像。ページの JSON には run.py put で入れる)。【1】【3】【4】【5】は見ない。取り込み・フォルダ移動・価格計算・連絡帳はしない(アプリがする)。
+
+  各ページは まず python 【6】DATA/run.py page <ID>(今の値・同じ案件の読み方・数量の手がかりが出る。ページや見本の JSON は開かない)。
+  上から順に読む。1ページ書き終えるごとに 【6】DATA/.cache/priority_queue.txt を見て、まだTODOのページが書いてあればそれを先に読む。
+
+  対象ページ(【2】見積もり中。優先 → 取り込みが古い順):
+  {pages}

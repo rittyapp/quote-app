@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>見積もりの進捗</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#1d2330; --sub:#5b6474; --line:#dfe3ea; --accent:#1f5fbf; --accent-ink:#fff;
+  --ok:#1e7a46; --ok-bg:#e6f4ec; --warn:#9a5b00; --warn-bg:#fff3dd; --bad:#b42318; --bad-bg:#fde8e7; --skip:#6b7280; --skip-bg:#eef0f3;
+  --sel:#eaf2ff; --paper:#ffffff;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#14171c; --panel:#1c2027; --ink:#e7eaf0; --sub:#9aa3b2; --line:#2e343e; --accent:#5b9bff; --accent-ink:#0b1220;
+  --ok:#6fd39b; --ok-bg:#16301f; --warn:#f2bf6b; --warn-bg:#33270f; --bad:#ff8b80; --bad-bg:#3a1714; --skip:#a3aab6; --skip-bg:#252a32; --sel:#1d2a40;}}
+:root[data-theme="dark"]{
+  --bg:#14171c; --panel:#1c2027; --ink:#e7eaf0; --sub:#9aa3b2; --line:#2e343e; --accent:#5b9bff; --accent-ink:#0b1220;
+  --ok:#6fd39b; --ok-bg:#16301f; --warn:#f2bf6b; --warn-bg:#33270f; --bad:#ff8b80; --bad-bg:#3a1714; --skip:#a3aab6; --skip-bg:#252a32; --sel:#1d2a40;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 "Yu Gothic UI","Meiryo UI",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0 auto 0 0}
+a.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;text-decoration:none}
+main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card .n{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.card .l{color:var(--sub);font-size:12px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.box h2{font-size:14px;margin:0 0 8px}
+.small{font-size:12px;color:var(--sub)}
+table{border-collapse:collapse;width:100%} td{padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.note h3{font-size:13px;margin:10px 0 2px} .note li{font-size:12px;color:var(--sub)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media (max-width:800px){.grid2{grid-template-columns:1fr}}
+body.embed header{display:none} body.embed main{padding:8px 0}
+body.summary .full{display:none}
+body.ai .sum{display:none}   /* 常駐モニターの「解析AI」: 件数・【4】・【5】は出さない(設定の「解析」タブにある。2026-11-25) */
+.bar2{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.dsum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.dsum span{border:1px solid var(--line);border-radius:6px;padding:4px 10px;background:var(--bg)}
+#hist table td,#hist table th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
+#hist table th{color:var(--sub);font-weight:600}
+#hist .ok{color:var(--ok);font-weight:700}#hist .ng{color:var(--warn)}#hist .run{color:var(--ok)}
+#hist pre{white-space:pre-wrap;font-size:11px;max-height:360px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px;margin:4px 0}
+/* 常駐モニターの中(theme=mon): モニターと同じ黒に揃える(2026-11-25 ユーザー指示) */
+:root[data-theme="mon"]{--bg:#111318;--panel:#1a1d24;--ink:#e6e8ee;--sub:#9aa3b2;--line:#2a2f3a;--accent:#4f8cff;--accent-ink:#fff;
+  --ok:#4ade80;--ok-bg:#14301f;--warn:#fbbf24;--warn-bg:#33270f;--bad:#f87171;--bad-bg:#3a1714;--skip:#a3aab6;--skip-bg:#20242d;--sel:#1d2a40;--paper:#1a1d24;color-scheme:dark}
+:root[data-theme="mon"] main{max-width:none}
+:root[data-theme="mon"] button,:root[data-theme="mon"] select,:root[data-theme="mon"] input{background:#20242d;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font:inherit}
+:root[data-theme="mon"] button:hover{background:#2a2f3a}
+:root[data-theme="mon"] a{color:#7aa7ff}
+:root[data-theme="mon"] #logbox,:root[data-theme="mon"] pre{background:#0d0f13!important;color:#d6dae3!important;border-color:var(--line)!important}   /* 設定の「解析」タブ: 件数・【4】・【5】だけ(解析AIの詳しい事は常駐モニター。2026-11-25) */
+button:active:not(:disabled){transform:translateY(1px);filter:brightness(.92)}
+button.busy{cursor:progress;opacity:.65;pointer-events:none}
+button.busy::after{content:" …";}
+.aiNow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin:4px 0 10px}
+.aiNow .big{font-size:17px;font-weight:700}
+.aiSec{margin:14px 0 4px;font-size:13px;font-weight:700;border-top:1px solid var(--line);padding-top:10px}
+</style>
+<script>/* 接続の許可(2026-12-21): 許可が取り消されたら パスワードの画面に切り替える */
+(function(){const f=window.fetch;let done=false;window.fetch=async function(){const r=await f.apply(this,arguments);
+if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="required"){done=true;location.reload();}}catch(e){}}return r;};})();</script>
+</head>
+<body>
+<header><h1>見積もりの進捗</h1><a class="btn" href="/">見積一覧</a><a class="btn" href="/market">仕入れ見積もり</a></header>
+<main>
+  <div class="cards sum" id="cards"></div>
+  <div class="grid2 sum">
+    <div class="box"><h2>【4】提出用見積もり(新しい順)</h2><table id="outs"></table></div>
+    <div class="box"><h2>【5】仕入れ見積もり の読み取り</h2><div id="buy"></div></div>
+  </div>
+  <div class="box full" data-part="now"><h2>解析AI</h2><div id="agent"></div></div>
+  <div class="box full" data-part="hist"><h2>解析AIの作業の履歴(いつ始めて・いつ終わって・何枚解析したか)</h2>
+    <div class="bar2"><select id="hDays" onchange="loadHist()"><option value="1">今日</option><option value="3">3日間</option><option value="7" selected>7日間</option></select>
+      <span class="small">1回の作業ごと。「ログ」で、その回に解析AIが出した文字を見られます。30秒ごとに更新</span></div>
+    <div id="hDaysSum"></div><div id="hist"></div></div>
+  <div class="box full" data-part="servers"><h2>動いている見積アプリ(ほかの PC から開けるアドレス)</h2><div id="servers"></div>
+    <p class="small">Python が無い等で「見積アプリ起動」が失敗した PC は、ここにあるアプリへ自動でつなぎます(記録: 【6】DATA\server.json)。</p></div>
+  <div class="box note full" data-part="notes"><h2>AIの連絡帳(新しい順・抜粋)</h2><div id="notes"></div><p class="small">全文は 【6】DATA\docs\連絡帳.md</p></div>
+</main>
+<script>
+// 二度押しの防止(2026-10-23): ボタンの onclick を包み、処理が終わるまで(最低0.6秒)そのボタンを「処理中」にして次の押下を無視する
+(()=>{ const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "onclick");
+  Object.defineProperty(HTMLButtonElement.prototype, "onclick", { configurable:true, get(){ return d.get.call(this); },
+    set(fn){ if(typeof fn !== "function") return d.set.call(this, fn);
+      const btn = this;
+      d.set.call(this, async function(e){
+        if(btn.dataset.busy) { e.preventDefault(); return; }
+        btn.dataset.busy = "1"; const t0 = Date.now(); const slow = setTimeout(()=>btn.classList.add("busy"), 150);
+        try{ return await fn.call(this, e); }
+        finally{ clearTimeout(slow); setTimeout(()=>{ delete btn.dataset.busy; btn.classList.remove("busy"); }, Math.max(0, 600 - (Date.now()-t0))); }
+      }); } }); })();
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const card = (n, l, sub) => `<div class="card"><div class="n">${n}</div><div class="l">${l}</div>${sub?`<div class="small">${sub}</div>`:""}</div>`;
+let acting = false;
+let mPicked = "", vPicked = null;
+async function restartAgent(){ if(acting) return; const m = document.querySelector("#mSel").value, v = document.querySelector("#vSel").value;
+  if(!confirm(`モデル ${document.querySelector("#mSel").selectedOptions[0].textContent} で図面解析を${"起動し直し"}ますか?(読み終えたページは残り、続きから読みます)`)) return;
+  acting = true; try{ const r = await fetch("/api/agent/restart", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({model:m, variant:v})}); const j = await r.json(); alert(j.message); } finally { acting = false; mPicked = ""; vPicked = null; } render(); }
+async function stopAgent(){ if(acting) return; if(!confirm("図面解析を止めますか?(読み終えたページは残り、次回は続きから)")) return;
+  acting = true; try{ const r = await fetch("/api/agent/stop", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); const j = await r.json(); alert(j.message); } finally { acting = false; mPicked = ""; vPicked = null; } render(); }
+// OpenCode の無料モデルの一覧(アプリが1日1回確かめる。増えた・無くなった。終了予定は出さない。2026-11-19 ユーザー指示)
+let mwOpen = false;
+function modelWatchHtml(w){
+  if(!w) return "";
+  const bad = w.current_state === "gone" ? `今のモデル <b>${esc(w.current)}</b> が OpenCode の一覧から無くなりました。上の「モデル」で別のモデルを選んで「このモデルで再起動」を押してください` : "";
+  const h = w.history || [], news = h.filter(e=>!e.first && (e.added||[]).length+(e.removed||[]).length);
+  let x = "";
+  if(bad) x += `<div style="background:var(--bad-bg);border:1px solid var(--bad);border-radius:6px;padding:8px;margin:8px 0;color:var(--bad)"><b>⚠ モデル:</b> ${bad}</div>`;
+  if(w.unseen) x += `<div style="background:var(--warn-bg,#fff7e0);border:1px solid var(--warn);border-radius:6px;padding:8px;margin:8px 0"><b>お知らせ:</b> OpenCode の無料モデルの一覧が変わりました。${news.slice(0, w.unseen).map(e=>`<div class="small">${esc((e.at||"").slice(0,16).replace("T"," "))} ${esc(e.brief)}</div>`).join("")}<button onclick="modelsSeen()" style="margin-top:4px">見た</button></div>`;
+  x += `<p class="small">モデル一覧の確認: ${w.checked_at ? esc(w.checked_at.slice(0,16).replace("T"," ")) : "まだ"}(アプリが1日1回。無料モデル ${w.free_count||0} 個)${w.refresh_ok===false && w.message ? ` ・ <span style="color:var(--warn)">${esc(w.message)}</span>` : ""}
+    <button onclick="modelsCheck()">今すぐ確認</button> <a href="#" onclick="mwOpen=!mwOpen;render();return false">${mwOpen?"履歴を閉じる":"履歴"}</a></p>`;
+  if(mwOpen) x += h.length ? `<ul class="small" style="margin:0 0 8px">${h.map(e=>`<li>${esc((e.at||"").slice(0,16).replace("T"," "))}(${esc(e.by||"")}) ${esc(e.brief)} ・ 今のモデル ${esc(e.current||"")} ${({ok:"使える",gone:"一覧に無い",other:"OpenCode以外"})[e.current_state]||""}</li>`).join("")}</ul>` : `<p class="small">履歴はまだありません</p>`;
+  return x;
+}
+async function modelsCheck(){ if(acting) return; acting = true;
+  try{ const r = await fetch("/api/agent/models_check", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); const j = await r.json();
+    alert(`確認しました(無料モデル ${j.free_count||0} 個)` + (j.history && j.history[0] ? "\n最新の記録: " + j.history[0].brief : "") + (j.refresh_ok===false && j.message ? "\n" + j.message : "")); }
+  finally { acting = false; } render(); }
+async function modelsSeen(){ try{ await fetch("/api/agent/models_seen", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); }catch(e){} render(); }
+if (new URLSearchParams(location.search).get("embed")) document.body.classList.add("embed");   // 設定画面の中に出す時
+if (new URLSearchParams(location.search).get("part") === "summary") document.body.classList.add("summary");
+if (new URLSearchParams(location.search).get("part") === "ai") document.body.classList.add("ai");
+{ // 常駐モニター(2026-12-21 分類の見直し): ?only=now|hist|notes|servers で その1つだけを出す(同じ物を何か所にも出さない)
+  const only = new URLSearchParams(location.search).get("only");
+  if (only) { document.body.classList.add("ai"); document.querySelectorAll("main > .full").forEach(b => { if (b.dataset.part !== only) b.style.display = "none"; }); }
+}
+if (new URLSearchParams(location.search).get("theme") === "mon") document.documentElement.dataset.theme = "mon";   // 常駐モニターの中は黒
+let busy = false;
+const render = async () => {          // 前回の結果(この PC に保存)をすぐ出し、新しいのが届いたら差し替える
+  if (busy) return; busy = true;
+  try { const j = await (await fetch("/api/progress")).json(); try{ localStorage.setItem("progress_cache", JSON.stringify(j)); }catch(e){} draw(j); }
+  catch(e) { console.error("更新エラー:", e); }
+  busy = false;
+};
+const draw = (j) => {
+  try {
+  const w = j.work, wsum = Object.values(w).reduce((a,b)=>a+b,0);
+  $("#cards").innerHTML = card(j.inbox, "【1】見積もり前(PDF)", "取り込み待ち")
+    + card(wsum, "【2】見積もり中(ページ)", Object.entries(w).map(([k,v])=>`${esc(k)} ${v}`).join(" / "))
+    + card(j.done, "【3】見積もり済み(PDF)") + card(j.out.length, "【4】提出用見積もり", "最近15件まで表示")
+    + card(j.buy_pdfs.toLocaleString(), "【5】仕入れ見積もり(PDF)", `OCR済み ${j.ocr_pages}ページ・明細 ${j.records}`)
+    + card(esc(j.rule_version), "見積ルールの版");
+  $("#outs").innerHTML = j.out.map(o=>`<tr><td><a href="${o.url}">${esc(o.name)}</a></td><td class="small">${esc(o.at)}</td></tr>`).join("") || "<tr><td class='small'>まだありません</td></tr>";
+  $("#buy").innerHTML = `<p>PDF ${j.buy_pdfs.toLocaleString()} 件のうち OCR済み <b>${j.ocr_pages}</b> ページ、明細 <b>${j.records}</b> 行、抽出完了の記録 ${j.extract_done} ページ。</p>
+    <table>${Object.entries(j.kinds).map(([k,v])=>`<tr><td>${esc(k||"未判定")}</td><td style="text-align:right">${v}</td></tr>`).join("")}</table>
+    <p class="small">種類は読み取りAIの記録(market/pages.jsonl)があればそれ、無ければOCRの文字から推定。</p>`;
+  const a = j.agent || {}, l = a.last || {};
+  const st = {working:"<b style='color:var(--ok)'>● 作業中</b>", stalled:"<b style='color:var(--warn)'>● 作業中(動きが止まっています)</b>", error:"<b style='color:var(--bad)'>× 前回はエラーで終了</b>", idle:"待機中"}[a.state] || "待機中";
+  const pp = a.prep, ppTxt = pp ? `<b style='color:var(--ok)'>● 解析の準備中</b>(${esc(pp.step||"")}${pp.total?` ${pp.done}/${pp.total}件`:""}。終わると解析AIが動き始めます)` : "";   // 2026-11-19
+  // 今どのAIで動いているか・使うAIの切り替え(2026-11-26 ユーザー指示: 一番上に分かりやすく)
+  const ai = a.ai || {}, nm = k => k === "opencode" ? "OpenCode" : k === "gemini" ? "Gemini(agy)" : k === "claude" ? "Claude(Sonnet)" : (k||"");
+  const nowTxt = a.running ? `<span style="color:var(--ok)">● ${esc(nm(ai.now || "opencode"))} で作業中</span>`
+               : pp ? `<span style="color:var(--ok)">● 解析の準備中</span>` : `<span style="color:var(--sub)">○ 止まっています</span>`;
+  const altSub = ai.alt === "gemini" ? `今日 ${ai.alt_today ?? 0} / ${ai.alt_limit || "∞"} 回${ai.always ? " ・ Gemini が先・止まったら OpenCode と交代" : ""}${ai.alt_rest_until ? ` ・ <b style="color:var(--warn)">Gemini は ${esc(ai.alt_rest_until)} まで休み(OpenCode で続けています)</b>` : ""}` : "トークンを使います";
+  let agentHtml = `<div class="aiNow"><div><div class="small">今動いているAI</div><div class="big">${nowTxt}</div>
+      ${a.running && ai.now_model ? `<div class="small">モデル: ${esc(ai.now_code||"")}</div>` : ""}</div>
+    <div><div class="small">次に使うAI</div><div class="big">${esc(nm(ai.selected||"opencode"))}</div>
+      <div class="small">${(ai.alts||[]).map(x => `${esc(x.label)}: ${x.found ? "準備OK" : "<b style='color:var(--bad)'>コマンドが見つかりません</b>"} ・ 今日 ${x.today ?? 0} / ${x.limit || "∞"} 回`).join("<br>")}
+        <br>Claude・Gemini はサーバーPCの常駐モニター「解析AI → 今の作業と出力」で押した時だけ使います(上限・枠切れで OpenCode に戻ります) ・ <a href="/accounts" target="_blank">アカウント設定</a></div></div>
+    <div><div class="small">読み取り待ち</div><div class="big">${a.todo_left ?? "-"} ページ</div></div></div>`;
+  if (ai.cost) { const c = ai.cost, yen = v => c.usd_jpy ? `(約${Math.round(v*c.usd_jpy).toLocaleString()}円)` : "", usd = v => `$${(v||0).toFixed(3)}${yen(v||0)}`;
+    agentHtml += `<div class="aiSec">Gemini の料金(見込み)</div><p>今日 <b>${usd(c.today_usd)}</b>(${c.today_runs}回・${c.today_pages}ページ) ・ 今月 <b>${usd(c.month_usd)}</b>${c.budget_usd ? ` / 上限 $${c.budget_usd.toFixed(2)}` : ""}${c.runs_left != null ? ` ・ あと約${c.runs_left}回` : ""}${c.avg_run_usd ? ` ・ 1回平均 ${usd(c.avg_run_usd)}` : ""}</p>`;
+    if ((c.days||[]).length) agentHtml += `<table class="small"><tr><th>日付</th><th>回数</th><th>ページ</th><th>見込み金額</th><th>1ページあたり</th></tr>${c.days.map(d=>`<tr><td>${esc(d.date)}</td><td>${d.runs}</td><td>${d.pages}</td><td>${usd(d.usd)}</td><td>${d.pages ? usd(d.usd/d.pages) : "-"}</td></tr>`).join("")}</table>`;
+    agentHtml += `<p class="small">使ったトークン数 × config/agent.yaml の単価(gemini.prices)で計算した見込みです。実際の請求額は AI Studio の使用量・請求の画面で確認してください。</p>`; }
+  agentHtml += `<p>${pp ? ppTxt : st} ・ 取り込み後の自動起動: ${a.auto_after_ingest ? "オン" : "オフ"}${a.command_found ? "" : " ・ <b>OpenCode が見つかりません(PATH を確認)</b>"}</p>`;
+  if (a.running) agentHtml += `<p><button onclick="stopAgent()">図面解析を停止</button> <span class="small">止めても読み終えたページは残ります。全部読み終えると自動で止まります${a.max_minutes?`(${a.max_minutes}分を超えても自動で停止)`:""}。</span></p>`;
+  const cd = m => { const c = (a.codes||{})[m]; return !c ? m : a.raw ? `${c}(${m.replace(/^opencode\//,"")})` : c; };   // 略称。サーバーPCでは元の名前も
+  const cat = a.catalog || {}, lab = m => { const c = cat[m] || {}; return (c.privacy === "zero" ? "🔒 " : "") + cd(m) + (m.startsWith("lmstudio/") ? "(ローカル)" : c.image ? "(画像○)" : c.efforts ? "(画像×)" : "") + (c.privacy_label ? "・" + c.privacy_label : ""); };
+  // 選択は「人が選び直した時」だけ覚える。それ以外は実際に使うモデル(a.model)を出す(2026-12-20 画面と実行のモデルが食い違ったため)
+  const cur = mPicked || a.model, curV = vPicked ?? (a.variant || "");
+  const effs = (cat[cur]||{}).efforts || [];
+  agentHtml += `<div class="aiSec">OpenCode の設定</div><p>モデル <select id="mSel" onchange="mPicked=this.value; render()">${[...new Set([a.model, ...(a.models||[])].filter(Boolean))].map(m=>`<option value="${esc(m)}" ${m===cur?"selected":""}>${esc(lab(m))}${m===a.model?"(いま使用中)":""}</option>`).join("")}</select>
+    考える深さ <select id="vSel" onchange="vPicked=this.value"><option value="">(モデルの既定)</option>${[...new Set([...(curV && !effs.includes(curV) ? [curV] : []), ...effs])].map(v=>`<option ${v===curV?"selected":""}>${esc(v)}</option>`).join("")}</select>
+    <span class="small">図面は画像なので「画像○」のモデルを。左ほど軽く速い・右ほど重く丁寧</span></p>
+    <p class="small" style="margin-top:-4px">🔒 お客様の図面を扱うので、学習に使わない・保存しないモデル(${(a.zero_models||[]).map(m=>esc(cd(m))).join("・") || "なし"})を推奨としています${a.recommended ? `。今は <b>${esc(cd(a.recommended))}</b> を${a.model_auto ? "初期設定として自動で使っています(ほかを選ぶとそちらに固定)" : "推奨にしています(今は人が選んだモデルを使っています)"}` : "。今の一覧には、図面(画像)を読めるこのモデルがありません"}。出典: OpenCode Zen の説明(2026-12)</p><p>
+    ${cur !== a.model ? `<span style="color:var(--warn)">選んだだけではまだ変わりません(いま使用中: ${esc(cd(a.model))})。右のボタンで切り替わります → </span>` : ""}<button onclick="restartAgent()">${a.running?"このモデルで再起動":"このモデルで図面解析"}</button>
+</p>`;
+  agentHtml += modelWatchHtml(a.model_watch);
+  agentHtml += `<p class="small">LM Studio(このPCのローカルモデル): ${a.lmstudio_preparing ? `<b>準備中</b>(${esc(a.lmstudio_preparing)} のサーバー起動・読み込み。数分かかることがあります)` : a.lmstudio_on ? "<b>サーバー起動中</b>" : "サーバー停止中(lmstudio/… を選ぶと自動で起動・読み込みします)"}${a.lmstudio_last ? ` ・ 前回の準備: ${esc(a.lmstudio_last.message)}(${esc((a.lmstudio_last.at||"").slice(11,16))})` : ""}</p>`;
+  if (a.waiting_model) agentHtml += `<p style="color:var(--warn)">モデルの応答を待っています(最初の1行から進んでいません)。混んでいる可能性があります。</p>`;
+  agentHtml += `<div class="aiSec">${a.running ? "今回の作業" : "最後の実行"}</div>`;
+  if (l.stopped) agentHtml += `<p class="small">前回: ${esc(l.stopped)}</p>`;
+  if (a.running) {
+    const pg = a.progress || {}, pct = pg.total ? Math.round(100*pg.done/pg.total) : 0;
+    agentHtml += `<p>今回の分 <b>${pg.done ?? "-"} / ${pg.total ?? "-"}</b> ページ${pg.todo_left!=null?` ・ 【2】の TODO 残り <b>${pg.todo_left}</b> ページ`:""}${pg.last_page?` <span class="small">(最後: ${esc(pg.last_page)})</span>`:""}</p>
+      <div style="height:8px;background:var(--line);border-radius:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>
+      <p style="margin:8px 0 2px"><span class="small">${a.idle_sec ?? "-"}秒前:</span> <code>${esc(a.latest||"")}</code></p>`;
+    if (a.state === "stalled") agentHtml += `<p style="color:var(--warn)">ログが ${Math.floor(a.idle_sec/60)}分 増えていません(長く考えているか、止まっている可能性)。</p>`;
+    if ((a.actions||[]).length) agentHtml += `<p class="small" style="margin:6px 0 2px">最近の動き</p><ul class="small" style="margin:0">${a.actions.slice().reverse().map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`;
+  }
+  if (l.started_at) {
+    agentHtml += `<p class="small">最後の実行: ${esc(l.started_at)}〜${esc(l.ended_at||"")} ${l.returncode!=null?"(終了コード "+l.returncode+")":""} ・ ${esc(l.reason||"")} ・ ログ 【6】DATA\\${esc((l.log||"").replace(/\//g,"\\"))}</p>`;
+  }
+  if (a.error_summary) {
+    agentHtml += `<div style="background:var(--bad-bg);border:1px solid var(--bad);border-radius:6px;padding:8px;margin:8px 0;color:var(--bad)"><b>⚠ エラー:</b> ${esc(a.error_summary)}</div>`;
+  }
+  if (a.log_tail) {
+    agentHtml += `<div class="aiSec">最終ログ <span class="small" style="font-weight:400">(${esc(nm(l.engine||"opencode"))}の出力。新しい方が下。最後の15000文字)</span></div><pre id="logbox" style="white-space:pre-wrap;font-size:11px;height:480px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px;resize:vertical">${esc(a.log_tail)}</pre>`;
+  }
+  const prev = $("#logbox"), atEnd = !prev || prev.scrollHeight - prev.scrollTop - prev.clientHeight < 40, keep = prev ? prev.scrollTop : 0, hgt = prev ? prev.style.height : "";
+  if (!a.raw) agentHtml = agentHtml.replace(/Gemini\(agy\)|Gemini/g, "gm").replace(/Claude\(Sonnet\)|Claude/g, "cl").replace(/OpenCode/g, "oc");   // ほかの PC には略称で(2026-12-22)
+  $("#agent").innerHTML = agentHtml;
+  const lb = $("#logbox");                 // 一番下を見ている時は新しいログに付いていく。上を読んでいる時は位置をそのまま
+  if (lb) { if (hgt) lb.style.height = hgt; lb.scrollTop = atEnd ? lb.scrollHeight : keep; }
+  $("#servers").innerHTML = (j.servers||[]).map(s=>`<p><b>${esc(s.host)}</b> ・ ${s.lan?(s.urls||[]).filter(u=>!u.includes("localhost")).map(u=>`<a href="${esc(u)}">${esc(u)}</a>`).join(" ・ "):"この PC からだけ(share_on_lan: false)"} <span class="small">・ 起動 ${esc(s.started_at)} ・ 最終確認 ${s.age_sec}秒前 ・ Python ${esc(s.python)}</span></p>`).join("") || "<p class='small'>記録がありません</p>";
+  $("#notes").innerHTML = j.notes.map(s=>`<h3>${esc(s.title)}</h3><ul>${s.lines.map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`).join("");
+  if (j.counted_at) $("#cards").insertAdjacentHTML("beforeend", `<div class="small" style="grid-column:1/-1">フォルダの数: ${esc(j.counted_at.slice(11,19))} 時点(30秒ごとに裏で数え直し)</div>`);
+  } catch(e) { console.error("表示エラー:", e); }
+};
+try{ const c = localStorage.getItem("progress_cache"); if (c) draw(JSON.parse(c)); }catch(e){}
+render();
+setInterval(render, 5000);    // 5秒に1回
+// 解析AIの作業の履歴(2026-11-25 ユーザー指示: いつ開始・いつ出力・何枚解析したか、ログも追えるように)
+const hOpen = new Set();
+const hm = iso => iso ? `${iso.slice(5,7)}/${iso.slice(8,10)} ${iso.slice(11,16)}` : "";
+async function loadHist(){
+  if (document.body.classList.contains("summary")) return;
+  try {
+    const j = await (await fetch("/api/agent/history?days=" + $("#hDays").value)).json();
+    $("#hDaysSum").innerHTML = `<div class="dsum">` + (j.days||[]).map(d => `<span><b>${esc(d.day.slice(5).replace("-","/"))}</b> 作業 ${d.runs}回・<b>解析 ${d.pages}枚</b>・完了 ${d.ok}回・応答なしで停止 ${d.stalled}回・計 ${Math.round(d.minutes)}分</span>`).join("") + `</div>`;
+    const rows = j.rows || [];
+    $("#hist").innerHTML = rows.length ? `<table><tr><th>開始</th><th>終了</th><th>分</th><th>解析した枚数</th><th>結果</th><th>きっかけ</th><th>モデル</th><th></th></tr>` + rows.map((r, i) => {
+      const key = r.started_at, open = hOpen.has(key);
+      const cnt = `${r.done.length} / ${r.pages.length} 枚` + (r.guess && !r.running ? `<span class="small">(推定)</span>` : "");
+      const cls = r.running ? "run" : r.result === "完了" ? "ok" : r.done.length ? "" : "ng";
+      return `<tr><td>${esc(hm(r.started_at))}</td><td>${r.running ? "—" : esc(hm(r.ended_at))}</td><td>${r.minutes ?? ""}</td>
+        <td title="${esc("対象: " + r.pages.join(", ") + (r.done.length ? "\n解析できた: " + r.done.join(", ") : ""))}">${cnt}</td>
+        <td class="${cls}" title="${esc(r.result)}">${esc(String(r.result).slice(0, 34))}</td><td class="small" title="${esc(r.reason||"")}">${esc(String(r.reason||"").slice(0, 26))}</td>
+        <td class="small">${esc(r.code||"")}</td>
+        <td>${r.log ? `<button onclick="toggleLog('${esc(key)}','${esc(r.log)}')">${open ? "閉じる" : "ログ"}</button>` : ""}</td></tr>` +
+        (open ? `<tr><td colspan="8"><div class="small">対象: ${esc(r.pages.join(", "))}${r.done.length ? " / 解析できた: " + esc(r.done.join(", ")) : ""}</div><pre id="hl_${i}" data-k="${esc(key)}">読み込み中…</pre></td></tr>` : "");
+    }).join("") + `</table>` : `<p class="small">この期間の作業はありません</p>`;
+    for (const pre of document.querySelectorAll("#hist pre[data-k]")) {
+      const r = rows.find(x => x.started_at === pre.dataset.k);
+      const t = (await (await fetch("/api/agent/runlog?f=" + encodeURIComponent(r.log))).json()).text || "(ログが空です)";
+      pre.textContent = t;
+    }
+  } catch(e) { $("#hist").innerHTML = `<p class="small">履歴を読み込めませんでした: ${esc(String(e))}</p>`; }
+}
+function toggleLog(k){ hOpen.has(k) ? hOpen.delete(k) : hOpen.add(k); loadHist(); }
+loadHist();
+setInterval(loadHist, 30000);
+</script>
+</body>
+</html>

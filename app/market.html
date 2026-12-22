@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仕入れ見積もり</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#1d2330; --sub:#5b6474; --line:#dfe3ea; --accent:#1f5fbf; --accent-ink:#fff;
+  --ok:#1e7a46; --ok-bg:#e6f4ec; --warn:#9a5b00; --warn-bg:#fff3dd; --bad:#b42318; --bad-bg:#fde8e7; --skip:#6b7280; --skip-bg:#eef0f3;
+  --sel:#eaf2ff; --paper:#ffffff;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#14171c; --panel:#1c2027; --ink:#e7eaf0; --sub:#9aa3b2; --line:#2e343e; --accent:#5b9bff; --accent-ink:#0b1220;
+  --ok:#6fd39b; --ok-bg:#16301f; --warn:#f2bf6b; --warn-bg:#33270f; --bad:#ff8b80; --bad-bg:#3a1714; --skip:#a3aab6; --skip-bg:#252a32; --sel:#1d2a40;}}
+:root[data-theme="dark"]{
+  --bg:#14171c; --panel:#1c2027; --ink:#e7eaf0; --sub:#9aa3b2; --line:#2e343e; --accent:#5b9bff; --accent-ink:#0b1220;
+  --ok:#6fd39b; --ok-bg:#16301f; --warn:#f2bf6b; --warn-bg:#33270f; --bad:#ff8b80; --bad-bg:#3a1714; --skip:#a3aab6; --skip-bg:#252a32; --sel:#1d2a40;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 "Yu Gothic UI","Meiryo UI",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+h1{font-size:16px;margin:0 12px 0 0;font-weight:700}
+.sub{color:var(--sub);font-size:11px;margin-right:auto}
+a.btn,button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;cursor:pointer;text-decoration:none}
+a.btn:hover,button:hover{border-color:var(--accent)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px}
+select,input[type=text]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:4px 6px}
+.viewsw{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.viewsw button{border:none;border-radius:0;padding:5px 10px}
+.viewsw button.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.small{font-size:12px;color:var(--sub)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 440px;min-height:calc(100vh - 100px)}
+@media (max-width:1100px){main{grid-template-columns:1fr}#side{border-left:none;border-top:1px solid var(--line);position:static;max-height:none}}
+.wrap{overflow:auto;padding:0 16px 40px}
+table{border-collapse:collapse;width:100%;background:var(--panel);border:1px solid var(--line)}
+th,td{padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
+th{position:sticky;top:0;background:var(--panel);font-size:12px;color:var(--sub);font-weight:600;z-index:1}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td.ell{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+#list tbody tr{cursor:pointer}
+#list tbody tr:hover td{background:color-mix(in srgb,var(--sel) 60%,transparent)}
+#list tbody tr.active td{background:var(--sel)}
+tr.nodata td{color:var(--sub)}
+.badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:700}
+.b-rev{color:var(--warn);background:var(--warn-bg)} .b-ok{color:var(--ok);background:var(--ok-bg)} .b-none{color:var(--skip);background:var(--skip-bg)}
+#tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.tile{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer}
+.tile:hover{border-color:var(--accent)} .tile.active{outline:2px solid var(--accent);outline-offset:-1px}
+.tile .th{aspect-ratio:1/1.3;background:var(--paper);display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--line);overflow:hidden}
+.tile .th img{max-width:100%;max-height:100%;object-fit:contain}
+.tile .tb{padding:6px 8px;font-size:12px;display:grid;gap:2px}
+.tile .tn{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile .tr{display:flex;justify-content:space-between;gap:6px;color:var(--sub)}
+.tile .tag{position:absolute;top:6px;right:6px}
+.tile.nodata .th{opacity:.55}
+#side{border-left:1px solid var(--line);background:var(--panel);padding:12px 16px;overflow:auto;max-height:calc(100vh - 100px);position:sticky;top:96px}
+#side h2{font-size:15px;margin:2px 0 6px}
+#side .pimg{width:100%;border:1px solid var(--line);border-radius:4px;background:var(--paper);cursor:zoom-in}
+.kv{display:grid;grid-template-columns:90px 1fr;gap:2px 10px;margin:8px 0}
+.kv div:nth-child(odd){color:var(--sub)}
+.recs td{font-size:12px;vertical-align:top;white-space:normal;word-break:break-all}
+#side .recs td{font-size:11px}
+.recs td.num{white-space:nowrap}
+.flag{display:inline-block;font-size:10px;padding:0 5px;border-radius:8px;background:var(--warn-bg);color:var(--warn);margin:1px 2px 0 0}
+.empty{padding:40px;text-align:center;color:var(--sub)}
+dialog#viewer{border:none;padding:0;width:min(96vw,1700px);height:92vh;max-height:92vh;background:var(--panel);color:var(--ink);border-radius:10px}
+dialog#viewer::backdrop{background:rgba(0,0,0,.55)}
+.vgrid{display:grid;grid-template-columns:minmax(0,1fr) 460px;height:100%}
+@media (max-width:900px){.vgrid{grid-template-columns:1fr;grid-template-rows:60% 40%}}
+.vimg{overflow:auto;background:var(--paper);display:flex;align-items:flex-start;justify-content:center}
+.vimg .ov{width:100%;max-width:1100px}
+.vimg .ov img{display:block;width:100%;cursor:zoom-in}
+.vimg.zoom .ov{max-width:none;width:180%}
+.vimg.zoom .ov img{cursor:zoom-out}
+.vdata{overflow:auto;padding:12px 16px;border-left:1px solid var(--line)}
+.vhead{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.vhead h2{font-size:15px;margin:0;margin-right:auto}
+#kindBar{padding-bottom:0}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:4px 12px;font-size:12px;cursor:pointer}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.chip .c{opacity:.75;margin-left:4px;font-variant-numeric:tabular-nums}
+.u{background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:3px}
+.uval{font-weight:700} .aival{font-size:11px;color:var(--sub);text-decoration:line-through}
+tr.del td{opacity:.45;text-decoration:line-through}
+.edrow td{background:var(--bg)} .edform{display:grid;grid-template-columns:110px 1fr;gap:4px 8px;align-items:center;padding:6px 0}
+.edform input,.edform select{width:100%;font:inherit;font-size:12px;padding:3px 5px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--ink)}
+.edform .ai{grid-column:2;font-size:11px;color:var(--sub);margin-top:-3px}
+.mini{font-size:11px;padding:2px 8px}
+.k{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:700;background:var(--skip-bg);color:var(--ink)}
+.k-drawing,.k-drawing_priced{background:#e3efff;color:#1f4f9a} .k-supplier_quote{background:var(--ok-bg);color:var(--ok)}
+.k-quote_request{background:#f1e8ff;color:#5b3a99} .k-order_doc,.k-order_ack{background:var(--warn-bg);color:var(--warn)}
+@media (prefers-color-scheme: dark){ .k-drawing,.k-drawing_priced{background:#1a2a44;color:#9cc2ff} .k-quote_request{background:#2a2140;color:#c9b2ff}}
+.tabs{display:flex;gap:4px;margin:6px 0 8px;border-bottom:1px solid var(--line)}
+.tabs button{border:none;border-bottom:2px solid transparent;border-radius:0;padding:5px 10px;background:none}
+.tabs button.on{border-bottom-color:var(--accent);font-weight:700}
+.ocrline{display:flex;gap:8px;padding:2px 0;border-bottom:1px dashed var(--line);font-size:12px;cursor:default}
+.ocrline .sc{color:var(--sub);font-variant-numeric:tabular-nums;width:36px;flex:none;text-align:right}
+.ocrline.low{color:var(--bad)} .ocrline:hover{background:var(--sel)}
+pre.raw{white-space:pre-wrap;word-break:break-all;font-size:11px;background:var(--bg);padding:8px;border-radius:6px;max-height:60vh;overflow:auto}
+.ov{position:relative;display:inline-block}
+.ov .bx{position:absolute;border:1px solid rgba(31,95,191,.7);background:rgba(31,95,191,.08)}
+.ov .bx.low{border-color:rgba(180,35,24,.8);background:rgba(180,35,24,.1)}
+.ov .bx.hl{background:rgba(255,200,0,.45)}
+.ov.nobox .bx{display:none}
+button:active:not(:disabled){transform:translateY(1px);filter:brightness(.92)}
+button.busy{cursor:progress;opacity:.65;pointer-events:none}
+button.busy::after{content:" …";}
+</style>
+<script>/* 接続の許可(2026-12-21): 許可が取り消されたら パスワードの画面に切り替える */
+(function(){const f=window.fetch;let done=false;window.fetch=async function(){const r=await f.apply(this,arguments);
+if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="required"){done=true;location.reload();}}catch(e){}}return r;};})();</script>
+</head>
+<body>
+<header>
+  <h1>仕入れ見積もり</h1><span class="sub" id="sub">【5】仕入れ見積もり の書類と、読み取った明細・OCRの生データ</span>
+  <a class="btn" href="/">← 見積一覧へ</a>
+</header>
+<div class="bar" id="kindBar" title="種類で絞り込み(複数選べます)"></div>
+<div class="bar">
+  <select id="fScope"><option value="ocr">読み取り済みのページ</option><option value="all">全ファイル(1ページ目)</option></select>
+  <label><input type="checkbox" id="fUser"> 人が直したページだけ</label>
+  <select id="fSup"><option value="">取引先: すべて</option></select>
+  <label><input type="checkbox" id="fData"> 明細のあるページだけ</label>
+  <label><input type="checkbox" id="fRev"> 要確認だけ</label>
+  <input type="text" id="fText" placeholder="取引先・品名・材質・ファイル名で検索" style="width:240px">
+  <span class="viewsw"><button id="vList" class="on">リスト</button><button id="vTile">タイル</button></span>
+  <span class="small" id="count"></span>
+</div>
+<main>
+  <div class="wrap">
+    <table id="list"><thead><tr><th>日付</th><th>種類</th><th>取引先</th><th>区分</th><th>書類</th><th class="num">明細</th><th>材質</th><th>品名・図番(先頭)</th><th class="num">合計</th><th>状態</th><th>ファイル</th></tr></thead><tbody></tbody></table>
+    <div id="tiles" hidden></div>
+    <div id="empty" class="empty" hidden>表示するページがありません</div>
+  </div>
+  <aside id="side"><p class="small">タイルの画像をクリックすると、ここに読み取ったデータが出ます。<br>リストの行をクリックすると、画像を大きくしてデータと並べて表示します。</p></aside>
+</main>
+
+<dialog id="viewer"><div class="vgrid">
+  <div class="vimg" id="vImgBox"><div class="ov nobox" id="vOv"><img id="vImg" alt="書類"></div></div>
+  <div class="vdata">
+    <div class="vhead"><h2 id="vTitle"></h2><button id="vPrev" title="前(←)">←</button><button id="vNext" title="次(→)">→</button><button id="vClose" title="閉じる(Esc)">閉じる</button></div>
+    <div class="tabs"><button data-t="rec" class="on">読み取った明細(書き直し)</button><button data-t="ocr">OCRの生データ</button><button data-t="json">JSON(そのまま)</button>
+      <label class="small" style="margin-left:auto;align-self:center"><input type="checkbox" id="vBox"> 文字の枠を画像に表示</label></div>
+    <div id="vData"></div>
+  </div>
+</div></dialog>
+
+<script>
+// 二度押しの防止(2026-10-23): ボタンの onclick を包み、処理が終わるまで(最低0.6秒)そのボタンを「処理中」にして次の押下を無視する
+(()=>{ const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "onclick");
+  Object.defineProperty(HTMLButtonElement.prototype, "onclick", { configurable:true, get(){ return d.get.call(this); },
+    set(fn){ if(typeof fn !== "function") return d.set.call(this, fn);
+      const btn = this;
+      d.set.call(this, async function(e){
+        if(btn.dataset.busy) { e.preventDefault(); return; }
+        btn.dataset.busy = "1"; const t0 = Date.now(); const slow = setTimeout(()=>btn.classList.add("busy"), 150);
+        try{ return await fn.call(this, e); }
+        finally{ clearTimeout(slow); setTimeout(()=>{ delete btn.dataset.busy; btn.classList.remove("busy"); }, Math.max(0, 600 - (Date.now()-t0))); }
+      }); } }); })();
+const $ = s => document.querySelector(s);
+const yen = v => v == null ? "" : "¥" + Number(v).toLocaleString("ja-JP");
+const num = v => v == null ? "" : Number(v).toLocaleString("ja-JP");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const img = (w, r) => `/mimg/${w}/${encodeURIComponent(r.file)}/${r.page}`;
+const key = r => r.file + "#" + r.page;
+const DOC = {quote:"見積書", quote_reply:"見積回答", order:"注文書", order_ack:"注文請書", delivery:"納品書", invoice:"請求書", other:"その他"};
+const docj = t => DOC[t] || t || "";
+let rows = [], view = "list", active = null, kindSel = new Set();
+try{ kindSel = new Set(JSON.parse(localStorage.getItem("market.kinds")||"[]")); }catch(e){}
+try{ view = localStorage.getItem("market.view") || "list"; }catch(e){}
+
+async function api(p){ const r = await fetch(p); const j = await r.json(); if(!r.ok) throw new Error(j.error||r.status); return j; }
+function kindBadge(r){ return `<span class="k k-${esc(r.kind||"none")}" title="${esc((r.kind_by||"")+" ")}">${esc(KSHORT[r.kind] || r.kind_label || "未判定")}</span>`; }
+const KSHORT = {supplier_quote:"見積書", quote_request:"見積依頼", order_doc:"注文書", order_ack:"注文請書", delivery:"納品書", invoice:"請求書", drawing:"図面", drawing_priced:"図面(価格あり)", correspondence:"連絡", other:"その他"};
+function statusBadge(r){ return (r.user_edits ? `<span class="badge" style="background:var(--sel);color:var(--accent)" title="人が直した値あり">✎人</span> ` : "") + statusBadge0(r); }
+function statusBadge0(r){ return r.review ? `<span class="badge b-rev">要確認</span>` : r.n ? `<span class="badge b-ok">明細${r.n}</span>` : `<span class="badge b-none">未抽出</span>`; }
+function visible(){
+  const kd = kindSel;
+  const sup=$("#fSup").value, tx=$("#fText").value.trim().toLowerCase(), d=$("#fData").checked, rv=$("#fRev").checked;
+  const uo = $("#fUser").checked;
+  return rows.filter(r => (!kd.size || kd.has(r.kind||"none")) && (!uo || r.user_edits) && (!sup || r.supplier===sup) && (!d || r.n) && (!rv || r.review)
+    && (!tx || [r.supplier, r.file, (r.materials||[]).join(" "), (r.names||[]).join(" "), r.doc_no].join(" ").toLowerCase().includes(tx)));
+}
+function render(){
+  const v = visible();
+  $("#count").textContent = `${v.length} ページ / 全 ${rows.length}`;
+  $("#empty").hidden = v.length > 0;
+  const tl = view === "tile";
+  $("#list").hidden = tl; $("#tiles").hidden = !tl;
+  $("#vList").classList.toggle("on", !tl); $("#vTile").classList.toggle("on", tl);
+  if(tl){
+    $("#list tbody").innerHTML = "";
+    $("#tiles").innerHTML = v.map(r => `<div class="tile ${r.n?'':'nodata'} ${key(r)===active?'active':''}" data-k="${esc(key(r))}">
+      <div class="th"><img src="${img("s", r)}" alt="" loading="lazy"></div><span class="tag">${statusBadge(r)}</span>
+      <div class="tb"><div>${kindBadge(r)}</div><div class="tn" title="${esc(r.supplier)}">${esc(r.supplier||"(取引先不明)")}</div>
+        <div class="tr"><span>${esc(r.date||"")}</span><span>${r.amount?yen(r.amount):""}</span></div>
+        <div class="tr"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((r.materials||[]).join("・") || (r.names||[])[0] || "")}</span><span>${r.pages>1?`p${r.page}/${r.pages}`:""}</span></div></div></div>`).join("");
+  } else {
+    $("#tiles").innerHTML = "";
+    $("#list tbody").innerHTML = v.map(r => `<tr data-k="${esc(key(r))}" class="${r.n?'':'nodata'} ${key(r)===active?'active':''}">
+      <td>${esc(r.date||"")}</td><td>${kindBadge(r)}</td><td class="ell" title="${esc(r.supplier)}">${esc(r.supplier||"(不明)")}</td><td>${esc(r.supplier_main||"")}</td><td>${esc(docj(r.doc_type))}${r.doc_no?" "+esc(r.doc_no):""}</td>
+      <td class="num">${r.n||""}</td><td class="ell">${esc((r.materials||[]).join("・"))}</td><td class="ell" title="${esc((r.names||[]).join(" / "))}">${esc((r.names||[]).filter(Boolean).join(" / "))}</td>
+      <td class="num">${yen(r.amount)}</td><td>${statusBadge(r)}</td><td class="ell small" title="${esc(r.file)}">${esc(r.file)}${r.pages>1?` p${r.page}`:""}</td></tr>`).join("");
+  }
+  const kc = {}; rows.forEach(r => kc[r.kind||"none"] = (kc[r.kind||"none"]||0) + 1);
+  const order = ["drawing","drawing_priced","supplier_quote","quote_request","order_doc","order_ack","delivery","invoice","correspondence","other","none"];
+  $("#kindBar").innerHTML = `<span class="small">種類で絞り込み:</span><button class="chip ${kindSel.size?"":"on"}" data-kind="">すべて<span class="c">${rows.length}</span></button>`
+    + order.filter(k=>kc[k]).map(k=>`<button class="chip ${kindSel.has(k)?"on":""}" data-kind="${k}">${esc(KSHORT[k]||"未判定")}<span class="c">${kc[k]}</span></button>`).join("")
+    + `<span class="small" style="margin-left:6px">(押すたびに追加/解除。複数選べます)</span>`;
+  const sups = [...new Set(rows.map(r=>r.supplier).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ja"));
+  const cur = $("#fSup").value;
+  $("#fSup").innerHTML = `<option value="">取引先: すべて(${sups.length}社)</option>` + sups.map(s=>`<option ${s===cur?"selected":""}>${esc(s)}</option>`).join("");
+}
+const shown = (v) => Array.isArray(v) ? v.join("×") : (v ?? "");
+function cell(r, k, fmt){
+  const f = fmt || (v => esc(shown(v)));
+  if(r._user && r._user[k]){
+    const ai = r._ai ? r._ai[k] : undefined;
+    return `<span class="u" title="ユーザー値(${esc(r._user[k].at)}) ${esc(r._user[k].note||"")}&#10;AI値: ${esc(shown(ai))}"><span class="uval">${f(r[k])}</span>${ai!==undefined && ai!==null && ai!=="" ? ` <span class="aival">${f(ai)}</span>` : ""}</span>`;
+  }
+  return f(r[k]);
+}
+function recTable(d, editable){
+  const rs = d.records;
+  const body = rs.map(r => {
+    const chk = r.qty && r.unit_price && r.amount ? (Math.abs(r.qty*r.unit_price - r.amount) <= 1 ? "" : `<span class="flag">数量×単価≠金額</span>`) : "";
+    const flags = (r.flags||[]).map(f=>`<span class="flag">${esc(f)}</span>`).join("") + chk + (r._src==="user"?`<span class="flag" style="background:var(--sel);color:var(--accent)">人が追加</span>`:"") + (r._deleted?`<span class="flag">除外</span>`:"");
+    const btn = editable ? `<div style="margin-top:3px"><button class="mini" data-ed="${esc(r._n)}">書き直す</button> <button class="mini" data-del="${esc(r._n)}">${r._deleted?"除外をやめる":"この行は間違い(除外)"}</button></div>` : "";
+    return `<tr class="${r._deleted?"del":""}"><td>${cell(r,"name")}${r.drawing_no||(r._user||{}).drawing_no?`<div class="small">${cell(r,"drawing_no")}</div>`:""}<div class="small">${cell(r,"process_raw")}</div>${flags}${btn}</td>
+      <td>${cell(r,"material_raw")}${r.grade?`<div class="small">→ ${cell(r,"grade")}</div>`:""}</td>
+      <td>${r.size_text||(r._user||{}).size_text?cell(r,"size_text"):cell(r,"sizes_mm")}</td><td class="num">${cell(r,"qty")}${r.per?`<div class="small">${cell(r,"per")}</div>`:""}</td>
+      <td class="num">${cell(r,"unit_price",yen)}</td><td class="num">${cell(r,"amount",yen)}<div class="small">${cell(r,"scope_word")}</div></td></tr>
+      <tr class="edrow" data-form="${esc(r._n)}" hidden><td colspan="6"></td></tr>`;
+  }).join("");
+  const live = rs.filter(r=>!r._deleted);
+  return (rs.length ? `<table class="recs"><thead><tr><th>品名・図番</th><th>材質</th><th>寸法</th><th class="num">数量</th><th class="num">単価</th><th class="num">金額</th></tr></thead><tbody>${body}</tbody></table>`
+      : `<p class="small">このページの明細はまだ抽出されていません。</p>`)
+    + (editable ? `<div style="margin:6px 0"><button class="mini" id="addRow">＋ 明細を足す(AIが取りこぼした行)</button></div>` : "")
+    + `<p class="small">合計 ${yen(live.reduce((a,r)=>a+(r.amount||0),0))}。<span class="u"><b>太字</b></span>=ユーザー値(横の取り消し線がAI値)。それ以外はAIのOCR抽出(未確認)。</p>`;
+}
+function metaHtml(d, r, editable){
+  const pv = d.page_values || {}, m = d.meta || {}, first = d.records[0] || {};
+  const pu = pv._user || {};
+  const val = (k, txt) => pu[k] ? `<span class="u" title="AI値: ${esc((pv._ai||{})[k]??"")}"><b>${txt}</b> <span class="aival">${esc(((k==="page_kind"?KSHORT[(pv._ai||{})[k]]:(pv._ai||{})[k]))??"")}</span></span>` : txt;
+  return `<div class="kv"><div>取引先</div><div>${val("supplier_name", esc(r.supplier||m.supplier_name||"(不明)"))} <span class="small">${esc(first.supplier_main||"")}</span></div>
+    <div>種類</div><div>${val("page_kind", kindBadge(r))} <span class="small">${esc(r.kind_by||"")}</span></div>
+    <div>日付</div><div>${val("doc_date", esc(r.date||""))}</div><div>書類番号</div><div>${val("doc_no", esc(pv.doc_no||first.doc_no||""))}</div>
+    <div>ファイル</div><div class="small" style="word-break:break-all">${esc(d.file)} ${r.pages?`(${d.page}/${r.pages}ページ)`:""}</div></div>
+    ${editable ? `<div><button class="mini" id="edPage">ページの種類・取引先・日付を直す</button></div><div id="pageForm" hidden></div>` : ""}`;
+}
+// ---- 書き直し(ユーザー値)
+let curPage = null;
+async function postEdit(body){
+  const r = await fetch("/api/market/edit", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  const j = await r.json(); if(!r.ok) throw new Error(j.error || r.status); return j;
+}
+function formHtml(fields, cur, ai, kinds){
+  return `<div class="edform">${Object.entries(fields).map(([k,label]) => {
+    const v = shown(cur[k]);
+    const inp = k==="page_kind" ? `<select data-f="${k}">${Object.entries(kinds).map(([c,l])=>`<option value="${c}" ${c===cur[k]?"selected":""}>${esc(l)}</option>`).join("")}</select>`
+      : `<input data-f="${k}" value="${esc(v)}" ${k==="sizes_mm"?'placeholder="15 × 130 × 240"':""}>`;
+    const a = ai && ai[k] !== undefined ? `<div class="ai">AI値: ${esc(k==="page_kind"?(kinds[ai[k]]||ai[k]||""):shown(ai[k])) || "(なし)"}</div>` : "";
+    return `<label>${esc(label)}</label>${inp}${a}`; }).join("")}
+    <label>直した理由</label><input data-note placeholder="例: 単価の桁違い / 材質はアルミ">
+    <span></span><div><button class="mini" data-save>保存(ユーザー値)</button> <button class="mini" data-reset>AI値に戻す</button> <button class="mini" data-cancel>やめる</button></div></div>`;
+}
+function readForm(box, cur){
+  const out = {};
+  box.querySelectorAll("[data-f]").forEach(el => { const k = el.dataset.f; if(String(el.value) !== String(shown(cur[k]))) out[k] = el.value; });
+  return out;
+}
+function wireEditing(d, r){
+  curPage = {d, r};
+  const area = $("#vData");
+  area.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => {
+    const n = isNaN(+b.dataset.ed) ? b.dataset.ed : +b.dataset.ed;
+    const rec = d.records.find(x => String(x._n) === String(n)); const tr = area.querySelector(`tr[data-form="${CSS.escape(String(n))}"]`);
+    tr.hidden = false; const td = tr.querySelector("td"); td.innerHTML = formHtml(d.record_fields, rec, rec._ai, d.kinds);
+    td.querySelector("[data-cancel]").onclick = () => { tr.hidden = true; };
+    td.querySelector("[data-save]").onclick = async () => { const f = readForm(td, rec); if(!Object.keys(f).length) return toastMsg("変更がありません");
+      await postEdit({target: rec._src==="user" ? "add" : "record", file:d.file, page:d.page, n, fields:f, note: td.querySelector("[data-note]").value}); afterEdit(); };
+    td.querySelector("[data-reset]").onclick = async () => { const f = Object.fromEntries(Object.keys(rec._user||{}).map(k=>[k,null])); if(!Object.keys(f).length) return toastMsg("ユーザー値はありません");
+      await postEdit({target:"record", file:d.file, page:d.page, n, fields:f, note:"AI値に戻す"}); afterEdit(); };
+  });
+  area.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const n = isNaN(+b.dataset.del) ? b.dataset.del : +b.dataset.del; const rec = d.records.find(x => String(x._n) === String(n));
+    await postEdit({target: rec._deleted ? "undelete" : "delete", file:d.file, page:d.page, n}); afterEdit(); });
+  const add = area.querySelector("#addRow");
+  if(add) add.onclick = () => {
+    const box = document.createElement("div"); box.innerHTML = formHtml(d.record_fields, {}, null, d.kinds); add.after(box);
+    box.querySelector("[data-cancel]").onclick = () => box.remove();
+    box.querySelector("[data-reset]").remove();
+    box.querySelector("[data-save]").onclick = async () => { const f = readForm(box, {}); if(!Object.keys(f).length) return toastMsg("入力がありません");
+      await postEdit({target:"add", file:d.file, page:d.page, fields:f, note: box.querySelector("[data-note]").value}); afterEdit(); };
+  };
+  const ep = area.querySelector("#edPage");
+  if(ep) ep.onclick = () => {
+    const pv = d.page_values || {}; const box = area.querySelector("#pageForm"); box.hidden = false;
+    box.innerHTML = formHtml(d.page_fields, pv, pv._ai, d.kinds);
+    box.querySelector("[data-cancel]").onclick = () => { box.hidden = true; };
+    box.querySelector("[data-save]").onclick = async () => { const f = readForm(box, pv); if(!Object.keys(f).length) return toastMsg("変更がありません");
+      await postEdit({target:"page", file:d.file, page:d.page, fields:f, note: box.querySelector("[data-note]").value}); afterEdit(); };
+    box.querySelector("[data-reset]").onclick = async () => { const f = Object.fromEntries(Object.keys(pv._user||{}).map(k=>[k,null])); if(!Object.keys(f).length) return toastMsg("ユーザー値はありません");
+      await postEdit({target:"page", file:d.file, page:d.page, fields:f, note:"AI値に戻す"}); afterEdit(); };
+  };
+}
+function toastMsg(m){ const t = document.createElement("div"); t.textContent = m; Object.assign(t.style,{position:"fixed",right:"16px",bottom:"16px",background:"var(--ink)",color:"var(--bg)",padding:"8px 14px",borderRadius:"6px",zIndex:99}); document.body.appendChild(t); setTimeout(()=>t.remove(), 2200); }
+async function afterEdit(){
+  toastMsg("保存しました(ユーザー値。AI値も残っています)");
+  const k = active; const j = await api("/api/market/pages?scope=" + $("#fScope").value); rows = j.rows; render();
+  active = k; fillViewer();
+}
+async function showSide(k){
+  active = k; const r = rows.find(x => key(x)===k); if(!r) return;
+  document.querySelectorAll("[data-k]").forEach(e => e.classList.toggle("active", e.dataset.k===k));
+  $("#side").innerHTML = `<h2>${esc(r.supplier||"(取引先不明)")}</h2><img class="pimg" src="${img("s", r)}" alt="書類" title="クリックで拡大"><p class="small">読み込み中…</p>`;
+  const d = await api(`/api/market/page?file=${encodeURIComponent(r.file)}&page=${r.page}`);
+  if(active !== k) return;
+  $("#side").innerHTML = `<h2>${esc(r.supplier||"(取引先不明)")}</h2>
+    <img class="pimg" src="${img("l", r)}" alt="書類" title="クリックで拡大">${metaHtml(d, r)}${recTable(d)}<p><button class="mini" id="sideEdit">大きく表示して書き直す</button></p>`;
+  $("#sideEdit").onclick = () => openViewer(k);
+  $("#side .pimg").onclick = () => openViewer(k);
+}
+let vTab = "rec", vCache = {};
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { vTab = b.dataset.t; document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on", x===b)); fillViewer(); });
+$("#vBox").onchange = () => $("#vOv").classList.toggle("nobox", !$("#vBox").checked);
+async function getOcr(r){
+  const k = key(r); if(vCache[k] !== undefined) return vCache[k];
+  try{ vCache[k] = await api(`/api/market/ocr?file=${encodeURIComponent(r.file)}&page=${r.page}`); }catch(e){ vCache[k] = null; }
+  return vCache[k];
+}
+function drawBoxes(o){
+  $("#vOv").querySelectorAll(".bx").forEach(b=>b.remove());
+  if(!o) return;
+  const W = o.data.w, H = o.data.h;
+  for(const [i, rr] of (o.data.rows||[]).entries()){
+    const b = document.createElement("div"); b.className = "bx" + ((rr.score??1) < 0.8 ? " low" : ""); b.dataset.i = i; b.title = `${rr.text} (${rr.score})`;
+    Object.assign(b.style, {left:(rr.x0/W*100)+"%", top:(rr.y0/H*100)+"%", width:((rr.x1-rr.x0)/W*100)+"%", height:((rr.y1-rr.y0)/H*100)+"%"});
+    $("#vOv").appendChild(b);
+  }
+}
+async function fillViewer(){
+  const k = active, r = rows.find(x => key(x)===k); if(!r) return;
+  if(vTab === "rec"){
+    const d = await api(`/api/market/page?file=${encodeURIComponent(r.file)}&page=${r.page}`);
+    if(active===k && vTab==="rec"){ $("#vData").innerHTML = metaHtml(d, r, true) + recTable(d, true); wireEditing(d, r); }
+    return;
+  }
+  const o = await getOcr(r);
+  if(active!==k) return;
+  if(!o){ $("#vData").innerHTML = `<p class="small">このページはまだOCRされていません。</p>`; return; }
+  if(vTab === "json"){ $("#vData").innerHTML = `<div class="small">${esc(o.ocr_file)}</div><pre class="raw">${esc(JSON.stringify(o.data, null, 1))}</pre>`; return; }
+  const lines = (o.data.rows||[]).map((rr,i)=>({...rr, i})).sort((a,b)=> Math.abs(a.cy-b.cy) < 12 ? a.cx-b.cx : a.cy-b.cy);
+  const ev = (o.kind.kind_evidence||[]).map(esc).join(" / ");
+  $("#vData").innerHTML = `<div class="small">種類: ${kindBadge(r)} 根拠: ${ev || "-"}<br>${esc(o.ocr_file)} ・ ${lines.length}行 ・ OCR ${esc(o.data.engine||"")} ${esc(o.data.created_at||"")}<br>赤字=確からしさ0.8未満。行にマウスを乗せると画像の位置が光ります(枠の表示をオン)</div>`
+    + lines.map(rr => `<div class="ocrline ${(rr.score??1)<0.8?"low":""}" data-i="${rr.i}"><span class="sc">${rr.score!=null?rr.score.toFixed(2):""}</span><span>${esc(rr.text)}</span></div>`).join("");
+  $("#vData").querySelectorAll(".ocrline").forEach(el => {
+    el.onmouseenter = () => { const b = $("#vOv").querySelector(`.bx[data-i="${el.dataset.i}"]`); if(b){ b.classList.add("hl"); } };
+    el.onmouseleave = () => { const b = $("#vOv").querySelector(`.bx[data-i="${el.dataset.i}"]`); if(b){ b.classList.remove("hl"); } };
+  });
+}
+async function openViewer(k){
+  active = k; const r = rows.find(x => key(x)===k); if(!r) return;
+  document.querySelectorAll("[data-k]").forEach(e => e.classList.toggle("active", e.dataset.k===k));
+  $("#vTitle").textContent = `${r.supplier||"(取引先不明)"}  ${r.date||""}`;
+  $("#vImgBox").classList.remove("zoom"); $("#vImg").src = img("l", r);
+  $("#vData").innerHTML = `<p class="small">読み込み中…</p>`;
+  if(!$("#viewer").open) $("#viewer").showModal();
+  getOcr(r).then(o => { if(active===k) drawBoxes(o); });
+  fillViewer();
+}
+function step(n){ const v = visible(); const i = v.findIndex(r => key(r)===active); const r = v[i+n]; if(r) openViewer(key(r)); }
+$("#vPrev").onclick = () => step(-1); $("#vNext").onclick = () => step(1); $("#vClose").onclick = () => $("#viewer").close();
+$("#vImg").onclick = () => $("#vImgBox").classList.toggle("zoom");
+$("#viewer").addEventListener("keydown", e => { if(e.key==="ArrowLeft") step(-1); if(e.key==="ArrowRight") step(1); });
+$("#viewer").addEventListener("click", e => { if(e.target === $("#viewer")) $("#viewer").close(); });
+$("#list").addEventListener("click", e => { const tr = e.target.closest("tr[data-k]"); if(tr) openViewer(tr.dataset.k); });
+$("#tiles").addEventListener("click", e => { const t = e.target.closest(".tile"); if(t) showSide(t.dataset.k); });
+function setView(m){ view = m; try{ localStorage.setItem("market.view", m); }catch(e){} render(); }
+$("#vList").onclick = () => setView("list"); $("#vTile").onclick = () => setView("tile");
+for(const id of ["#fUser","#fSup","#fData","#fRev"]) $(id).addEventListener("change", render);
+$("#kindBar").addEventListener("click", e => { const b = e.target.closest(".chip"); if(!b) return; const k = b.dataset.kind;
+  if(!k) kindSel.clear(); else kindSel.has(k) ? kindSel.delete(k) : kindSel.add(k);
+  try{ localStorage.setItem("market.kinds", JSON.stringify([...kindSel])); }catch(e){} render(); });
+$("#fText").addEventListener("input", render);
+$("#fScope").addEventListener("change", load);
+async function load(){
+  $("#count").textContent = "読み込み中…";
+  const j = await api("/api/market/pages?scope=" + $("#fScope").value); rows = j.rows; render();
+}
+load();
+</script>
+</body>
+</html>

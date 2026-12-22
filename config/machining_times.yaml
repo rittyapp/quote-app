@@ -1,0 +1,21 @@
+# 【旧設定・現在は使っていない】(v0.2 の簡易モデル src/quote/machining_time.py 用)
+# 加工時間の単位時間・段取り時間・チャージ単価は v0.3 から config/estimate_rules.yaml に一本化した。
+# ここを書き換えても見積価格は変わらない。テスト互換のため残している。
+unit_minutes:
+  drill_per_hole: null
+  tap_per_hole: null
+  reamer_per_hole: null
+  counterbore_per_hole: null
+  pocket_each: null
+  slot_each: null
+  groove_each: null
+  thread_cut_each: null
+  chamfer_each: null
+  taper_each: null
+  face_each: null
+  tight_tolerance_each: null
+  per_part_base: null
+setup_minutes_per_setup: null
+time_factor:
+  default: 1.0
+  by_material: {}

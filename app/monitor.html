@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>常駐モニター — 見積アプリ</title>
+<!-- 常駐モニター(2026-11-16): 見積アプリのターミナルの文字・接続して来たPC・操作ログ(1週間分)を見る。/monitor -->
+<style>
+:root{--bg:#111318;--side:#0b0d11;--card:#1a1d24;--card2:#20242d;--line:#2a2f3a;--text:#e6e8ee;--sub:#9aa3b2;
+  --accent:#4f8cff;--green:#22c55e;--red:#ef4444;--amber:#f59e0b;--cyan:#22d3ee;--violet:#a78bfa}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.5 "Yu Gothic UI","Meiryo UI","Segoe UI",sans-serif}
+.app{display:flex;height:100vh}
+nav{width:220px;background:var(--side);display:flex;flex-direction:column;padding:22px 10px 14px;flex:none;overflow-y:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:0 10px 22px}
+.logo{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,#60a0ff,#3462e6);display:grid;place-items:center;font-weight:700;font-size:19px;color:#fff}
+.brand b{display:block}.brand small{color:var(--sub)}
+nav button{all:unset;cursor:pointer;display:flex;gap:12px;align-items:center;padding:7px 14px;margin:1px 0;border-radius:8px;color:var(--sub);position:relative}
+nav button:hover{background:#16191f}
+nav button.on{background:rgba(79,140,255,.13);color:var(--text);font-weight:700}
+nav button.on::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--accent)}
+nav .i{width:20px;text-align:center}
+nav .grp{font-size:11px;color:#6b7383;letter-spacing:.08em;padding:10px 14px 3px}
+#p-pc > .scroll > *, #p-net > .scroll > *{flex-shrink:0}      /* 縦に並べたカードを縮めない */
+.btn.danger{background:#5a2020}.btn.danger:hover{background:#7a2a2a}
+.btn:disabled{opacity:.5;cursor:default}
+.hint{color:var(--sub);font-size:12px}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.toolbar .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+#gMsg{font-weight:700;font-size:13px;margin-left:8px}
+.foot{margin-top:auto;padding:0 12px;font-size:12px;color:var(--sub)}
+main{flex:1;display:flex;flex-direction:column;min-width:0;padding:22px 26px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+header h1{font-size:21px;margin:0 auto 0 0}
+.btn{all:unset;cursor:pointer;padding:7px 16px;border-radius:8px;background:var(--card2);font-weight:700;font-size:13px}
+.btn:hover{background:var(--line)}
+.btn.pri{background:var(--accent);color:#fff}.btn.pri:hover{background:#6ca0ff}
+.page{display:none;flex:1;min-height:0;flex-direction:column}
+.page.on{display:flex}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;min-height:112px}
+.card .t{color:var(--sub);font-size:12px}
+.card .v{font-size:23px;font-weight:700;margin:6px 0 2px;display:flex;align-items:center;gap:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .s{color:var(--sub);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.card.click{cursor:pointer}.card.click:hover{border-color:#3a4252}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--green);box-shadow:0 0 0 5px rgba(34,197,94,.18);flex:none}
+.dot.red{background:var(--red);box-shadow:0 0 0 5px rgba(239,68,68,.18)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1;min-height:0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.box h3{margin:0;padding:11px 16px;font-size:13px;color:var(--sub);border-bottom:1px solid var(--line)}
+.scroll{overflow:auto;flex:1;min-height:0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{position:sticky;top:0;background:var(--card2);color:var(--sub);text-align:left;font-weight:700;padding:8px 10px;cursor:pointer;white-space:nowrap;z-index:1}
+td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+tr:nth-child(even) td{background:#1d2028}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+select,input[type=text]{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px}
+label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
+#log{background:#0d0f13;border:1px solid var(--line);border-radius:12px;flex:1;min-height:0;overflow:auto;padding:12px 14px;
+  font:13px/1.55 "BIZ UDGothic","BIZ UDゴシック","MS Gothic",Consolas,monospace;white-space:pre}
+#log .e{color:#f87171}#log .w{color:#fbbf24}#log .c{color:var(--cyan)}#log .g{color:#4ade80}#log .u{color:#93b4ff}
+.seg{display:flex;background:var(--card2);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:6px 14px;font-size:13px;color:var(--sub)}
+.seg button.on{background:var(--accent);color:#fff;font-weight:700}
+#cmdBox .scroll{flex:1;min-height:0;overflow:auto;background:#0d0f13;border:1px solid var(--line);border-radius:12px}
+#tCmd td{font-family:"BIZ UDGothic","BIZ UDゴシック","MS Gothic",Consolas,monospace}
+.inrow{display:flex;gap:8px;align-items:center;margin-top:12px}
+.inrow input{flex:1}
+.inrow small{color:var(--sub)}
+.on-dot{color:var(--green)}
+.muted{color:var(--sub)}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:var(--card2)}
+.tag.c{color:var(--cyan)}.tag.x{color:var(--sub)}.tag.e{color:#f87171}
+.empty{color:var(--sub);padding:24px;text-align:center}
+@media (max-width:900px){nav{width:64px}nav b,nav small,nav .l,nav .grp,.foot{display:none}.cards{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}}
+.pcUser{font:inherit;font-size:13px;width:9em;color:var(--text);background:transparent;border:1px solid var(--line,#333a47);border-radius:6px;padding:3px 7px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav>
+    <div class="brand"><div class="logo">見</div><div><b>見積アプリ</b><small>常駐モニター</small></div></div>
+    <!-- 2026-12-21 ユーザー指示: 分類を見直し。同じ物を何か所にも出さない。迷わないように項目は細かめに -->
+    <div class="grp">状態</div>
+    <button data-p="home" class="on"><span class="i">◉</span><span class="l">概要・知らせ</span></button>
+    <div class="grp">解析AI</div>
+    <button data-p="agent"><span class="i">◎</span><span class="l">今の作業と出力</span></button>
+    <button data-p="aihist"><span class="i">☰</span><span class="l">作業の履歴</span></button>
+    <button data-p="cmd"><span class="i">›_</span><span class="l">実行したコマンド</span></button>
+    <button data-p="aiacc"><span class="i">⚿</span><span class="l">AIの優先順位とアカウント</span></button>
+    <button data-p="ainame"><span class="i">Aa</span><span class="l">AIの略称一覧</span></button>
+    <div class="grp">記録</div>
+    <button data-p="log"><span class="i">≡</span><span class="l">アプリの記録</span></button>
+    <button data-p="ops"><span class="i">✎</span><span class="l">操作の記録</span></button>
+    <div class="grp">接続</div>
+    <button data-p="pc"><span class="i">⌂</span><span class="l">接続PCと許可 <span id="authBadge" style="display:none;color:var(--amber)">●</span></span></button>
+    <button data-p="net"><span class="i">⇄</span><span class="l">サーバーとネットワーク <span id="netBadge" style="display:none;color:var(--amber)">●</span></span></button>
+    <div class="grp">設定</div>
+    <button data-p="acc"><span class="i">⚿</span><span class="l">連携アカウント</span></button>
+    <button data-p="sys"><span class="i">⚙</span><span class="l">起動・更新・入れ方 <span id="updBadge" style="display:none;color:var(--amber)">●</span></span></button>
+    <div class="foot" id="foot"></div>
+  </nav>
+  <main>
+    <header><h1 id="ttl">概要</h1><span id="gMsg"></span><a class="btn pri" href="/" target="_blank">見積アプリを開く</a><button class="btn" id="bRestart" title="十数秒止まります。解析AIが作業中ならそのまま続けます">再起動</button><button class="btn danger" id="bQuit" title="ほかの PC からも使えなくなります">終了</button></header>
+
+    <section class="page on" id="p-home">
+      <div class="cards">
+        <div class="card"><div class="t">状態</div><div class="v" id="cState"><span class="dot"></span>稼働中</div><div class="s" id="cStateS"></div></div>
+        <div class="card"><div class="t">稼働時間</div><div class="v" id="cUp">—</div><div class="s" id="cUpS"></div></div>
+        <div class="card"><div class="t">アドレス</div><div class="v" id="cUrl">—</div><div class="s" id="cUrlS"></div></div>
+        <div class="card click" data-go="pc"><div class="t">今つないでいるPC</div><div class="v" id="cCl">—</div><div class="s" id="cClS"></div></div>
+        <div class="card click" data-go="ops"><div class="t">今日の操作</div><div class="v" id="cOps">—</div><div class="s" id="cOpsS"></div></div>
+        <div class="card click" data-go="log"><div class="t">今日のエラー・注意</div><div class="v" id="cErr">—</div><div class="s" id="cErrS">クリックでアプリの記録</div></div>
+        <div class="card click" data-go="agent"><div class="t">解析AIの読み取り待ち</div><div class="v" id="wAi">—</div><div class="s" id="wAiS"></div></div>
+        <div class="card click" data-go="acc"><div class="t">白銅の見積待ち</div><div class="v" id="wHk">—</div><div class="s" id="wHkS"></div></div>
+        <div class="card click" data-go="acc"><div class="t">シンクスの見積待ち</div><div class="v" id="wSx">—</div><div class="s" id="wSxS"></div></div>
+      </div>
+      <div class="two">
+        <div class="box" style="grid-column:1/-1"><h3>知らせ(見てほしい所。クリックでその画面へ)</h3><div class="scroll"><table id="tNotice"></table></div></div>
+      </div>
+    </section>
+
+    <section class="page" id="p-agent">
+      <div class="toolbar">
+        <span class="hint">普段は OpenCode が自動で解析します。下は押した時だけ、読み取り待ちのページを別のAIで解析します:</span>
+        <button class="btn" data-ai="claude" data-lv="low" title="Claude のトークンを使います">Claude Sonnet 低(速い)</button>
+        <button class="btn" data-ai="claude" data-lv="medium" title="Claude のトークンを使います">Claude Sonnet 中</button>
+        <button class="btn" data-ai="gemini" data-lv="low" title="Gemini の有料APIキーを使います">Gemini(agy)</button>
+      </div>
+      <div class="inrow" id="inRow" style="margin:0 0 10px">
+        <small>解析AIの質問への答え(見積アプリに送る):</small>
+        <input type="text" id="inText" placeholder="例: 1 / 2 / N">
+        <button class="btn pri" id="inSend">送る</button>
+      </div>
+      <iframe id="agentFrame" title="解析AIの今の作業" style="flex:1;min-height:0;width:100%;border:0;background:var(--bg)"></iframe>
+    </section>
+
+    <section class="page" id="p-aihist">
+      <iframe id="aihistFrame" title="解析AIの作業の履歴" style="flex:1;min-height:0;width:100%;border:0;background:var(--bg)"></iframe>
+    </section>
+    <section class="page" id="p-aiacc">
+      <iframe id="aiaccFrame" title="AIのアカウント" style="flex:1;min-height:0;width:100%;border:0;background:#fff;border-radius:12px"></iframe>
+    </section>
+    <section class="page" id="p-ainame">
+      <div class="box"><h3>AIの略称一覧(サーバーPCだけに表示)</h3>
+        <div class="s" style="padding:10px 16px">一覧・図面詳細・ほかの PC には、略称だけを出します。形は「経由/AIと版」。oc = opencode、lm = LM Studio。新しいモデルが来ると、自動で割り振って一度決めた略称は変えません。同じ略称になる時は末尾に -2、-3 を付けます。</div>
+        <div style="overflow:auto"><table id="tNames"></table></div></div>
+    </section>
+    <section class="page" id="p-cmd">
+      <div id="cmdBox" style="display:flex;flex:1;min-height:0;flex-direction:column">
+        <div class="bar"><select id="cDay"></select><span class="muted" style="font-size:12px">読み取りAIが run.py を実行した時刻(結果は残しません)。10秒ごとに更新</span><span id="cCnt" class="muted" style="font-size:12px"></span></div>
+        <div class="scroll"><table id="tCmd"></table></div>
+      </div>
+    </section>
+
+    <section class="page" id="p-log">
+      <div class="bar">
+        <select id="lKind" title="すべて = 見積アプリが出した行の全部 / 解析AIに関わる行 / エラー・注意だけ"><option value="all">すべての行</option><option value="ai">解析AIに関わる行</option><option value="err">エラー・注意だけ</option></select>
+        <select id="lDay" class="lonly"></select>
+        <input type="text" id="lFind" class="lonly" placeholder="検索" style="width:220px">
+        <label><input type="checkbox" id="lAuto" checked>自動スクロール</label>
+        <button class="btn" id="bLogs" style="margin-left:auto">ログのフォルダを開く</button>
+      </div>
+      <div id="log"></div>
+    </section>
+
+    <section class="page" id="p-pc">
+      <div class="scroll" style="display:flex;flex-direction:column;gap:12px">
+
+        <div class="card" style="min-height:0"><div class="t">接続のパスワード(ほかの PC が初めてつなぐ時に入れる)</div>
+          <div class="v" id="aPwState" style="font-size:17px;flex-wrap:wrap;white-space:normal;overflow:visible">確認中…</div>
+          <div class="s" id="aPwInfo"></div>
+          <div class="toolbar" style="margin:10px 0 0">
+            <input type="password" id="aPw1" placeholder="新しいパスワード" autocomplete="new-password" maxlength="128" style="width:200px">
+            <input type="password" id="aPw2" placeholder="もう一度" autocomplete="new-password" maxlength="128" style="width:200px">
+            <button class="btn pri" id="aPwSave">保存</button>
+            <span class="sep"></span>
+            <button class="btn danger" id="aPwClear">パスワードを消す</button>
+            <span id="aPwMsg" style="font-weight:700;font-size:13px"></span>
+          </div>
+          <div class="s" style="margin-top:6px">2回同じ物を入れて保存(<span id="aMin">8</span>文字以上・3種類以上の文字)。パスワードはこの画面にも、ほかの PC にも表示しません。ファイルには元に戻せない形(ハッシュ)だけを残し、鍵はこのPCの Windows 資格情報マネージャーに置きます。つなげるのは、チェックした PC とパスワードを入れた PC だけです。未設定の間は、チェックした PC だけです。</div>
+          <label class="s" id="aOpenRow" style="display:none;margin-top:6px"><input type="checkbox" id="aOpen"> パスワードなしで、どの PC からでもつなげるようにする(おすすめしません)</label></div>
+        <div class="card" style="min-height:0;display:none;border-color:var(--amber)" id="aAllLock"></div>
+        <div class="box" style="min-height:240px"><h3>接続PC(つないだ事のある PC を全部。最後に使った順。<span style="color:var(--accent)">PC名をクリックで詳しく</span>: 許可の方法・パスワードの間違い・ブラウザごとの許可・最近の操作)</h3>
+        <div class="bar">
+        <select id="pRange"><option value="0" selected>すべて</option><option value="1">今日</option><option value="7">7日間</option><option value="30">30日間</option><option value="365">1年</option></select>
+        <span class="muted" style="font-size:12px">● = 今つないでいる(10分操作が無いと切断)。つないだ事のある PC を全部残します(最後に使った順)。PC名が引けない時は IP のまま。許可 = チェックした PC はパスワードなしでつなげる</span>
+        </div>
+          <div class="scroll"><table id="tPc"></table></div></div>
+        <div class="box" style="min-height:160px"><h3>変更の履歴(パスワードの設定・変更、PC の許可・取り消し)</h3>
+          <div class="scroll"><table id="tAuthHist"></table></div></div>
+        <div class="s hint">サーバーPC(この PC)はいつでもつなげます。PC はブラウザごとに見分けます(同じ PC でも別のブラウザ・閲覧履歴を消した時は もう一度許可が要ります)。テックス自動入力の exe は、許可した PC と同じアドレスからなら使えます。「最後に入れた文字(間違い)」は見積アプリを起動し直すと消えます(ファイルには残しません)。</div>
+      </div>
+    </section>
+
+
+    <section class="page" id="p-sys">
+      <div class="cards" style="grid-template-columns:repeat(2,1fr)">
+        <div class="card"><div class="t">Windows 起動時の自動起動</div>
+          <div class="v" style="font-size:16px"><label style="font-size:15px;color:var(--text)"><input type="checkbox" id="cAuto"> サインインしたらタスクトレイで起動する</label></div>
+          <div class="s" id="cAutoS"></div></div>
+        <div class="card"><div class="t">見積アプリの更新</div>
+          <div class="v" id="uState" style="font-size:18px">確認中…</div>
+          <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="uCheck">今すぐ確認</button><button class="btn pri" id="uGo" hidden>更新する</button></div>
+          <div class="s" id="uList"></div></div>
+      </div>
+      <div style="margin-top:12px">
+        <div class="card" style="min-height:0"><div class="t">サーバーPC の準備(人がする事)</div>
+          <ol style="margin:8px 0 0;padding-left:20px;line-height:1.9;font-size:13px">
+            <li><b>入れる・直す</b>: <a href="https://github.com/rittyapp/quote-app/raw/main/%E8%87%AA%E5%8B%95%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%E3%82%A2%E3%83%97%E3%83%AA%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC%E5%88%9D%E6%9C%9F%E8%A8%AD%E5%AE%9A.zip" download title="クリックするとダウンロードします" style="color:var(--accent);font-weight:700">自動見積もりアプリサーバー初期設定.zip をダウンロード</a>→ 右クリック「プロパティ」→「許可する」→ 展開して <code>自動見積もりアプリサーバー初期設定.bat</code>。入っている PC は <code>【6】DATA\自動見積もりアプリサーバー初期設定.bat</code>。Python・Git・OpenCode・フォルダ・ファイアウォール・自動起動・ショートカット・テックス自動入力の exe まで自動で進みます。</li>
+            <li><b>接続のパスワード</b>: 左の「接続PCと許可」で決めます。決めるまで、ほかの PC からはつなげません。</li>
+            <li><b>起動</b>: サインインで自動起動(タスクトレイの「見」)。手で起動する時はフォルダの横の <code>見積本体起動</code>。止める・起動し直すは この画面の上の「終了」「再起動」。</li>
+            <li><b>連携アカウント</b>: 左の「連携アカウント」で 白銅・シンクスの ID とパスワードを入れて保存(ログインを試してから資格情報マネージャーに保存)。</li>
+            <li><b>解析AI</b>: 初期設定で OpenCode が入ります。モデルは見積アプリの 設定 →「解析」。使う順番と、自動で使うかは、左の「AIの優先順位とアカウント」で決めます。</li>
+            <li><b>テックス入力の exe</b>: 初期設定が <code>【6】DATA\テックス自動入力</code> に作ります。使う PC ごとに 設定 →「テックス見積入力」→「登録用の bat をダウンロード」。</li>
+            <li><b>更新</b>: 新しい版が出ると、作業していない時に自動で更新して起動し直します(この画面の上)。</li>
+            <li><b>電源</b>: サーバーPCが止まる・スリープするとどの PC からも開けません。左の「サーバーとネットワーク」の確認で「スリープしない」にできます。</li>
+          </ol></div>
+      </div>
+    </section>
+
+    <section class="page" id="p-net">
+      <div class="scroll" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card" style="min-height:0;flex-shrink:0"><div class="t">速さ(NAS とこの PC のディスク・時間のかかっている画面の要求)</div>
+          <div class="s" style="font-size:14px;color:var(--text);margin-top:6px" id="pfSpeed">確認中…</div>
+          <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="pfCheck">測り直す</button></div>
+          <div style="font-weight:700;margin:10px 0 4px">PC ごとの速さ <span class="muted" style="font-weight:normal;font-size:12px">(各 PC の見積アプリが、その日に初めて開いて全部読み終わり、1分以上操作が無い時に1回だけ自動で測ります)</span></div>
+          <div class="scroll" style="max-height:260px"><table id="tSpeedPc"></table></div>
+          <div style="font-weight:700;margin:10px 0 4px">時間のかかっている要求</div>
+          <div class="scroll" style="max-height:260px"><table id="tPerf"></table></div>
+          <div class="s">サーバーの NAS の速さは起動の少しあとに1回測ります。2秒を超えた要求は「アプリの記録」にも「遅い応答(調査用)」と出ます。</div></div>
+        <div class="card" style="min-height:0"><div class="t">LAN で動いている見積サーバー(クリックでそのサーバーを開く)</div>
+          <div class="s" style="font-size:14px;color:var(--text);margin-top:6px" id="netLan">確認中…</div>
+          <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="netFind">探し直す</button></div>
+          <div class="s">同じ社内LANの見積アプリが答えます(UDP 8765)。2台以上ある時は、使う方をみんなで決めてください(データは別々です)。</div></div>
+        <div class="card" style="min-height:0"><div class="t">ほかの PC からつながらない時の確認(この PC = サーバーPC)</div>
+          <div id="netChk" style="margin-top:8px">確認中…</div>
+          <div id="netAsk" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--amber);border-radius:8px"></div>
+          <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="netRe">もう一度確かめる</button></div>
+          <div class="s" style="margin-top:6px">ほかの PC 側の確認: 同じ社内LANにつながっているか / ブラウザに <span id="netUrl">-</span> を入れて開くか(IP や localhost ではなく PC の名前)/ VPN・ゲスト用 Wi-Fi ではないか / プロキシを使う会社では「ローカル アドレスにはプロキシを使わない」になっているか</div></div>
+      </div>
+    </section>
+
+    <section class="page" id="p-acc">
+      <iframe id="accFrame" title="アカウント設定・更新" style="flex:1;min-height:0;width:100%;border:0;background:#fff;border-radius:12px"></iframe>
+    </section>
+
+    <section class="page" id="p-ops">
+      <div class="bar">
+        <select id="oRange"><option value="0">今日</option><option value="1">昨日</option><option value="7">7日間</option></select>
+        <select id="oPc"><option value="">すべてのPC</option></select>
+        <input type="text" id="oFind" placeholder="検索" style="width:200px">
+        <label><input type="checkbox" id="oConn">接続・切断も表示</label>
+      </div>
+      <div class="box" style="flex:1"><div class="scroll"><table id="tOps"></table></div></div>
+    </section>
+  </main>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const fmtFull = iso => { if (!iso) return ""; const d = new Date(iso); return d.getFullYear() !== new Date().getFullYear() ? `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}` : fmt(iso); };
+const fmt = iso => { if (!iso) return ""; const d = new Date(iso); return (ymd(d) === ymd(new Date()) ? "今日 " : `${pad(d.getMonth()+1)}/${pad(d.getDate())} `) + `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const TITLES = {home:"概要・知らせ", agent:"解析AI: 今の作業と出力", aihist:"解析AI: 作業の履歴", cmd:"解析AI: 実行したコマンド", aiacc:"解析AI: AIの優先順位とアカウント", ainame:"解析AI: AIの略称一覧",
+  log:"記録: アプリの記録", ops:"記録: 操作の記録", pc:"接続: 接続PCと許可", net:"接続: サーバーとネットワーク", acc:"設定: 連携アカウント", sys:"設定: 起動・更新・入れ方"};
+let known = [];
+let page = "home", status = {}, events = [], live = [], lastSeq = 0;
+
+function show(p){
+  if (p === "auth") p = "pc";                       // 前の「接続の許可」は「接続PCと許可」にまとめた
+  if (!TITLES[p]) p = "home";
+  page = p;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+  document.querySelectorAll(".page").forEach(s => s.classList.toggle("on", s.id === "p-" + p));
+  $("#ttl").textContent = TITLES[p];
+  try { localStorage.setItem("monitorPage", p); } catch (e) {}
+  const fr = (id, url) => { if (!$(id).src) $(id).src = url; };   // 1つの物は1か所だけに出す(2026-12-21 ユーザー指示)
+  if (p === "acc") fr("#accFrame", "/accounts?embed=1&part=hk");
+  if (p === "aiacc") fr("#aiaccFrame", "/accounts?embed=1&part=ai");
+  if (p === "aihist") fr("#aihistFrame", "/progress?embed=1&theme=mon&only=hist");
+  if (p === "ainame") loadNames();
+  if (p === "cmd") loadCmd();
+  if (p === "sys") { loadAuto(); loadUpd(); }
+  if (p === "net") { loadLan(true); loadNet(); loadPerf(); }
+  if (p === "pc") loadAuth();
+  if (p === "agent") fr("#agentFrame", "/progress?embed=1&theme=mon&only=now");   // 解析AIの状態と、今の作業の出力(生ログ)はここだけ
+  if (p === "log") renderLog(); else renderAll();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.p));
+document.querySelectorAll("[data-go]").forEach(c => c.onclick = () => show(c.dataset.go));
+
+async function loadNames(){
+  const t = $("#tNames"); t.innerHTML = `<tr><td class="empty">読み込み中…</td></tr>`;
+  try { const j = await (await fetch("/api/ai/names", {cache: "no-store"})).json(); if (!j.rows) throw new Error(j.error || "読めません");
+    t.innerHTML = `<tr><th>略称</th><th>元の名前(データに残っている書き方)</th><th style="text-align:right">解析した図面</th></tr>` + j.rows.map(r => `<tr><td><b>${esc(r.code)}</b></td><td style="white-space:normal;word-break:break-word">${r.names.map(esc).join("<br>")}</td><td style="text-align:right">${r.n || "-"}</td></tr>`).join("");
+  } catch (e) { t.innerHTML = `<tr><td class="empty">読み込めませんでした: ${esc(e.message)}</td></tr>`; }
+}
+// ── 状態 ──
+async function loadStatus(){
+  try { status = await (await fetch("/api/server/status")).json(); status.ok = true; }
+  catch (e) { status = {ok:false}; }
+  $("#inRow").style.display = status.local ? "" : "none";
+  $("#bQuit").disabled = $("#bRestart").disabled = !(status.ok && status.local);
+  renderHome();
+}
+// 待ち数(2026-12-22 ユーザー指示): 解析AI・白銅・シンクス
+async function loadWaiting(){
+  if (page !== "home" || document.hidden) return;
+  let j; try { const r = await fetch("/api/server/waiting"); if (!r.ok) return; j = await r.json(); } catch (e) { return; }
+  $("#wAi").textContent = j.ai.todo + " ページ"; $("#wAiS").textContent = j.ai.running ? j.ai.running + " が解析中" : j.ai.todo ? "順番待ち" : "全部終わっています";
+  const w = (k, id) => { const x = j[k];
+    $(id).textContent = x.enabled === false ? "使っていません" : (x.todo ?? "—") + " 枚";
+    $(id + "S").innerHTML = x.enabled === false ? "" : (x.hold ? `<span style="color:var(--amber)">止まっています: ${esc(x.hold)}</span>` : x.todo ? "1件ずつ取っています" : "全部終わっています") + ` ・ 取れず ${x.fail ?? 0} 枚`; };
+  w("hakudo", "#wHk"); w("shinx", "#wSx");
+}
+setInterval(loadWaiting, 15000); setTimeout(loadWaiting, 800);
+function renderHome(){
+  const ok = status.ok;
+  $("#cState").innerHTML = `<span class="dot ${ok ? "" : "red"}"></span>${ok ? "稼働中" : "応答なし"}`;
+  $("#cStateS").textContent = ok ? `${status.host}  PID ${status.pid}  Python ${status.python}` + (status.tray ? "  タスクトレイで常駐中" : "  (ターミナルで起動)") : "見積アプリにつながりません";
+  if (ok && status.started_at){
+    const m = Math.floor((Date.now() - new Date(status.started_at)) / 60000);
+    $("#cUp").textContent = (m >= 1440 ? Math.floor(m/1440) + "日 " : "") + Math.floor(m % 1440 / 60) + "時間 " + pad(m % 60) + "分";
+    $("#cUpS").textContent = fmt(status.started_at) + " に起動";
+  }
+  $("#cUrl").textContent = ok ? (status.url || "").replace("http://", "") : "—";
+  $("#cUrlS").textContent = ok && status.url ? `ほかのPCから: http://${status.host}:${status.url.split(":").pop()}` : "";
+  const cl = status.clients || [];
+  $("#cCl").textContent = cl.length + " 台";
+  $("#cClS").textContent = cl.map(c => pcU(c.pc, c.ip)).slice(0, 6).join("、");
+  $("#foot").innerHTML = `<span style="color:${ok ? "var(--green)" : "var(--red)"}">● ${ok ? "稼働中" : "応答なし"}</span><br>${new Date().toLocaleString("ja-JP")}`;
+}
+
+// ── ターミナルの文字 ──
+function cls(l){
+  if (/Traceback|Error|Exception|エラー|失敗|できませんでした|できません|止まりました/.test(l)) return "e";
+  if (/\[!\]|注意|警告|取れず|応答しません|使えません/.test(l)) return "w";
+  if (/接続:|切断/.test(l)) return "c";
+  if (/見積アプリ起動|常駐しました/.test(l)) return "g";
+  if (/\] > /.test(l)) return "u";
+  return "";
+}
+async function pollLog(){
+  try {
+    const j = await (await fetch("/api/server/log?after=" + lastSeq)).json();
+    if (j.lines.length){ live.push(...j.lines.map(r => r[1])); if (live.length > 8000) live.splice(0, live.length - 6000); lastSeq = j.last; if (page === "log" && !$("#lDay").value) renderLog(true, j.lines.map(r => r[1])); }
+    fillDays(j.days || []);
+    countErr();
+  } catch (e) {}
+}
+function fillDays(days){
+  const sel = $("#lDay"), cur = sel.value, today = ymd(new Date());
+  const want = [""].concat(days.filter(d => d !== today));
+  if (sel.options.length === want.length) return;
+  sel.innerHTML = want.map(d => `<option value="${d}">${d ? d.replace(/-/g, "/") : "今日(リアルタイム)"}</option>`).join("");
+  sel.value = want.includes(cur) ? cur : "";
+}
+// アプリの記録の種類(2026-12-21 見直し): すべて / 解析AIに関わる行 / エラー・注意だけ。解析AIの生ログは「解析AI → 今の作業と出力」、コマンドは「実行したコマンド」へ
+let logKind = "all";
+try { const k = localStorage.getItem("monitorLogKind"); if (["all", "ai", "err"].includes(k)) logKind = k; } catch (e) {}
+$("#lKind").value = logKind;
+const AI_RE = /解析AI|読み取りAI|OpenCode|opencode|Claude|トークン|LM Studio|lmstudio/;
+$("#lKind").onchange = () => { logKind = $("#lKind").value; try { localStorage.setItem("monitorLogKind", logKind); } catch (e) {} renderLog(); };
+// スクリプトログ(2026-11-25 ユーザー指示): run.py が呼ばれた時刻だけ。ログ(ターミナル)とは別
+const CMD_NAME = {page: "ページの情報", zoom: "拡大", put: "事実を入れる", codes: "コード早見表", check: "検査", todo: "解析待ち一覧", ingest: "取り込み", price: "再計算", list: "一覧", txt: "一覧TXT", quote: "見積書", app: "アプリ起動"};
+let cmdBusy = false;
+async function loadCmd(){
+  if (cmdBusy || page !== "cmd") return;
+  cmdBusy = true;
+  try {
+    const sel = $("#cDay"), want = sel.value || ymd(new Date());
+    const j = await (await fetch("/api/server/cmdlog?day=" + want)).json();
+    const days = [ymd(new Date())].concat((j.days || []).filter(d => d !== ymd(new Date())));
+    if (sel.options.length !== days.length) { sel.innerHTML = days.map(d => `<option value="${d}">${d === ymd(new Date()) ? "今日" : d.replace(/-/g, "/")}</option>`).join(""); sel.value = want; }
+    const rows = (j.lines || []).slice().reverse();
+    $("#cCnt").textContent = rows.length ? `${rows.length} 回` : "";
+    $("#tCmd").innerHTML = `<tr><th>時刻</th><th>コマンド</th><th>ページ・指定</th></tr>` + (rows.length ? rows.map(r =>
+      `<tr><td>${esc((r[0] || "").slice(11))}</td><td>run.py ${esc(r[1] || "")} <span class="muted">${esc(CMD_NAME[r[1]] || "")}</span></td><td>${esc(r.slice(2).join("  "))}</td></tr>`).join("")
+      : `<tr><td colspan="3" class="empty">この日の実行はありません</td></tr>`);
+  } catch (e) { $("#tCmd").innerHTML = `<tr><td class="empty">読み込めませんでした: ${esc(e)}</td></tr>`; }
+  cmdBusy = false;
+}
+$("#cDay").onchange = () => loadCmd();
+function pass(l){
+  if (logKind === "ai" && !AI_RE.test(l)) return false;
+  if (logKind === "err" && !["e","w"].includes(cls(l))) return false;
+  const q = $("#lFind").value.trim().toLowerCase();
+  return !q || l.toLowerCase().includes(q);
+}
+let dayLines = null;
+function renderLog(append, add){
+  const el = $("#log");
+  const src = $("#lDay").value ? (dayLines || []) : live;
+  const rows = (append ? add : src).filter(pass).map(l => { const c = cls(l); return c ? `<span class="${c}">${esc(l)}</span>` : esc(l); });
+  if (append) el.insertAdjacentHTML("beforeend", rows.length ? rows.join("\n") + "\n" : "");
+  else el.innerHTML = rows.join("\n") + (rows.length ? "\n" : "");
+  if ($("#lAuto").checked) el.scrollTop = el.scrollHeight;
+}
+$("#lDay").onchange = async () => {
+  const d = $("#lDay").value;
+  dayLines = d ? ((await (await fetch("/api/server/log?day=" + d)).json()).lines || []) : null;
+  renderLog();
+};
+$("#lFind").oninput = () => renderLog();
+// 概要の「知らせ」(2026-12-21): 見てほしい所だけを1行ずつ。中身はそれぞれの画面にだけある
+// 速さの記録(2026-12-21 ユーザー指示「重くなっていないか・NAS が遅いだけではないか」)
+// 図面の控え(2026-12-22): 一覧・再計算の点検などは NAS を全部読まず、サーバーPC の控えを使う
+function ixLine(x){ if(!x || !x.on) return "";
+  if(!x.ready) return `<br>図面の控え: <b>NAS から読んでいます ${x.build.done} / ${x.build.total} フォルダ</b>`;
+  return `<br>図面の控え: <b>${x.pages}件</b>・起動から <b>${x.ready_sec}秒</b>で使用可・変わった所の確認 【2】${x.last_work_sec ?? "-"}秒 / 【3】${x.last_done_sec ?? "-"}秒・起動後に NAS から読んだ図面 ${x.reads}件` +
+    (x.nas_error ? `<br><span style="color:#f87171">NAS を読めません(設定・通信の確認: NAS の電源・LAN)。一覧は前の控えを出しています: ${esc(x.nas_error)}</span>` : ""); }
+// 画像の控え(2026-12-22): サーバーPC の SSD。上限と古い物の片付けは自動
+function imLine(x){ if(!x || !x.on) return "";
+  const t = x.hit + x.miss;
+  return `<br>図面の画像の控え(この PC のディスク): <b>${x.mb}MB</b> / 上限 ${x.limit_mb}MB・${x.files}枚${t ? `・控えから出せた割合 ${Math.round(x.hit / t * 100)}%` : ""} <span class="muted">(古い物から自動で消えます。消しても作り直します)</span>` +
+    (x.low_disk ? `<br><span style="color:#fbbf24">この PC の空き容量が10GBより少ないので、画像の控えを増やすのを止めています</span>` : ""); }
+async function loadPerf(check){
+  let j; try { j = await (await fetch("/api/server/perf" + (check ? "?check=1" : ""), {cache: "no-store"})).json(); } catch (e) { $("#pfSpeed").textContent = "見積アプリが古い版です(再起動すると出ます)"; return; }
+  const sp = j.speed || {};
+  $("#pfSpeed").innerHTML = !sp.at ? "まだ測っていません(「測り直す」で測ります)" : sp.error ? `<span style="color:#f87171">測れませんでした: ${esc(sp.error)}</span>` :
+    `【2】の一覧 <b>${sp.list_work_sec}秒</b>(${sp.work_files}件)・【3】のフォルダを開く <b>1つ ${sp.folder_ms}ミリ秒</b>(全部で ${sp.done_folders}フォルダ)・JSON ${sp.read_files}件の読み込み <b>${sp.read_sec}秒</b>` +
+    `<br>1回の読み書き(50KB): NAS <b>${sp.nas_write_sec}秒</b> / この PC <b>${sp.local_write_sec}秒</b> <span class="muted">(${esc(fmt(sp.at))} に測定)</span>` + ixLine(j.index) + imLine(j.images);
+  // PC ごとの最新(サーバーPCの行と比べる)。カーソルを合わせると前の値
+  const by = {}; for (const r of (j.clients || [])) (by[r.pc || r.ip] ||= []).push(r);
+  const latest = Object.values(by).map(a => a[0]).sort((a, b) => (/(このPC)/.test(b.pc) ? 1 : 0) - (/(このPC)/.test(a.pc) ? 1 : 0) || (b.at > a.at ? 1 : -1));
+  const base = latest.find(r => /(このPC)/.test(r.pc || ""));
+  const cmp = (v, bv, worseHigh) => { if (v == null) return ""; if (!base || bv == null || r_is_base) return ""; const x = worseHigh ? v / (bv || 1e-9) : (bv || 1e-9) / v; return x >= 3 ? ` <span style="color:#f87171">(サーバーPCの${x.toFixed(1)}倍)</span>` : x >= 1.5 ? ` <span style="color:#fbbf24">(${x.toFixed(1)}倍)</span>` : ""; };
+  let r_is_base = false;
+  const mbs = r => r.img_sec ? Math.round(r.img_kb / 1024 / r.img_sec * 10) / 10 : null;
+  $("#tSpeedPc").innerHTML = `<tr><th>PC</th><th>測った時刻</th><th>往復の時間</th><th>回線(NAS を通さない)</th><th>図面の画像(NAS → サーバー → PC)</th><th>その時のサーバー → NAS</th><th>一覧の読み込み</th></tr>` +
+    (latest.length ? latest.map(r => { r_is_base = r === base; const hist = by[r.pc || r.ip].slice(1, 6).map(h => `${fmt(h.at)} 往復${h.ping_ms}ms 回線${h.down_mbps}Mbps 画像${h.img_sec ?? "-"}秒`).join("\n");
+      return `<tr title="${esc(hist ? "前の値:\n" + hist : "")}"><td>${esc(pcU(r.pc, r.ip))}</td><td class="muted">${esc(fmt(r.at))}</td>` +
+        `<td>${r.ping_ms ?? ""}ms${cmp(r.ping_ms, base && base.ping_ms, true)}</td>` +
+        `<td>${r.down_mbps ?? ""}Mbps${cmp(r.down_mbps, base && base.down_mbps, false)}</td>` +
+        `<td>${r.img_sec != null ? `${r.img_sec}秒(${r.img_kb}KB・${mbs(r)}MB/秒)${cmp(r.img_sec / Math.max(r.img_kb, 1), base && base.img_sec != null ? base.img_sec / Math.max(base.img_kb, 1) : null, true)}` : ""}</td>` +
+        `<td>${r.nas_read_sec != null ? `${r.nas_read_sec}秒(JSON ${r.nas_files}件)` : esc(r.nas_error || "")}</td>` +
+        `<td>${r.page_load_sec != null ? r.page_load_sec + "秒" : ""}${cmp(r.page_load_sec, base && base.page_load_sec, true)}</td></tr>`; }).join("")
+      : `<tr><td colspan="7" class="empty">まだありません(各 PC で見積アプリを開いて、1分以上そのままにすると測ります)</td></tr>`);
+  const t = j.top || [];
+  $("#tPerf").innerHTML = `<tr><th>要求(画面がサーバーに頼んだ物)</th><th>回数</th><th>平均</th><th>最大</th><th>最大の時刻</th></tr>` +
+    (t.length ? t.map(r => `<tr><td>${esc(r.what)}</td><td>${r.n}</td><td style="${r.avg >= 2 ? "color:#f87171;font-weight:700" : ""}">${r.avg}秒</td><td style="${r.max >= j.slow_sec ? "color:#fbbf24" : ""}">${r.max}秒</td><td class="muted">${esc(fmt(r.max_at))}</td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty">まだありません</td></tr>`);
+}
+$("#pfCheck").onclick = async () => { $("#pfCheck").disabled = true; $("#pfSpeed").textContent = "測っています…"; await loadPerf(true); $("#pfCheck").disabled = false; };
+function renderNotice(){
+  const n = [], errs = live.filter(l => ["e","w"].includes(cls(l)) && !/^\[[^\]]*\] > /.test(l));
+  const pw = (auth && auth.password) || null;
+  for (const t of (status.user_tasks || [])) n.push(["#fbbf24", "お願い: " + t, "home"]);        // 連絡帳の「ユーザーにお願い」(人がする事だけ)
+  if (pw && !pw.set) n.push(auth.open_no_password ? ["#f87171", "接続のパスワードが未設定です。社内LANのどの PC からでもつなげる状態で、セキュリティ上の危険があります", "pc"]
+    : ["#fbbf24", "接続のパスワードが未設定なので、ほかの PC からつなげません。ここでパスワードを決めてください", "pc"]);
+  if (auth && (auth.devices || []).some(d => !d.allowed && d.tries)) n.push(["#fbbf24", "許可されていない PC がパスワードを入れてつなごうとしました", "pc"]);
+  if ($("#updBadge").style.display !== "none") n.push(["#fbbf24", "見積アプリの新しい版、または更新の知らせがあります", "sys"]);
+  if ($("#netBadge").style.display !== "none") n.push(["#fbbf24", "ほかの PC からつながらない原因が見つかりました", "net"]);
+  const e = errs.filter(l => cls(l) === "e").length, w = errs.length - e;
+  if (e) n.push(["#f87171", `今日、人が直す必要のあるエラーが ${e} 件あります`, "log", "err"]);
+  if (w) n.push(["#fbbf24", `今日の注意 ${w} 件`, "log", "err"]);
+  $("#tNotice").innerHTML = n.length ? n.map(x => `<tr class="click" data-go2="${x[2]}" data-k="${x[3] || ""}" style="cursor:pointer"><td style="color:${x[0]}">● ${esc(x[1])}</td><td class="muted" style="text-align:right">${esc(TITLES[x[2]])} →</td></tr>`).join("")
+    : `<tr><td class="empty">知らせはありません</td></tr>`;
+  $("#tNotice").querySelectorAll("[data-go2]").forEach(r => r.onclick = () => { if (r.dataset.k) { logKind = r.dataset.k; $("#lKind").value = logKind; } show(r.dataset.go2); });
+}
+function countErr(){
+  const errs = live.filter(l => ["e","w"].includes(cls(l)) && !/^\[[^\]]*\] > /.test(l));
+  $("#cErr").textContent = errs.length + " 件";
+  renderNotice();
+}
+async function send(){
+  const t = $("#inText").value.trim(); if (!t) return;
+  const r = await fetch("/api/server/input", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:t})});
+  if (!r.ok) alert((await r.json()).error || "送れませんでした");
+  $("#inText").value = ""; setTimeout(pollLog, 400);
+}
+$("#inSend").onclick = send;
+$("#bQuit").onclick = async () => {
+  if (!confirm("見積アプリを終了します。\nほかのPCからも使えなくなります。よろしいですか?")) return;
+  try { await fetch("/api/server/quit", {method:"POST"}); } catch (e) {}
+  setTimeout(loadStatus, 2500);
+};
+$("#inText").onkeydown = e => { if (e.key === "Enter") send(); };
+
+// ── 接続・操作 ──
+const isOp = e => e.event === "op" || e.event === "action";
+const opName = e => e.event === "connect" ? "接続" : e.event === "disconnect" ? "切断(10分操作なし)" : (e.what || e.text || e.event) + ((e.code || 0) >= 400 ? "(失敗)" : "");
+const ids = e => { const a = e.ids || []; return a.slice(0, 4).join(", ") + (a.length > 4 ? ` ほか${a.length - 4}件` : ""); };
+async function loadEvents(){
+  try { const j = await (await fetch("/api/server/access?days=7")).json(); events = j.events || []; known = j.known || []; } catch (e) {}
+  renderAll();
+}
+function renderAll(){
+  const today = ymd(new Date());
+  const ops = events.filter(isOp);
+  const tOps = ops.filter(e => (e.at || "").startsWith(today));
+  $("#cOps").textContent = tOps.length + " 件";
+  $("#cOpsS").textContent = tOps.length ? `最後: ${fmt(tOps[0].at)} ${pcU(tOps[0].pc, tOps[0].ip)} ${opName(tOps[0])}` : "クリックで操作の記録";
+  if (page === "pc") renderPc();
+  if (page === "ops") renderOps();
+}
+// だれの PC か(2026-12-22 ユーザー指示: PC名や IP だけでは分からない)。記録や概要の PC名の横にも出す
+const userOf = (pc, ip) => { const k = known.find(x => x.key === pc) || known.find(x => x.ip === ip && x.user) ; return (k && k.user) || ""; };
+const pcU = (pc, ip) => (pc || ip || "") + (userOf(pc, ip) ? `(${userOf(pc, ip)})` : "");
+async function saveUser(i){
+  const u = i.value.trim(), k = known.find(x => x.key === i.dataset.key); if (!k || (k.user || "") === u) return;
+  try { const r = await fetch("/api/server/pc_user", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key:i.dataset.key, user:u})}), j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status); known = j.known; i.style.borderColor = "#4ade80"; i.title = "保存しました"; }
+  catch (e) { i.style.borderColor = "#f87171"; i.title = "保存できませんでした: " + e.message; }
+}
+function renderPc(){
+  if (document.activeElement && document.activeElement.classList.contains("pcUser")) return;      // 名前を入れている間は書き換えない
+  // 2026-12-21 ユーザー指示: 7日分の記録ではなく、つないだ事のある PC を全部(db/known_pcs.json)。最後に使った時刻で絞る
+  const days = +$("#pRange").value, since = new Date(); since.setHours(0,0,0,0); since.setDate(since.getDate() - days + 1);
+  const live = status.clients || [], m = {};
+  for (const k of known){ m[k.key] = {key:k.key, user:k.user, ip:k.ip, pc:k.pc, first:k.first, last:k.last, conn:k.connects || 0, ops:k.ops || 0, lastOp: k.last_op ? {at:k.last_op_at, what:k.last_op} : null}; }
+  if (!known.length) {          // 見積アプリが古い版(全期間の一覧が無い)・まだ一覧が無い時は、残っている記録から作る
+    for (const e of events){ if (!e.ip) continue; const key = e.pc && e.pc !== e.ip ? e.pc : e.ip; const r = m[key] ||= {ip:e.ip, pc:e.pc, first:e.at, last:e.at, conn:0, ops:0, lastOp:null};
+      if (e.at < r.first) r.first = e.at; if (e.at > r.last) { r.last = e.at; r.ip = e.ip; } if (e.event === "connect") r.conn++;
+      if (isOp(e)) { r.ops++; if (!r.lastOp || e.at > r.lastOp.at) r.lastOp = {at:e.at, what:opName(e)}; } }
+  }
+  for (const c of live){ const key = c.pc && c.pc !== c.ip ? c.pc : c.ip; const r = m[key] ||= {ip:c.ip, pc:c.pc, first:c.since, last:c.last, conn:0, ops:0, lastOp:null};
+    r.live = true; r.ip = c.ip; if (c.last > (r.last || "")) r.last = c.last; }
+  const rows = Object.values(m).filter(r => !days || r.live || new Date(r.last) >= since)
+    .sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || ((b.last || "") > (a.last || "") ? 1 : -1));
+  const ipst = (auth && auth.ip_states) || {};
+  const lastOp = o => o ? fmt(o.at) + " " + esc(o.what || "") : "";
+  $("#tPc").innerHTML = `<tr><th></th><th title="チェック = パスワードなしでつなげる">許可</th><th>PC名</th><th title="だれの PC か。自由に入れて、枠の外をクリックか Enter で保存">使っている人</th><th>IPアドレス</th><th>最後に使った</th><th>最初</th><th>接続回数</th><th>操作数</th><th>最後の操作</th></tr>` +
+    (rows.length ? rows.map(r => `<tr><td class="on-dot">${r.live ? "●" : ""}</td><td>${pcAllow(r.ip, ipst)}</td><td><a href="#" class="pcName" data-ip="${esc(r.ip)}" data-pc="${esc(r.pc || r.ip)}" style="color:var(--text);text-decoration:underline dotted">${esc(r.pc || r.ip)}</a></td><td>${r.key ? `<input class="pcUser" data-key="${esc(r.key)}" value="${esc(r.user || "")}" maxlength="30" placeholder="名前を入れる" aria-label="${esc(r.pc || r.ip)} を使っている人">` : ""}</td><td class="muted">${esc(r.ip)}</td><td>${fmtFull(r.last)}</td><td class="muted">${fmtFull(r.first)}</td><td>${r.conn}</td><td>${r.ops}</td><td>${lastOp(r.lastOp)}</td></tr>`).join("")
+      : `<tr><td colspan="10" class="empty">記録がありません</td></tr>`);
+  // PC名をクリックで、その下に詳しい情報(2026-12-21 ユーザー指示: 接続PCとブラウザごとの許可を2か所に分けない)
+  $("#tPc").querySelectorAll(".pcUser").forEach(i => { i.onblur = () => saveUser(i); i.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) i.blur(); }; });
+  $("#tPc").querySelectorAll(".pcName").forEach(a => {
+    const tr = a.closest("tr");
+    if (pcOpen === a.dataset.pc) tr.insertAdjacentHTML("afterend", `<tr class="pcDetail"><td></td><td colspan="9">${pcDetail(a.dataset.ip, a.dataset.pc, rows.find(r => (r.pc || r.ip) === a.dataset.pc))}</td></tr>`);
+    a.onclick = e => { e.preventDefault(); pcOpen = pcOpen === a.dataset.pc ? null : a.dataset.pc; renderPc(); };
+  });
+}
+let pcOpen = null;
+function pcDetail(ip, pc, r){
+  r = r || {};
+  const devs = ((auth && auth.devices) || []).filter(d => d.ip === ip || (pc && d.name === pc));
+  const pre = ((auth && auth.pre_ips) || []).filter(x => x.ip === ip);
+  const mine = LOCALS.includes(ip) || (status.self_ips || []).includes(ip);
+  const ops = events.filter(e => isOp(e) && (e.ip === ip || (pc && e.pc === pc))).slice(0, 10);
+  const kv = (k, v) => `<div><span class="muted" style="display:inline-block;width:10em">${k}</span>${v}</div>`;
+  let h = `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 24px;padding:8px 4px;font-size:13px">` +
+    kv("PC名", esc(pc)) + kv("IPアドレス", esc(ip)) + kv("今", r.live ? `<span style="color:#4ade80">つないでいる</span>` : "つないでいない") +
+    kv("最初につないだ", esc((r.first || "").replace("T", " ").slice(0, 16))) + kv("最後に使った", esc((r.last || "").replace("T", " ").slice(0, 16))) +
+    kv("接続回数 / 操作数", `${r.conn || 0} 回 / ${r.ops || 0} 件`) + `</div>`;
+  if (mine) h += `<div class="muted" style="font-size:13px;padding:0 4px 8px">この PC(サーバーPC)はいつでもつなげます。</div>`;
+  else {
+    h += `<div style="font-size:13px;font-weight:700;padding:6px 4px 2px">許可(ブラウザごと。チェック = パスワードなしでつなげる)</div>`;
+    h += devs.length || pre.length ? `<table style="font-size:13px"><tr><th>許可</th><th>許可の方法</th><th>いつ・だれが</th><th>このブラウザの最初 / 最後</th><th>パスワードの間違い</th><th>最後に入れた文字(間違い)</th></tr>` +
+      devs.map(d => `<tr><td><input type="checkbox" data-dev="${esc(d.id)}" ${d.allowed ? "checked" : ""}></td><td>${d.allowed ? esc(d.how) : `<span style="color:var(--amber)">未許可</span>`}</td>` +
+        `<td class="muted">${d.allowed ? esc(fmt(d.allowed_at)) + " " + esc(d.allowed_by || "") : ""}</td><td class="muted">${esc(fmt(d.first))} / ${esc(fmt(d.last))}</td>` +
+        `<td>${d.tries ? `<b style="color:#f87171">${d.tries}回</b> <span class="muted">最後 ${esc(fmt(d.last_try))}</span>` : `<span class="muted">なし</span>`}${d.locked ? `<div style="color:var(--amber)">入力停止中 あと${Math.ceil(d.locked / 60)}分</div>` : ""}</td>` +
+        `<td style="font-family:'BIZ UDGothic',Consolas,monospace">${d.last_wrong != null ? esc(d.last_wrong) : (d.tries ? `<span class="muted">(起動し直したので消えました)</span>` : "")}</td></tr>`).join("") +
+      pre.map(x => `<tr><td><input type="checkbox" data-ip="${esc(x.ip)}" checked></td><td>${esc(x.how || "先に許可")}</td><td class="muted">${esc(fmt(x.at))} ${esc(x.by || "")}</td><td colspan="3" class="muted">まだこのアドレスから来ていません。次に来たブラウザをパスワードなしで通します</td></tr>`).join("") + `</table>`
+      : `<div class="muted" style="font-size:13px;padding:2px 4px">まだ許可の記録がありません(次にこの PC が見積アプリを開くと出ます)。上の「許可」にチェックを入れると、次にこのアドレスから来た PC を許可します。</div>`;
+  }
+  h += `<div style="font-size:13px;font-weight:700;padding:8px 4px 2px">最近の操作(7日間)</div>` + (ops.length ? `<table style="font-size:13px">${ops.map(e => `<tr><td class="muted" style="width:9em">${esc(fmt(e.at))}</td><td>${esc(opName(e))} <span class="muted">${esc(ids(e))}</span></td></tr>`).join("")}</table>` : `<div class="muted" style="font-size:13px;padding:2px 4px">7日間の操作はありません</div>`);
+  return h;
+}
+function renderOps(){
+  const r = $("#oRange").value, d0 = new Date(); d0.setHours(0,0,0,0);
+  const day = r === "1" ? ymd(new Date(d0 - 864e5)) : ymd(d0);
+  let list = events.filter(e => r === "7" || (e.at || "").startsWith(day));
+  if (!$("#oConn").checked) list = list.filter(isOp);
+  const pcs = [...new Set(events.map(e => e.pc).filter(Boolean))].sort(), sel = $("#oPc"), cur = sel.value;
+  if (sel.options.length !== pcs.length + 1) { sel.innerHTML = `<option value="">すべてのPC</option>` + pcs.map(p => `<option value="${esc(p)}">${esc(pcU(p))}</option>`).join(""); sel.value = pcs.includes(cur) ? cur : ""; }
+  if (sel.value) list = list.filter(e => e.pc === sel.value);
+  const q = $("#oFind").value.trim().toLowerCase();
+  if (q) list = list.filter(e => [opName(e), pcU(e.pc, e.ip), e.ip, ids(e), e.detail].join(" ").toLowerCase().includes(q));
+  $("#tOps").innerHTML = `<tr><th>日時</th><th>PC</th><th>操作</th><th>図面</th><th>詳細</th></tr>` +
+    (list.length ? list.slice(0, 3000).map(e => { const t = e.event === "connect" ? "c" : e.event === "disconnect" ? "x" : (e.code || 0) >= 400 ? "e" : "";
+      return `<tr><td>${fmt(e.at)}</td><td>${esc(pcU(e.pc, e.ip))}</td><td><span class="tag ${t}">${esc(opName(e))}</span></td><td>${esc(ids(e))}</td><td class="muted">${esc(e.detail || "")}</td></tr>`; }).join("") : `<tr><td colspan="5" class="empty">記録がありません</td></tr>`);
+}
+["#pRange"].forEach(s => $(s).onchange = renderPc);
+["#oRange", "#oPc", "#oConn"].forEach(s => $(s).onchange = renderOps);
+$("#oFind").oninput = renderOps;
+
+
+// ── 接続の許可(2026-12-21 ユーザー指示) ──
+let auth = null;
+const LOCALS = ["127.0.0.1", "::1"];
+function pcAllow(ip, st){
+  if (LOCALS.includes(ip) || (status.self_ips || []).includes(ip)) return `<span class="muted">この PC</span>`;
+  const x = st[ip] || {};
+  return `<label style="color:var(--text)"><input type="checkbox" data-ip="${esc(ip)}" ${x.allowed ? "checked" : ""}>${x.pending ? "次の接続" : ""}${!x.allowed && x.tries ? ` <span style="color:#f87171">誤${x.tries}</span>` : ""}</label>`;
+}
+async function loadAuth(){
+  try { auth = await (await fetch("/api/auth/admin", {cache: "no-store"})).json(); } catch (e) { return; }
+  const pw = auth.password || {};
+  $("#aMin").textContent = auth.min_len || 8;
+  $("#aOpenRow").style.display = pw.set ? "none" : ""; $("#aOpen").checked = !!auth.open_no_password;
+  $("#aPwState").innerHTML = !pw.set && !auth.open_no_password ? `<span style="color:var(--amber)">未設定</span><div style="color:var(--amber);font-size:13px;font-weight:700;white-space:normal;margin-top:4px">ほかの PC からはつなげません(許可のチェックを付けた PC だけつなげます)。下でパスワードを決めてください。</div>`
+    : !pw.set ? `<span style="color:#f87171">未設定</span><div style="color:#f87171;font-size:13px;font-weight:700;white-space:normal;margin-top:4px">パスワードなしで、社内LANのどの PC からでもつなげる状態です。図面や見積の情報を見られる・変えられるおそれがあり、セキュリティ上の危険があります。下でパスワードを設定してください(設定すると、チェックした PC とパスワードを入れた PC だけになります)。</div>`
+    : pw.usable === false ? `<span style="color:#f87171">設定し直しが必要</span><span class="muted" style="font-size:13px">(鍵がこの PC にありません。サーバーPCを替えた時など)</span>`
+    : `<span style="color:var(--green)">設定済み</span>`;
+  $("#aPwInfo").textContent = pw.set ? `最終変更: ${(pw.changed_at || "").replace("T", " ")}  ${pw.changed_by || ""}(${pw.how || ""}) ・ 保存の方式: ${pw.algo || ""}` : "";
+  const al = $("#aAllLock");
+  if (auth.all_locked) { al.style.display = ""; al.innerHTML = `<b style="color:var(--amber)">パスワードの間違いが多いので、すべての PC のパスワード入力を止めています(あと約 ${Math.ceil(auth.all_locked / 60)} 分)。</b><div class="s">チェックでの許可は使えます。心当たりが無い時は、下の一覧で試した PC を確かめてください。</div>`; }
+  else al.style.display = "none";
+  const dv = auth.devices || [];
+  const h = auth.history || [];
+  $("#tAuthHist").innerHTML = `<tr><th>日時</th><th>内容</th><th>だれ(どの PC で)</th><th>相手</th></tr>` +
+    (h.length ? h.map(x => `<tr><td>${esc((x.at || "").replace("T", " "))}</td><td>${esc(x.what)}</td><td>${esc(x.by || "")}</td><td class="muted">${esc(x.detail || "")}</td></tr>`).join("") : `<tr><td colspan="4" class="empty">まだありません</td></tr>`);
+  const since = new Date(Date.now() - 864e5).toISOString();
+  $("#authBadge").style.color = !pw.set ? "#f87171" : "var(--amber)";
+  $("#authBadge").style.display = !pw.set || dv.some(d => !d.allowed && (d.last || "") > since.slice(0, 19)) ? "" : "none";
+  if (page === "pc") renderPc();
+}
+const aMsg = (t, bad) => { $("#aPwMsg").textContent = t || ""; $("#aPwMsg").style.color = bad ? "#f87171" : "#4ade80"; };
+$("#aOpen").onchange = async () => { try { await post("/api/auth/open", {on: $("#aOpen").checked}); } catch (e) { aMsg("変えられませんでした", true); } loadAuth(); };
+$("#aPwSave").onclick = async () => {
+  const a = $("#aPw1").value, b = $("#aPw2").value;
+  if (!a || !b) { aMsg("2つとも入れてください", true); return; }
+  if (a !== b) { aMsg("2回の入力が違います", true); return; }
+  $("#aPwSave").disabled = true; aMsg("保存しています…");
+  try { const r = await post("/api/auth/password", {new: a, confirm: b});
+    if (r.ok) { aMsg("保存しました"); $("#aPw1").value = $("#aPw2").value = ""; } else aMsg(r.error || "保存できませんでした", true);
+  } catch (e) { aMsg("保存できませんでした", true); }
+  $("#aPwSave").disabled = false; loadAuth();
+};
+let clearArm = 0;
+$("#aPwClear").onclick = async () => {        // 確認の小窓は出さず、5秒以内にもう一度押したら消す
+  if (Date.now() - clearArm > 5000) { clearArm = Date.now(); aMsg("もう一度押すと消えます(5秒以内)", true); return; }
+  clearArm = 0; const r = await post("/api/auth/password_clear", {}); aMsg(r.ok ? "消しました" : (r.error || "消せませんでした"), !r.ok); loadAuth();
+};
+document.addEventListener("change", async ev => {
+  const t = ev.target; if (!t.matches("input[data-dev],input[data-ip]")) return;
+  const r = t.dataset.dev ? await post("/api/auth/device", {id: t.dataset.dev, allowed: t.checked}) : await post("/api/auth/ip", {ip: t.dataset.ip, allowed: t.checked});
+  gMsg(r.ok ? (t.checked ? "許可しました" : "許可を取り消しました") : (r.error || "変えられませんでした"), !r.ok); loadAuth();
+});
+setInterval(() => { if (page === "pc") loadAuth(); }, 5000);
+setTimeout(loadAuth, 800); setInterval(loadAuth, 60000);
+
+// ── サーバーの操作・解析AI・起動と更新(トレイのメニューと同じ事。2026-12-19 ユーザー指示で整理) ──
+const gMsg = (t, bad) => { $("#gMsg").textContent = t || ""; $("#gMsg").style.color = bad ? "#f87171" : "#4ade80"; if (t) setTimeout(() => { if ($("#gMsg").textContent === t) $("#gMsg").textContent = ""; }, 12000); };
+async function post(url, body){ const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body || {})}); return r.json(); }
+// ── 接続とサーバー(2026-12-20 ユーザー指示: LAN の見積サーバー・つながらない時の確認と自動設定) ──
+async function loadLan(force){
+  $("#netLan").textContent = "探しています…";
+  try { const j = await (await fetch("/api/servers/lan" + (force ? "?force=1" : ""))).json();
+    const v = j.servers || [];
+    $("#netLan").innerHTML = v.length ? v.map(x => `<a href="${esc(x.url)}/" target="_blank" style="color:var(--accent);margin-right:14px"><b>${esc(x.host)}</b></a>${x.self ? "(この PC)" : ""} <span style="color:var(--sub)">${esc(x.url)}${x.base ? " ・ " + esc(x.base) : ""}</span>`).join("<br>") : "見つかりません";
+  } catch (e) { $("#netLan").textContent = "確かめられませんでした"; }
+}
+let netItems = [];
+async function loadNet(){
+  $("#netChk").textContent = "確認中…(数秒)"; $("#netAsk").style.display = "none";
+  try { const j = await (await fetch("/api/server/netcheck")).json();
+    netItems = j.items || []; $("#netUrl").textContent = j.url || "-";
+    $("#netBadge").style.display = j.ok ? "none" : "";
+    $("#netChk").innerHTML = `<table style="width:100%;font-size:13px">${netItems.map(i => `<tr>
+      <td style="width:22px;color:${i.ok ? "#4ade80" : "#f87171"};font-weight:700">${i.ok ? "✔" : "✖"}</td>
+      <td style="width:190px"><b>${esc(i.name)}</b></td><td>${esc(i.detail)}${i.ok ? "" : `<div style="color:var(--sub)">${esc(i.how || "")}</div>`}</td>
+      <td style="width:130px;text-align:right">${!i.ok && i.fix ? `<button class="btn pri" data-fix="${esc(i.fix)}">自動で設定…</button>` : ""}</td></tr>`).join("")}</table>`;
+    document.querySelectorAll("[data-fix]").forEach(b => b.onclick = () => askFix(b.dataset.fix));
+  } catch (e) { $("#netChk").textContent = "確かめられませんでした: " + e.message; }
+}
+function askFix(key){
+  const i = netItems.find(x => x.fix === key) || {};
+  const admin = key !== "sleep";
+  $("#netAsk").style.display = "";
+  $("#netAsk").innerHTML = `<b>次の設定をします: ${esc(i.name)}</b><div style="margin:6px 0;color:var(--sub)">${esc(i.how || "")}</div>
+    ${admin ? `<div style="margin-bottom:6px">「実行する」のあと Windows の『このアプリがデバイスに変更を加えることを許可しますか?』が出たら『はい』を押してください。</div>` : ""}
+    <button class="btn pri" id="netGo">実行する</button> <button class="btn" id="netNo">やめる</button>`;
+  $("#netNo").onclick = () => { $("#netAsk").style.display = "none"; };
+  $("#netGo").onclick = async () => {
+    $("#netGo").disabled = true; $("#netGo").textContent = admin ? "Windows の確認を待っています…" : "設定しています…";
+    try { const r = await post("/api/server/netfix", {key}); gMsg(r.message || r.error, !r.ok); } catch (e) { gMsg("設定できませんでした: " + e.message, true); }
+    loadNet();
+  };
+}
+$("#netFind").onclick = () => loadLan(true);
+$("#netRe").onclick = () => loadNet();
+
+async function loadAuto(){ try { const j = await (await fetch("/api/server/autostart")).json(); $("#cAuto").checked = !!j.on; $("#cAutoS").textContent = j.on ? "オン" : "オフ"; } catch (e) {} }
+$("#cAuto").onchange = async () => { const j = await post("/api/server/autostart", {on: $("#cAuto").checked}); gMsg(j.ok ? (j.on ? "自動起動をオンにしました" : "自動起動をオフにしました") : j.message, !j.ok); loadAuto(); };
+$("#bLogs").onclick = async () => { const j = await post("/api/server/open_logs"); gMsg(j.ok ? "ログのフォルダを開きました" : (j.error || ""), !j.ok); };
+$("#bRestart").onclick = async () => {
+  gMsg("再起動しています…"); try { await post("/api/server/restart"); } catch (e) {}
+  for (let i = 0; i < 40; i++){ await new Promise(r => setTimeout(r, 1500)); try { if ((await fetch("/api/ping", {cache:"no-store"})).ok){ gMsg("起動し直しました"); loadStatus(); return; } } catch (e) {} }
+  gMsg("起動し直すのに時間がかかっています。タスクトレイのアイコンを確かめてください", true);
+};
+document.querySelectorAll("[data-ai]").forEach(b => b.onclick = async () => {
+  b.disabled = true; gMsg("始めています…");
+  try { const j = await post("/api/server/ai_run", {which: b.dataset.ai, level: b.dataset.lv}); gMsg(j.message || (j.ok ? "始めました" : "始められませんでした"), !j.ok); }
+  catch (e) { gMsg("送れませんでした: " + e, true); }
+  b.disabled = false;
+});
+function updShow(s){
+  if (s.enabled === false){ $("#uState").textContent = "対象外"; $("#uList").textContent = s.message || ""; $("#uGo").hidden = true; return; }
+  if (s.error){ $("#uState").textContent = "確認できません"; $("#uList").textContent = s.error; return; }
+  if (s.behind > 0){ $("#uState").textContent = s.applying ? "更新しています…" : `新しい版があります(${s.behind}件)`; $("#uGo").hidden = false;
+    $("#uList").innerHTML = (s.message ? `<b>${esc(s.message)}</b><br>` : "作業中の物が無くなったら自動で更新して起動し直します。今すぐなら『更新する』<br>") + (s.commits || []).map(c => `${esc(c.at)} ${esc(c.title)}`).join("<br>"); }
+  else { $("#uState").textContent = "最新です"; $("#uGo").hidden = true;
+    $("#uList").textContent = `今の版 ${s.head || "?"}` + (s.ahead ? `(この PC は配布されている版より ${s.ahead}件 新しい = 開発している PC)` : "") + (s.checked_at ? ` ・ 確認 ${s.checked_at.replace("T", " ")}` : ""); }
+}
+async function loadUpd(){ try { const s = await (await fetch("/api/update/status")).json(); updShow(s); $("#updBadge").style.display = s.behind > 0 ? "" : "none"; } catch (e) {} }
+setInterval(loadUpd, 60000); loadUpd();
+$("#uCheck").onclick = async () => { $("#uState").textContent = "確認しています…"; try { updShow(await post("/api/update/check")); } catch (e) { $("#uState").textContent = "確認できませんでした"; } };
+$("#uGo").onclick = async () => { $("#uGo").disabled = true; $("#uState").textContent = "更新しています…"; const r = await post("/api/update/apply"); gMsg(r.message || "", !r.ok);
+  if (r.ok) setTimeout(() => location.reload(), 15000); else $("#uGo").disabled = false; };
+
+try { const h = location.hash.slice(1), p = (TITLES[h] || h === "auth") ? h : localStorage.getItem("monitorPage"); if (TITLES[p] || p === "auth") show(p); } catch (e) {}
+loadStatus(); pollLog(); loadEvents();
+setInterval(loadStatus, 5000);
+setInterval(pollLog, 2000);
+setInterval(loadEvents, 20000);
+setInterval(loadCmd, 10000);
+</script>
+</body>
+</html>

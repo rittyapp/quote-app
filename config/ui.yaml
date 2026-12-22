@@ -1,0 +1,10 @@
+# 見積アプリの画面の設定(設定 → 一括修正 で変えられる)
+# bulk_fields: 一覧の「一括修正」で直せる項目。status = 状態、ほかは図面詳細の項目のキー
+bulk_fields:
+- status
+- customer
+- category
+- customer_dept
+- contact
+- drawing_owner
+- process_main

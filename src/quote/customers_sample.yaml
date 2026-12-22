@@ -1,0 +1,11 @@
+# SAMPLE: 客先マスタのひな形(架空の会社)。本物の客先は db/customers.yaml(GitHub に入らない)に入る。
+# 見積アプリの「設定 → 客先」・読み取りAIの自動登録で db/customers.yaml が育つ。ここは書き換えない。
+# 図面の表題欄の社名 = 「図面の持ち主」で、見積の宛先(客先)とは限らない。宛先は 出図スタンプ・FAXヘッダ・同じPDF内の見積書/注文書 から決める。
+customers:
+  - name: 客先A株式会社
+    aliases: [客先A, KYAKUSAKI A CO.,LTD]
+    clues: ["出図スタンプ『客先A株式会社 出図』"]
+  - name: 客先B株式会社
+    aliases: [客先B]
+    depts: [生産課, 技術課]
+    sites: [第一工場, 第二工場]

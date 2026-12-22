@@ -1,0 +1,14 @@
+# SAMPLE: これは書式の見本です。本物の自社情報は db/company.yaml に入ります(見積アプリの「見積書」タブ → 自社の情報)。GitHub には入れません。
+company_name: 株式会社サンプル 営業所
+address: ○○県○○市○○町1-2-3
+tel: "000-000-0000"
+fax: "000-000-0000"
+staff_code: XX          # 見積No.の頭2文字。担当ごとに変える
+staff_name: ""
+defaults:
+  delivery: 打合せにより         # 受渡期日
+  place: 貴社指定場所にて
+  terms: 貴社お取引に準ずる
+  validity: 1ヶ月
+tax_note: (この価格には消費税は含まれておりません)
+rows_per_sheet: 20

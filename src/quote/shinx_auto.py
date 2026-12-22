@@ -1,0 +1,346 @@
+"""シンクスの見積を、白銅とは別に裏で1件ずつ自動で取る(2026-12-22 ユーザー指示)
+
+- 対象: 解析済み・見積対象の図面で、材質がシンクスにある板とアルミの丸棒(config/shinx.yaml)
+- 結果は rec["material_quote_web"]["shinx"](白銅と同じ形)。一覧の「シンクス」の列に出す。加工込みの値段なので、材料費には人が選んだ時だけ使う
+- つながらない・ログインできない時は図面に「取れず」を付けず、休む/止めて知らせる"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import datetime, timedelta
+from typing import Optional
+
+from . import shinx_web as sx
+from .paths import DATA
+
+SUP = "shinx"
+_ST = {"hold": None, "pause": 0.0, "last": None, "cnt": None, "cnt_at": 0.0}
+
+
+def _file():
+    return DATA / "db" / "shinx.json"
+
+
+def settings() -> dict:
+    """人が設定した値(無ければ config/shinx.yaml の defaults)"""
+    d = {"enabled": True, "delivery": "", "qty": 10, "qty_mode": "fixed", "days": 60, **(sx.config().get("defaults") or {})}
+    try:
+        d.update({k: v for k, v in json.loads(_file().read_text(encoding="utf-8")).items() if k in d})
+    except (OSError, ValueError):
+        pass
+    return d
+
+
+def save_settings(b: dict) -> dict:
+    d = settings()
+    if "delivery" in b:
+        d["delivery"] = str(b["delivery"] or "").strip()
+        if not d["delivery"]:
+            raise ValueError("納品先名を入れてください(シンクスの候補にある名前の一部)")
+    for k, nm, hi in (("qty", "員数", 9999), ("days", "日数", 3650)):
+        if k in b:
+            try:
+                d[k] = int(float(b[k]))
+            except (TypeError, ValueError):
+                d[k] = 0
+            if not 1 <= d[k] <= hi:
+                raise ValueError(f"{nm}は 1〜{hi} で入れてください")
+    if "qty_mode" in b:
+        d["qty_mode"] = "drawing" if b["qty_mode"] == "drawing" else "fixed"
+    if "enabled" in b:
+        d["enabled"] = bool(b["enabled"])
+    _file().parent.mkdir(parents=True, exist_ok=True)
+    _file().write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    _ST.update(cnt_at=0.0)
+    return d
+
+
+def _num(x) -> str:
+    return f"{float(x):.2f}".rstrip("0").rstrip(".")
+
+
+def cond(rec: dict, st: Optional[dict] = None) -> dict:
+    """図面 → シンクスに頼む条件 {"ok": True, "mat", "mat_name", "procs", "size": [T,W,L] か [径,L], "qty", "key"}。頼めない時は {"ok": False, "why"}"""
+    from .material_auto import _dims
+    from .material_quote import _drawing_qty, _match
+    c, st, alts = sx.config(), st or settings(), []
+    pk = (rec.get("material_pick") or {}).get(SUP)
+    if pk and pk.get("proc"):                                # 人が図面詳細で決めた条件
+        return {"ok": True, "mat": pk["mat"], "mat_name": pk["mat"], "procs": [], "alts": [], "size": [float(x) for x in pk["size"]], "qty": int(pk["qty"]), "pick": pk, "key": pick_key(pk)}
+    no = lambda why: {"ok": False, "why": why}   # noqa: E731
+    if rec.get("process_main") in (c.get("skip_process") or []) or (rec.get("purchased") or {}).get("model"):
+        return no("板金・組立・購入品は対象外")
+    m = rec.get("material") or {}
+    grade = str(m.get("grade") or m.get("grade_raw") or "")
+    d = _dims(rec)
+    if d.get("round"):
+        hit = _match(grade, c.get("rods"))
+        if not hit:
+            return no(f"材質 {grade or '(なし)'} の丸棒はシンクスに無い")
+        if not d.get("dia") or not d.get("len"):
+            return no("径・長さが読めていません")
+        size, procs, p = [d["dia"], d["len"]], (c.get("process") or {}).get("rod"), c.get("process") or {}
+        pl, a = _match(grade, c.get("plates")), c.get("disc") or {}
+        if pl and p.get("disc"):
+            alts = [{"proc": str(x[0]), "name": str(x[1]), "mat": str(pl["code"]), "size": [float(d["len"]) + float(a.get("t_add") or 0), float(d["dia"]) + float(a.get("d_add") or 0)]} for x in p["disc"]]
+    else:
+        hit = _match(grade, c.get("plates"))
+        if not hit:
+            return no(f"材質 {grade or '(なし)'} はシンクスに無い")
+        size = sorted(d.get("sizes") or [])
+        if len(size) != 3 or not size[0]:
+            return no("寸法(3辺)が読めていません")
+        if size[0] < float(c.get("min_t") or 0):
+            return no(f"板厚 {_num(size[0])} は薄いので頼みません")
+        procs = (c.get("process") or {}).get("plate")
+    size = [float(x) for x in size]
+    qty = (_drawing_qty(rec) if st.get("qty_mode") == "drawing" else None) or int(st["qty"])      # 図面の数量か、設定の数量(連携アカウントで選ぶ)
+    return {"ok": True, "mat": str(hit["code"]), "mat_name": hit.get("name") or "", "procs": [[str(a), str(b)] for a, b in procs or []], "alts": alts, "size": size, "qty": qty,
+            "key": "|".join([str(hit["code"]), "x".join(_num(x) for x in size), str(qty)] + (["円形"] if alts else []))}
+
+
+def pick_key(p: dict) -> str:
+    return "|".join(["人", p["proc"], p.get("faces") or "", p["mat"], "x".join(_num(x) for x in p["size"]), str(p["qty"]), p.get("mz") or "", p.get("mc") or "", p.get("delivery") or ""])
+
+
+def clean_pick(b: dict) -> dict:
+    """図面詳細で人が決めた条件を確かめて、保存する形に"""
+    proc = str(b.get("proc") or "")
+    if proc not in dict(sx.PROCS):
+        raise ValueError("加工方法を選んでください")
+    if not str(b.get("mat") or "").strip():
+        raise ValueError("材質を選んでください")
+    n = 2 if proc in "MD" else 3
+    try:
+        size = [round(float(x), 2) for x in b.get("size") or []]
+    except (TypeError, ValueError):
+        size = []
+    if len(size) != n or min(size) <= 0:
+        raise ValueError("寸法を入れてください")
+    if n == 3 and size[1] > size[2]:
+        size[1], size[2] = size[2], size[1]                    # シンクスは 幅 ≦ 長さ
+    from .supplier_basic import qty
+    faces = str(b.get("faces") or "") if proc in sx.PICK_FACES else ""
+    return {"proc": proc, "faces": faces, "mat": str(b["mat"]).strip(), "size": size, "qty": qty(b.get("qty")), "mz": str(b.get("mz") or "").strip()[:12], "mc": str(b.get("mc") or "").strip()[:12],
+            "delivery": str(b.get("delivery") or "").strip()[:40]}
+
+
+def fetch(rec_id: str, b: dict, est_fn, lock) -> tuple:
+    """図面詳細の「取得」: 人が決めた条件で取り、図面に残す。取れた条件は人の条件として覚える(自動見積もこれを使う)"""
+    from . import store
+    p = clean_pick(b)
+    res = sx.quote(p["proc"], dict(sx.PROCS)[p["proc"]], p["mat"], p["size"], p["qty"], p["delivery"] or settings()["delivery"], p["faces"], p["mz"], p["mc"])
+    path = store.find(rec_id)
+    with lock:
+        rec = store.load(path)
+        if res.get("ok"):
+            put(rec, {"key": pick_key(p)}, res)
+            rec.setdefault("material_pick", {})[SUP] = {**p, "at": datetime.now().isoformat(timespec="seconds")}
+            rec = est_fn().apply(rec)
+        else:
+            _fail(rec, p, res, "手動")
+        store.save(path, rec)
+    return res, rec, path
+
+
+def clear_pick(rec_id: str, est_fn, lock) -> tuple:
+    """人の条件をやめて、図面から決めた条件に戻す"""
+    from . import store
+    path = store.find(rec_id)
+    with lock:
+        rec = store.load(path)
+        (rec.get("material_pick") or {}).pop(SUP, None)
+        w = (rec.get("material_quote_web") or {}).get(SUP) or {}
+        k = cond(rec).get("key")
+        if (w.get("items") or {}).get(k):
+            w["confirmed"] = k
+        else:
+            w.pop("confirmed", None)
+        rec = est_fn().apply(rec)
+        store.save(path, rec)
+    return rec, path
+
+
+def _fail(rec: dict, c: dict, res: dict, by: str) -> None:
+    w = rec.setdefault("material_quote_web", {}).setdefault(SUP, {})
+    nm = dict(sx.PROCS).get(c.get("proc") or "", "")
+    txt = " ".join(x for x in (nm, f"材質{c.get('mat')}", "x".join(_num(x) for x in c.get("size") or []), f"×{c.get('qty')}") if x)
+    log = [x for x in w.get("fail_log") or [] if x.get("cond") != txt]
+    w["fail_log"] = [{"at": datetime.now().isoformat(timespec="seconds"), "cond": txt, "brief": str(res.get("error") or "取れず")[:80], "by": by}] + log[:9]
+
+
+def _cond_of(it: dict, c: dict) -> dict:
+    """取れた物 → 画面に出す条件。2026-12-22 の最初の版で取った物は条件が無いので、説明の文字から戻す"""
+    if it.get("cond"):
+        return it["cond"]
+    import unicodedata
+    n = lambda s: re.sub(r"\s", "", unicodedata.normalize("NFKC", s))   # noqa: E731
+    sp = str(it.get("spec") or "")
+    proc = next((k for k, v in sorted(sx.PROCS, key=lambda x: -len(x[1])) if n(sp).startswith(n(v))), "")
+    try:
+        size = [float(x) for x in sp.rsplit(" ", 1)[1].split("x")]
+    except (IndexError, ValueError):
+        size = c.get("size") or []
+    return {"proc": proc, "faces": sx.FACES.get(proc, ""), "mat": c.get("mat") or "", "size": size, "qty": it.get("qty"), "delivery": "", "mz": "", "mc": ""}
+
+
+def detail(rec: dict) -> dict:
+    """図面詳細の「材料候補 → シンクス」に出す物"""
+    from .estimate import material_quote_options
+    st = settings()
+    c = cond({**rec, "material_pick": {}}, st)
+    w = (rec.get("material_quote_web") or {}).get(SUP) or {}
+    items = w.get("items") or {}
+    pick = (rec.get("material_pick") or {}).get(SUP)
+    cur = items.get(w.get("confirmed") or "")
+    now = pick or (_cond_of(cur, c) if cur else None) or ({"proc": c["procs"][0][0], "faces": sx.FACES.get(c["procs"][0][0], ""), "mat": c["mat"], "size": c["size"], "qty": c["qty"]} if c.get("ok") else {})
+    hist = [{"key": k, "cond": _cond_of(v, c), "unit_price": v.get("unit_price"), "total": v.get("total"), "delivery": v.get("delivery"), "center": v.get("center"), "at": v.get("at"),
+             "name": v.get("name"), "by": "人" if k.startswith("人|") else "自動"} for k, v in items.items() if v.get("ok")]
+    hist.sort(key=lambda x: x.get("at") or "", reverse=True)
+    return {"name": "シンクス", "shinx": True, "now": now, "by": "人" if pick else "自動", "confirmed": w.get("confirmed") or "", "history": hist, "ment": (cur or {}).get("ment") or {"z": [], "c": []},
+            "why": "" if c.get("ok") else c.get("why"), "auto_fail": w.get("auto_fail"), "fail_log": w.get("fail_log") or [], "procs": sx.PROCS, "pick_faces": sx.PICK_FACES, "faces": sx.FACES,
+            "delivery": st["delivery"], "candidates": [], "best": next((o for o in material_quote_options(rec) if o.get("supplier") == SUP), None)}
+
+
+def _at(rec: dict) -> str:
+    return str((rec.get("provenance") or {}).get("input_at") or (rec.get("extraction") or {}).get("at") or "")
+
+
+def _state(rec: dict, st: dict) -> tuple:
+    if (rec.get("extraction") or {}).get("status") in (None, "TODO", "SKIP") or rec.get("quote_target") is False or rec.get("page_kind") not in (None, "drawing", "assembly_drawing"):
+        return "skip", {}
+    c = cond(rec, st)
+    if not c["ok"]:
+        return "nocond", c
+    w = (rec.get("material_quote_web") or {}).get(SUP) or {}
+    if ((w.get("items") or {}).get(c["key"]) or {}).get("ok"):
+        return "done", c
+    if _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat():
+        return "old", c
+    return ("fail" if (w.get("auto_fail") or {}).get("key") == c["key"] else "todo"), c
+
+
+def status() -> dict:
+    if not _ST["cnt"] or time.time() - _ST["cnt_at"] > 60:
+        from . import store
+        st, n = settings(), {"done": 0, "todo": 0, "fail": 0, "nocond": 0, "skip": 0, "old": 0}
+        ids = {"todo_ids": [], "fail_ids": []}
+        for p, rec in store.load_many(store.iter_json("all"), cached=True):
+            s = _state(rec, st)[0]
+            n[s] += 1
+            if s in ("todo", "fail"):
+                ids[s + "_ids"].append(rec.get("id") or p.stem)
+        n.update(ids)
+        _ST.update(cnt=n, cnt_at=time.time())
+    return {**_ST["cnt"], "hold": _ST["hold"], "last": _ST["last"]}
+
+
+def merge(h: dict) -> dict:
+    """一覧の下の「自動材料見積」: 白銅の進み具合にシンクスを合わせる(数は図面の枚数。両方に入る図面は1枚と数える。2026-12-22 ユーザー指示)"""
+    s = status() if settings()["enabled"] and sx.credential_status().get("found") else None
+    if not s:
+        return h
+    ids = {k: list(dict.fromkeys(list(h.get(k) or []) + s[k])) for k in ("todo_ids", "fail_ids")}
+    return {**h, **ids, "todo": len(ids["todo_ids"]), "fail": len(ids["fail_ids"]), "shinx": {k: s[k] for k in ("todo", "fail", "hold", "last")}, "hakudo": {"todo": h.get("todo"), "fail": h.get("fail")}}
+
+
+def view() -> dict:
+    s = status()
+    return {**settings(), "account": sx.credential_status().get("found", False), "status": {k: v for k, v in s.items() if not k.endswith("_ids")}}
+
+
+def resume() -> None:
+    _ST.update(hold=None, pause=0.0)
+    print("シンクスの自動見積を再開しました")
+
+
+def _next(st: dict) -> Optional[tuple]:
+    from . import store
+    best = None
+    for p, rec in store.load_many(store.iter_json("all"), cached=True):
+        s, c = _state(rec, st)
+        if s == "todo":
+            at = _at(rec)
+            if best is None or at > best[0]:                 # 新しい図面から
+                best = (at, p, c)
+    return best[1:] if best else None
+
+
+def put(rec: dict, c: dict, res: dict) -> None:
+    """結果を図面に入れる"""
+    w = rec.setdefault("material_quote_web", {}).setdefault(SUP, {})
+    if res.get("ok"):
+        items = w.setdefault("items", {})
+        items[c["key"]] = {**res, "auto": True}
+        w["confirmed"] = c["key"]
+        w.pop("auto_fail", None)
+        for k in sorted(items, key=lambda x: items[x].get("at") or "")[:max(0, len(items) - 20)]:
+            items.pop(k, None)
+    else:
+        w["auto_fail"] = {"key": c["key"], "error": res.get("error"), "brief": str(res.get("error") or "取れず")[:40], "at": datetime.now().isoformat(timespec="seconds")}
+        w.pop("confirmed", None)                             # 前の寸法で取れた値段は出さない
+
+
+def _none() -> dict:
+    return {"ok": False, "kind": "input", "error": "加工方法が決まっていません"}
+
+
+def run_one(est_fn, lock) -> Optional[bool]:
+    """1件だけ取る。対象が無ければ None"""
+    from . import store
+    st = settings()
+    nx = _next(st)
+    if not nx:
+        return None
+    p, c = nx
+    res, errs = _none(), []
+    tries = [(a, b, c["mat"], c["size"]) for a, b in c["procs"]] + [(x["proc"], x["name"], x["mat"], x["size"]) for x in c["alts"]]
+    pk = c.get("pick")
+    if pk:
+        res = sx.quote(pk["proc"], dict(sx.PROCS)[pk["proc"]], pk["mat"], pk["size"], pk["qty"], pk.get("delivery") or st["delivery"], pk.get("faces") or "", pk.get("mz") or "", pk.get("mc") or "")
+        errs.append(str(res.get("error") or ""))
+    for code, name, mat, size in tries:                      # 4F → 取れなければ 6F(丸棒 → 板から円形)
+        res = sx.quote(code, name, mat, size, c["qty"], st["delivery"])
+        if res.get("ok") or res.get("kind") != "input":
+            break
+        errs.append(f"{name}: {res.get('error')}")
+    if not res.get("ok") and res.get("kind") == "input":
+        res["error"] = " / ".join(errs)
+    with lock:
+        rec = store.load(p)
+        dn = (rec.get("header") or {}).get("drawing_no") or p.stem
+        if res.get("ok") or res.get("kind") == "input":
+            _ST.update(cnt_at=0.0)
+            put(rec, c, res)
+            if not res.get("ok"):
+                _fail(rec, c, res, "自動")
+            store.save(p, est_fn().apply(rec) if res.get("ok") else rec)
+    spec = f"{c['mat_name']} {'x'.join(_num(x) for x in c['size'])} ×{c['qty']}"
+    if res.get("ok"):
+        msg = f"{dn} OK … {res.get('spec')} = {res['unit_price']:,}円/個 {res.get('delivery') or ''}"
+    elif res.get("kind") == "input":
+        msg = f"{dn} 取れず … {spec}: {res.get('error')}"
+    elif res.get("kind") == "net":
+        _ST["pause"] = time.time() + 900
+        msg = f"{dn} 保留 … シンクスにつながりません(15分休みます)"
+    else:                                                    # ログイン・納品先・画面の作り: 何度やっても同じなので、すぐ止めて知らせる
+        msg = f"{dn} 止めました … {res.get('error')}"
+        _ST["hold"] = f"止めています: {res.get('error')}"
+    print(f"シンクス自動見積 {msg}")
+    _ST["last"] = f"{datetime.now():%H:%M} {msg}"
+    return bool(res.get("ok"))
+
+
+def loop(est_fn, lock) -> None:
+    time.sleep(75)
+    while True:
+        try:
+            if not settings()["enabled"] or not settings()["delivery"] or _ST["hold"] or _ST["pause"] > time.time() or not sx.credential_status().get("found"):
+                time.sleep(30)
+                continue
+            time.sleep(300 if run_one(est_fn, lock) is None else 15)
+        except Exception as ex:  # noqa: BLE001
+            _ST["last"] = f"自動見積の失敗: {type(ex).__name__}: {ex}"
+            print(f"[!] シンクス自動見積で失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
+            time.sleep(300)

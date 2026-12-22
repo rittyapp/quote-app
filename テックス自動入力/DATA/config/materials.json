@@ -1,0 +1,200 @@
+{
+  "説明": "材質マスタ。コードと名称を追加・修正できます。別名は aliases に。",
+  "materials": [
+    {
+      "code": "0001",
+      "name": "SS400",
+      "aliases": []
+    },
+    {
+      "code": "0002",
+      "name": "S45C",
+      "aliases": []
+    },
+    {
+      "code": "0003",
+      "name": "S55C",
+      "aliases": []
+    },
+    {
+      "code": "0004",
+      "name": "SKロッド",
+      "aliases": []
+    },
+    {
+      "code": "0005",
+      "name": "SK3",
+      "aliases": []
+    },
+    {
+      "code": "0006",
+      "name": "SKD11",
+      "aliases": []
+    },
+    {
+      "code": "0007",
+      "name": "DC53",
+      "aliases": []
+    },
+    {
+      "code": "0008",
+      "name": "NAK55",
+      "aliases": []
+    },
+    {
+      "code": "0009",
+      "name": "SCM440",
+      "aliases": []
+    },
+    {
+      "code": "0010",
+      "name": "SUJ2",
+      "aliases": []
+    },
+    {
+      "code": "0011",
+      "name": "快削真中",
+      "aliases": []
+    },
+    {
+      "code": "0012",
+      "name": "真中",
+      "aliases": []
+    },
+    {
+      "code": "0013",
+      "name": "砲金BC3",
+      "aliases": []
+    },
+    {
+      "code": "0014",
+      "name": "砲金BC6",
+      "aliases": []
+    },
+    {
+      "code": "0015",
+      "name": "S50C",
+      "aliases": []
+    },
+    {
+      "code": "0016",
+      "name": "SKS3",
+      "aliases": []
+    },
+    {
+      "code": "0020",
+      "name": "A5052",
+      "aliases": []
+    },
+    {
+      "code": "0021",
+      "name": "A5056",
+      "aliases": []
+    },
+    {
+      "code": "0022",
+      "name": "A5083",
+      "aliases": []
+    },
+    {
+      "code": "0023",
+      "name": "YH75",
+      "aliases": []
+    },
+    {
+      "code": "0024",
+      "name": "A1070",
+      "aliases": []
+    },
+    {
+      "code": "0025",
+      "name": "A2017",
+      "aliases": []
+    },
+    {
+      "code": "0030",
+      "name": "SUS303",
+      "aliases": []
+    },
+    {
+      "code": "0031",
+      "name": "SUS304",
+      "aliases": []
+    },
+    {
+      "code": "0032",
+      "name": "SUS316",
+      "aliases": []
+    },
+    {
+      "code": "0033",
+      "name": "SUS316L",
+      "aliases": []
+    },
+    {
+      "code": "0034",
+      "name": "SUS440",
+      "aliases": []
+    },
+    {
+      "code": "0035",
+      "name": "SUS440C",
+      "aliases": []
+    },
+    {
+      "code": "0040",
+      "name": "MCナイロン",
+      "aliases": []
+    },
+    {
+      "code": "0041",
+      "name": "ジュラコンPOM",
+      "aliases": []
+    },
+    {
+      "code": "0042",
+      "name": "プラスチック",
+      "aliases": []
+    },
+    {
+      "code": "0043",
+      "name": "ニューライト",
+      "aliases": []
+    },
+    {
+      "code": "0044",
+      "name": "PEEK",
+      "aliases": []
+    },
+    {
+      "code": "0045",
+      "name": "テフロン",
+      "aliases": []
+    },
+    {
+      "code": "0046",
+      "name": "ポリカーボネート",
+      "aliases": []
+    },
+    {
+      "code": "0047",
+      "name": "ダンプラ",
+      "aliases": []
+    },
+    {
+      "code": "0048",
+      "name": "A7075",
+      "aliases": []
+    },
+    {
+      "code": "0049",
+      "name": "SPCC",
+      "aliases": []
+    },
+    {
+      "code": "0050",
+      "name": "SUPRA",
+      "aliases": []
+    }
+  ]
+}

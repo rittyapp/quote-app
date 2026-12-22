@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>接続の許可 — 見積アプリ</title>
+<!-- 接続の許可(2026-12-21): 許可されていない PC が見積アプリを開いた時の画面。パスワードを入れるか、サーバーPCで許可してもらう -->
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f5f9;color:#222;font:15px/1.7 "Yu Gothic UI","Meiryo UI",sans-serif}
+.box{background:#fff;border:1px solid #dde2ea;border-radius:14px;padding:30px 34px;width:min(460px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.06)}
+h1{font-size:20px;margin:0 0 10px}
+p{margin:6px 0}
+.muted{color:#667;font-size:13px}
+input{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #c8cfda;border-radius:8px;margin:12px 0 8px}
+button{width:100%;font:inherit;font-weight:700;padding:10px;border:0;border-radius:8px;background:#3466e6;color:#fff;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+#msg{min-height:1.7em;font-weight:700;margin-top:8px}
+#msg.ng{color:#c62828}#msg.ok{color:#2e7d32}
+.alt{margin-top:18px;padding-top:14px;border-top:1px solid #eee}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>このPCは まだ接続を許可されていません</h1>
+  <p id="lead">見積アプリを使うには、パスワードを入れてください。</p>
+  <form id="f" autocomplete="off">
+    <input type="password" id="pw" placeholder="パスワード" autocomplete="current-password" maxlength="128" autofocus>
+    <button id="go" type="submit">つなぐ</button>
+  </form>
+  <div id="msg"></div>
+  <div class="alt">
+    <p class="muted">パスワードが分からない時は、サーバーPCの常駐モニター →「接続PCと許可」で、このPCにチェックを入れてもらってください。チェックが入ると、この画面が自動で見積アプリに変わります。</p>
+    <p class="muted" id="me"></p>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const msg = (t, ok) => { $("#msg").textContent = t || ""; $("#msg").className = ok ? "ok" : "ng"; };
+let busy = false;
+async function state(){
+  try {
+    const j = await (await fetch("/api/auth/state", {cache: "no-store"})).json();
+    if (j.allowed) { msg("許可されました。開いています…", true); location.reload(); return; }
+    $("#me").textContent = j.pc ? `このPC: ${j.pc}` : "";
+    if (!j.password_set) { $("#lead").textContent = "パスワードがまだ設定されていないので、つなげません。サーバーPCの常駐モニター →「接続PCと許可」でパスワードを設定するか、許可してもらってください。"; $("#f").style.display = "none"; }
+    else { $("#f").style.display = ""; $("#lead").textContent = "見積アプリを使うには、パスワードを入れてください。"; }
+    if (j.locked && !busy) { msg(`間違いが続いたので、しばらく入力を止めています(あと ${Math.ceil(j.locked / 60)} 分)`); $("#go").disabled = true; }
+    else if (!busy) $("#go").disabled = false;
+  } catch (e) {}
+}
+$("#f").onsubmit = async ev => {
+  ev.preventDefault();
+  const pw = $("#pw").value;
+  if (!pw) { msg("パスワードを入れてください"); return; }
+  busy = true; $("#go").disabled = true; msg("確かめています…", true);
+  try {
+    const r = await fetch("/api/auth/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password: pw})});
+    const j = await r.json();
+    if (j.ok) { msg("つながりました。開いています…", true); location.reload(); return; }
+    msg(j.error || "つなげませんでした"); $("#pw").value = ""; $("#pw").focus();
+  } catch (e) { msg("サーバーにつながりません(サーバーPCが動いているか確かめてください)"); }
+  busy = false; $("#go").disabled = false; state();
+};
+state(); setInterval(state, 5000);
+</script>
+</body>
+</html>

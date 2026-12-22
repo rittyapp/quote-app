@@ -1,0 +1,31 @@
+# 材料価格式の共通設定  v0.3 (2026-10-21)
+#
+#   材料価格 = 材料重量(kg) × 基準単価(円/kg, materials.yaml=問屋レベル) × k1(仕入区分, supply_forms.yaml)
+#              × k2(小口係数=下の重量帯) × k3(市況係数, materials.yaml の market.market_factor)
+#              + 固定費(切断賃など)   → 最低価格 min_price で下支え
+#
+# k2 の考え方: 問屋レベルの基準単価に対して、1個分(数kg以下)を切り売りで買うときの割高分。
+#   一般的な「小さいほどkg単価が高い」傾向を帯で表現した推定値(general)。実績で calibrate_material.py により見直す。
+#   AB010(SS400 6F 2.16kg 2,500円)は この k2=1.6 の下で k1(HOT_6F)=5.36 になる(=2500/(2.15875×135×1.6))。
+
+k2_bands:                 # 購入素材1個の重量(kg)で区分
+  - {max_kg: 1,      k: 2.0}
+  - {max_kg: 5,      k: 1.6}
+  - {max_kg: 20,     k: 1.3}
+  - {max_kg: 100,    k: 1.1}
+  - {max_kg: 100000, k: 1.0}
+
+mill_fee:                 # r6(2026-10-22): フライス仕上げ材(2F/4F/6F)のフライス賃 = 面積(dm²)×yen_per_dm2 + per_piece
+  yen_per_dm2: 170        # 材料屋DB(db/material_prices.jsonl)の確認済み6F 2件から2つの値を解いた(N=2。DBが増えたら
+  per_piece: 140          #   python tools/material_db_report.py の提案で見直す)
+                          #   松本商店 2024-01 S50C 6F 15×130×240 16個 @2,600 / シンクス 2026-06 A5052 6F 3.5×29×44 26個 @225
+  source: "材料屋DB 確認済み2件(松本商店 No.9928195・シンクス No.9002993)"
+
+fixed_fees:               # 円
+  cut_per_piece: 0        # 切断賃(仕入区分ごとの cut_fee_yen が優先。supply_forms.yaml)
+  delivery_per_order: 0   # 材料送料(数量で按分)。地場仕入れ想定で0
+  min_price: 150          # 最低材料価格(1個)。estimate_rules.yaml material_min_price_yen と同じ値にする
+
+rounding:
+  unit: 1
+  mode: nearest

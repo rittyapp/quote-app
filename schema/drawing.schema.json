@@ -1,0 +1,1050 @@
+{
+  "$defs": {
+    "Dimensions": {
+      "additionalProperties": true,
+      "properties": {
+        "unit": {
+          "default": "mm",
+          "enum": [
+            "mm",
+            "inch"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "finished_sizes": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Finished Sizes",
+          "type": "array"
+        },
+        "diameter_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Diameter Mm"
+        },
+        "length_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Mm"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "dimension_line",
+                "title_block",
+                "scale_estimate",
+                "manual"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        }
+      },
+      "title": "Dimensions",
+      "type": "object"
+    },
+    "Features": {
+      "additionalProperties": true,
+      "properties": {
+        "holes": {
+          "items": {
+            "$ref": "#/$defs/HoleGroup"
+          },
+          "title": "Holes",
+          "type": "array"
+        },
+        "pocket_count": {
+          "default": 0,
+          "title": "Pocket Count",
+          "type": "integer"
+        },
+        "slot_count": {
+          "default": 0,
+          "title": "Slot Count",
+          "type": "integer"
+        },
+        "groove_count": {
+          "default": 0,
+          "title": "Groove Count",
+          "type": "integer"
+        },
+        "thread_cut_count": {
+          "default": 0,
+          "title": "Thread Cut Count",
+          "type": "integer"
+        },
+        "chamfer_count": {
+          "default": 0,
+          "title": "Chamfer Count",
+          "type": "integer"
+        },
+        "taper_count": {
+          "default": 0,
+          "title": "Taper Count",
+          "type": "integer"
+        },
+        "faces_to_machine": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Faces To Machine"
+        },
+        "tight_tolerance_dims": {
+          "default": 0,
+          "title": "Tight Tolerance Dims",
+          "type": "integer"
+        },
+        "geometric_tolerances": {
+          "items": {
+            "$ref": "#/$defs/GeoTol"
+          },
+          "title": "Geometric Tolerances",
+          "type": "array"
+        },
+        "roughness": {
+          "items": {
+            "$ref": "#/$defs/Roughness"
+          },
+          "title": "Roughness",
+          "type": "array"
+        },
+        "heat_treatment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heat Treatment"
+        },
+        "setups_estimated": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Setups Estimated"
+        }
+      },
+      "title": "Features",
+      "type": "object"
+    },
+    "GeoTol": {
+      "additionalProperties": true,
+      "properties": {
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "value_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value Mm"
+        },
+        "datum": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Datum"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "GeoTol",
+      "type": "object"
+    },
+    "Header": {
+      "additionalProperties": true,
+      "properties": {
+        "customer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Customer"
+        },
+        "drawing_no": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Drawing No"
+        },
+        "part_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part Name"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quantity"
+        }
+      },
+      "title": "Header",
+      "type": "object"
+    },
+    "HoleGroup": {
+      "additionalProperties": true,
+      "properties": {
+        "kind": {
+          "enum": [
+            "through",
+            "blind",
+            "tap",
+            "reamer",
+            "counterbore",
+            "pin",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "count": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "dia_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dia Mm"
+        },
+        "thread": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Thread"
+        },
+        "depth_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Depth Mm"
+        },
+        "tolerance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tolerance"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "HoleGroup",
+      "type": "object"
+    },
+    "Material": {
+      "additionalProperties": true,
+      "properties": {
+        "grade_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grade Raw"
+        },
+        "grade": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grade"
+        },
+        "supply_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supply Raw"
+        },
+        "supply_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supply Code"
+        },
+        "system": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "System"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shape"
+        }
+      },
+      "title": "Material",
+      "type": "object"
+    },
+    "MaterialPricing": {
+      "additionalProperties": true,
+      "properties": {
+        "stock_weight_g": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stock Weight G"
+        },
+        "base_price_yen_per_kg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Price Yen Per Kg"
+        },
+        "k1": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "K1"
+        },
+        "k2": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "K2"
+        },
+        "k3": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "K3"
+        },
+        "fixed_fees_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fixed Fees Yen"
+        },
+        "price_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Yen"
+        },
+        "actual_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actual Yen"
+        },
+        "status": {
+          "default": "NA",
+          "enum": [
+            "OK",
+            "NEEDS_INPUT",
+            "NA"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "title": "MaterialPricing",
+      "type": "object"
+    },
+    "Pricing": {
+      "additionalProperties": true,
+      "properties": {
+        "material_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material Yen"
+        },
+        "machining_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Machining Yen"
+        },
+        "plating_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plating Yen"
+        },
+        "outsourcing_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outsourcing Yen"
+        },
+        "total_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Yen"
+        },
+        "tiers": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "title": "Tiers",
+          "type": "object"
+        }
+      },
+      "title": "Pricing",
+      "type": "object"
+    },
+    "ProcessStep": {
+      "additionalProperties": true,
+      "properties": {
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Family"
+        },
+        "metrics": {
+          "additionalProperties": true,
+          "title": "Metrics",
+          "type": "object"
+        },
+        "time_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time Min"
+        },
+        "internal": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Internal"
+        },
+        "cost_yen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Yen"
+        }
+      },
+      "required": [
+        "seq",
+        "label"
+      ],
+      "title": "ProcessStep",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": true,
+      "properties": {
+        "pipeline_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Version"
+        },
+        "ocr_engine": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ocr Engine"
+        },
+        "llm_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Model"
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        },
+        "processed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Processed At"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "Quality": {
+      "additionalProperties": true,
+      "properties": {
+        "status": {
+          "default": "NEEDS_REVIEW",
+          "enum": [
+            "OK",
+            "NEEDS_REVIEW",
+            "SKIP",
+            "ERROR"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "review_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Review Reasons",
+          "type": "array"
+        },
+        "confidence_overall": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence Overall"
+        },
+        "confidence": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Confidence",
+          "type": "object"
+        }
+      },
+      "title": "Quality",
+      "type": "object"
+    },
+    "Roughness": {
+      "additionalProperties": true,
+      "properties": {
+        "ra": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ra"
+        },
+        "finish": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finish"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Where"
+        }
+      },
+      "title": "Roughness",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": true,
+      "properties": {
+        "pdf": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pdf"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "split_pdf": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Split Pdf"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256"
+        },
+        "page_tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Page Tags",
+          "type": "array"
+        }
+      },
+      "title": "Source",
+      "type": "object"
+    },
+    "Surface": {
+      "additionalProperties": true,
+      "properties": {
+        "raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        }
+      },
+      "title": "Surface",
+      "type": "object"
+    },
+    "Weights": {
+      "additionalProperties": true,
+      "properties": {
+        "finished_g": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finished G"
+        },
+        "stock_g": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stock G"
+        }
+      },
+      "title": "Weights",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": {
+      "default": "0.2",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "header": {
+      "$ref": "#/$defs/Header"
+    },
+    "material": {
+      "$ref": "#/$defs/Material"
+    },
+    "surface": {
+      "$ref": "#/$defs/Surface"
+    },
+    "dimensions": {
+      "$ref": "#/$defs/Dimensions"
+    },
+    "weights": {
+      "$ref": "#/$defs/Weights"
+    },
+    "features": {
+      "$ref": "#/$defs/Features"
+    },
+    "process_main": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Process Main"
+    },
+    "process_steps": {
+      "items": {
+        "$ref": "#/$defs/ProcessStep"
+      },
+      "title": "Process Steps",
+      "type": "array"
+    },
+    "material_pricing": {
+      "$ref": "#/$defs/MaterialPricing"
+    },
+    "pricing": {
+      "$ref": "#/$defs/Pricing"
+    },
+    "quality": {
+      "$ref": "#/$defs/Quality"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    }
+  },
+  "title": "DrawingRecord",
+  "type": "object"
+}

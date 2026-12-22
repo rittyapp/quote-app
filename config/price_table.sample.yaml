@@ -1,0 +1,44 @@
+# 【旧サンプル・現在は使っていない】単価・チャージ・メッキ単価は config/estimate_rules.yaml と materials.yaml に移した。
+# 単価表サンプル — 値はすべて【仮置き】です。必ず自社の実単価に置き換えてください。
+version: 0.1
+
+materials:            # 円/kg(仮)
+  SUS303: 900
+  SUS304: 850
+  S45C: 250
+  SS400: 200
+  A5052: 700
+  A6061: 750
+  C3604: 1100       # 快削黄銅
+  scrap_loss_rate: 0.10
+
+charge_rates:         # 円/時間(仮)
+  lathe: 6000
+  mill: 7000
+  drill_tap: 5000
+  deburr_finish: 4000
+  inspection: 5000
+
+setup_minutes:        # 段取り(分・仮)
+  lathe: 30
+  mill: 45
+
+tolerance_factor:     # 公差による加工時間係数(仮)
+  general: 1.0
+  tight: 1.3          # 例: ±0.02以下
+  very_tight: 1.7
+
+plating:              # 円/dm²(仮)・最低料金・外注運賃
+  min_lot_fee: 3000
+  freight: 1000
+  types:
+    無電解ニッケル: 150
+    クロメート: 60
+    黒染め: 50
+    アルマイト: 80
+
+margin:
+  overhead_rate: 0.10
+  profit_rate: 0.15
+
+qty_tiers: [1, 10, 100]

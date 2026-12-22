@@ -1,0 +1,43 @@
+{
+  "schema_version": "0.2",
+  "source": {"pdf": "AB010.pdf", "page": 1, "split_pdf": "AB010_p001.pdf", "sha256": null, "page_tags": ["vector", "A3"]},
+  "header": {"customer": "パナソニック株式会社インダストリアルソリューションズ社", "drawing_no": "AB010", "part_name": "心出し治具", "quantity": 1},
+  "material": {"grade_raw": "SS400", "grade": "SS400", "supply_raw": "6F", "supply_code": "HOT_6F", "system": "熱間圧延", "shape": "ブロック"},
+  "surface": {"raw": "黒染", "code": "KURO"},
+  "dimensions": {"unit": "mm", "finished_sizes": [11, 100, 250], "diameter_mm": null, "length_mm": null, "source": "dimension_line"},
+  "weights": {"finished_g": 2158.75, "stock_g": 2158.75},
+  "features": {
+    "holes": [
+      {"kind": "tap", "count": 7, "dia_mm": 3, "thread": "M3", "through": null, "note": "7×M3(下段の穴列)"},
+      {"kind": "reamer", "count": 3, "dia_mm": 5, "tolerance": "M6(-0.001/-0.009)", "through": true, "note": "3×φ5 M6 公差付き精密穴"}
+    ],
+    "pocket_count": 0, "slot_count": 0, "groove_count": 0, "thread_cut_count": 0, "chamfer_count": 0, "taper_count": 0,
+    "faces_to_machine": null,
+    "tight_tolerance_dims": 1,
+    "geometric_tolerances": [
+      {"type": "平面度", "value_mm": 0.005, "datum": null},
+      {"type": "平行度", "value_mm": 0.005, "datum": "B"},
+      {"type": "平行度", "value_mm": 0.005, "datum": "A"}
+    ],
+    "roughness": [
+      {"ra": 1.6, "finish": "G", "where": "厚み面(上下)"},
+      {"ra": 0.8, "finish": "G", "where": "基準面A"},
+      {"ra": 1.6, "finish": null, "where": "φ5穴"},
+      {"ra": 25, "finish": null, "where": "その他(一般)"}
+    ],
+    "heat_treatment": null,
+    "setups_estimated": null
+  },
+  "process_main": "mill",
+  "process_steps": [
+    {"seq": 1, "label": "材料", "code": "MATERIAL"},
+    {"seq": 2, "label": "フライス", "code": "MILL", "family": "metal_machining"},
+    {"seq": 3, "label": "メッキ", "code": "PLATING", "family": "surface"},
+    {"seq": 4, "label": "送料", "code": "SHIPPING"},
+    {"seq": 5, "label": "検査", "code": "INSPECTION"}
+  ],
+  "material_pricing": {"actual_yen": 2500, "status": "NA"},
+  "pricing": {},
+  "quality": {"status": "NEEDS_REVIEW", "review_reasons": ["目視で作成した見本。穴数・公差・粗さの内容はユーザー確認が必要", "setups_estimated 未算出"], "confidence_overall": null},
+  "provenance": {"pipeline_version": "golden-manual", "processed_at": "2026-10-21"}
+}

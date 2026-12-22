@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>見積 一覧・分析ビューア</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--sub:#667085;--line:#e3e6ec;--acc:#2f6fdb;--warn:#d9480f;--ok:#2b8a3e;--bar:#7aa7ef}
+@media (prefers-color-scheme:dark){:root{--bg:#14171d;--card:#1d222b;--fg:#e8ebf0;--sub:#98a2b3;--line:#2c3340;--acc:#6ea0ff;--warn:#ff8a5b;--ok:#6fcf86;--bar:#3f6fc4}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Yu Gothic UI","Meiryo",system-ui,sans-serif}
+header{padding:14px 20px;border-bottom:1px solid var(--line);background:var(--card);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:16px;margin:0 8px 0 0}
+main{padding:16px 20px;max-width:1500px;margin:0 auto}
+button,select,input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--sub);margin-bottom:16px;background:var(--card)}
+#drop.over{border-color:var(--acc);color:var(--acc)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.kpi b{display:block;font-size:22px}.kpi span{color:var(--sub);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.card h2{font-size:13px;margin:0 0 8px;color:var(--sub);font-weight:600}
+.barrow{display:grid;grid-template-columns:110px 1fr 36px;gap:8px;align-items:center;margin:3px 0;font-size:12.5px}
+.barrow .lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.barrow .bar{height:12px;background:var(--bar);border-radius:3px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px}
+.tablewrap{overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;max-height:60vh}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
+th{position:sticky;top:0;background:var(--card);cursor:pointer;user-select:none}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.flag td{background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.tag{color:var(--warn);font-weight:600}.note{color:var(--sub);font-size:12px}
+svg text{fill:var(--sub);font-size:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>見積 一覧・分析ビューア</h1>
+  <button class="primary" id="pick">ファイルを選ぶ</button>
+  <button id="demo">サンプル表示</button>
+  <button id="export">一覧をCSV保存</button>
+  <button id="clear">クリア</button>
+  <span class="note" id="info">TXT/CSV(タブ・カンマ区切り、UTF-8/Shift-JIS)を複数まとめて読み込めます</span>
+  <input type="file" id="file" multiple accept=".json,.txt,.csv,.tsv" hidden>
+</header>
+<main>
+  <div id="drop">ここに <b>JSON(正本) / TXT / CSV</b> をドラッグ&ドロップ(1図面=1ファイル、複数同時OK)。ファイルはこのPC内だけで処理され、外部には送信されません。</div>
+  <div class="kpis" id="kpis"></div>
+  <div class="grid" id="charts"></div>
+  <div class="card" style="margin-bottom:16px"><h2>材料単価(円/kg)の妥当性チェック — 材質ごとの中央値から大きく外れた図面を検出</h2><div id="outliers" class="note">データなし</div></div>
+  <div class="card" style="margin-bottom:16px"><h2>重さ(g) × 材料価格(円)</h2><div id="scatter"></div></div>
+  <div class="filters" id="filters"></div>
+  <div class="tablewrap"><table id="tbl"></table></div>
+</main>
+
+<script id="core">
+// ---- 純粋ロジック(テスト対象)----
+const NUMCOLS = ['サイズ1','サイズ2','サイズ3','重さ(g)','材料価格(円)'];
+function decodeBuf(buf){
+  try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }
+  catch(e){ return new TextDecoder('shift-jis').decode(buf); }
+}
+function splitLine(line,d){
+  const out=[];let cur='',q=false;
+  for(let i=0;i<line.length;i++){
+    const c=line[i];
+    if(q){ if(c==='"'){ if(line[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+    else if(c==='"' && d===',') q=true;
+    else if(c===d){ out.push(cur); cur=''; }
+    else cur+=c;
+  }
+  out.push(cur); return out.map(s=>s.trim());
+}
+function toNum(v){
+  if(v==null) return null;
+  const s=String(v).replace(/[,，円g\s]/g,'');
+  if(s==='') return null;
+  const n=Number(s); return isFinite(n)?n:null;
+}
+function parseText(text,fname){
+  text=text.replace(/^﻿/,'');
+  const lines=text.split(/\r?\n/).filter(l=>l.trim()!=='');
+  if(lines.length<2) return [];
+  const d = lines[0].includes('\t') ? '\t' : ',';
+  const head=splitLine(lines[0],d);
+  const rows=[];
+  for(let i=1;i<lines.length;i++){
+    const cells=splitLine(lines[i],d);
+    const r={_file:fname};
+    head.forEach((h,k)=>{ r[h]=cells[k]!==undefined?cells[k]:''; });
+    rows.push(derive(r));
+  }
+  return rows;
+}
+function derive(r){
+  for(const c of NUMCOLS) r['_'+c]=toNum(r[c]);
+  const steps=Object.keys(r).filter(k=>/^工程\d+$/.test(k)).sort((a,b)=>parseInt(a.slice(2))-parseInt(b.slice(2))).map(k=>r[k]).filter(Boolean);
+  r._steps=steps.join(' → ');
+  const [a,b,c]=[r['_サイズ1'],r['_サイズ2'],r['_サイズ3']];
+  r._size=(a!=null&&b!=null&&c!=null)?`${a}×${b}×${c}`:'';
+  r._sizeNG=(a!=null&&b!=null&&c!=null)?!(a<=b&&b<=c):false;   // サイズは必ず小さい順(サイズ1<=2<=3)
+  r._vol=(a!=null&&b!=null&&c!=null)?a*b*c/1000:null;            // cm3
+  const w=r['_重さ(g)'], p=r['_材料価格(円)'];
+  r._density=(r._vol&&w!=null)?w/r._vol:null;                    // g/cm3
+  r._yenkg=(w&&p!=null)?p/(w/1000):null;                         // 円/kg
+  return r;
+}
+// ---- JSON(正本)を一覧用の1行に平坦化。export_flat.py と同じ列名 ----
+const PROC={mill:'フライス',lathe:'旋盤','lathe+mill':'旋盤+フライス',resin:'樹脂切削',fabrication:'製缶・溶接',other:'その他'};
+function flattenRecord(rec,fname){
+  const h=rec.header||{},m=rec.material||{},s=rec.surface||{},d=rec.dimensions||{},w=rec.weights||{},f=rec.features||{},mp=rec.material_pricing||{},q=rec.quality||{};
+  const holes=f.holes||[]; const cnt=k=>holes.filter(x=>x.kind===k).reduce((a,x)=>a+(x.count||1),0);
+  const sz=(d.finished_sizes||[]).slice();   // 並べ替えない: 並びの不正を検出するため
+  const v=x=>x==null?'':x;
+  const r={_file:fname,'客先':v(h.customer),'図番':v(h.drawing_no),'品名':v(h.part_name),'材質':v(m.grade||m.grade_raw),'表面処理':v(s.raw),'材料形状':v(m.shape),
+    'サイズ1':v(sz[0]),'サイズ2':v(sz[1]),'サイズ3':v(sz[2]),'加工':v(PROC[rec.process_main]||rec.process_main),'重さ(g)':v(w.finished_g),'材料':v(m.supply_raw),
+    '材料価格(円)':v(mp.actual_yen!=null?mp.actual_yen:mp.price_yen)};
+  (rec.process_steps||[]).slice().sort((a,b)=>a.seq-b.seq).forEach((p,i)=>{ r['工程'+(i+1)]=p.label; });
+  r['材料系統']=v(m.system); r['材料重量(g)']=v(w.stock_g);
+  r['穴数']=holes.reduce((a,x)=>a+(x.count||1),0); r['タップ数']=cnt('tap'); r['リーマ数']=cnt('reamer'); r['段取り数']=v(f.setups_estimated);
+  r['材料価格状態']=v(mp.status); r['status']=v(q.status); r['信頼度']=v(q.confidence_overall);
+  return derive(r);
+}
+function parseJsonText(text,fname){
+  const d=JSON.parse(text.replace(/^﻿/,''));
+  return (Array.isArray(d)?d:[d]).map(x=>flattenRecord(x,fname));
+}
+function median(a){ const s=[...a].sort((x,y)=>x-y),m=s.length>>1; return s.length?(s.length%2?s[m]:(s[m-1]+s[m])/2):null; }
+function countBy(rows,key){
+  const m=new Map();
+  rows.forEach(r=>{ const k=(r[key]||'(未記入)'); m.set(k,(m.get(k)||0)+1); });
+  return [...m.entries()].sort((a,b)=>b[1]-a[1]);
+}
+// 材質ごとの円/kg中央値に対し ratio倍以上/以下を外れ値とする(同材質が minN 件以上のときのみ)
+function findOutliers(rows,ratio=1.5,minN=3){
+  const g=new Map();
+  rows.forEach(r=>{ if(r._yenkg!=null){ const k=r['材質']||'(未記入)'; (g.get(k)||g.set(k,[]).get(k)).push(r); } });
+  const stats=[],flags=new Set();
+  g.forEach((arr,k)=>{
+    const med=median(arr.map(r=>r._yenkg));
+    stats.push({mat:k,n:arr.length,med,min:Math.min(...arr.map(r=>r._yenkg)),max:Math.max(...arr.map(r=>r._yenkg)),judged:arr.length>=minN});
+    if(arr.length>=minN) arr.forEach(r=>{ if(r._yenkg>med*ratio||r._yenkg<med/ratio) flags.add(r); });
+  });
+  return {stats:stats.sort((a,b)=>b.n-a.n),flags};
+}
+</script>
+
+<script>
+// ---- UI ----
+let ALL=[],sortKey=null,sortDir=1,FLAGS=new Set();
+const $=id=>document.getElementById(id);
+const COLS=[['_file','元ファイル'],['客先','客先'],['図番','図番'],['品名','品名'],['材質','材質'],['表面処理','表面処理'],['材料形状','材料形状'],['_size','サイズ(mm)'],['加工','加工'],['_steps','工程'],['_重さ(g)','重さ(g)','n'],['材料','材料'],['_材料価格(円)','材料価格(円)','n'],['_yenkg','円/kg','n']];
+const fmt=(v,k)=>v==null||v===''?'':(typeof v==='number'?(k==='_yenkg'?Math.round(v).toLocaleString():v.toLocaleString(undefined,{maximumFractionDigits:2})):v);
+
+async function addFiles(files){
+  for(const f of files){
+    try{ const txt=decodeBuf(await f.arrayBuffer()); const rows=/\.json$/i.test(f.name)?parseJsonText(txt,f.name):parseText(txt,f.name); ALL.push(...rows); }
+    catch(e){ alert(f.name+' を読み込めませんでした: '+e.message); }
+  }
+  render();
+}
+function el(tag,props,...kids){ const e=document.createElement(tag); Object.assign(e,props||{}); kids.forEach(k=>e.append(k)); return e; }
+
+function bars(title,rows,key){
+  const data=countBy(rows,key).slice(0,8), max=data.length?data[0][1]:1;
+  const c=el('div',{className:'card'},el('h2',{textContent:title}));
+  if(!data.length) c.append(el('div',{className:'note',textContent:'データなし'}));
+  data.forEach(([k,n])=>{
+    const bar=el('div',{className:'bar'}); bar.style.width=(n/max*100)+'%';
+    c.append(el('div',{className:'barrow'},el('div',{className:'lab',textContent:k,title:k}),el('div',{},bar),el('div',{textContent:n})));
+  });
+  return c;
+}
+function visible(){
+  const q=$('q')?$('q').value.trim().toLowerCase():'';
+  const sel=['客先','材質','加工','表面処理'].map(k=>[k,$('f_'+k)?$('f_'+k).value:'']);
+  let v=ALL.filter(r=>{
+    if(q && !Object.values(r).join(' ').toLowerCase().includes(q)) return false;
+    return sel.every(([k,val])=>!val||(r[k]||'(未記入)')===val);
+  });
+  if(sortKey){ v=[...v].sort((a,b)=>{ const x=a[sortKey],y=b[sortKey]; if(x==null||x==='') return 1; if(y==null||y==='') return -1; return (typeof x==='number'?x-y:String(x).localeCompare(String(y),'ja'))*sortDir; }); }
+  return v;
+}
+// 既知列に無い項目(将来追加された列)を自動で末尾に表示する
+const KNOWN=new Set(['客先','図番','品名','材質','表面処理','材料形状','サイズ1','サイズ2','サイズ3','加工','材料','重さ(g)','材料価格(円)']);
+function extraCols(){
+  const s=[];
+  ALL.forEach(r=>Object.keys(r).forEach(k=>{ if(k[0]!=='_'&&!KNOWN.has(k)&&!/^工程\d+$/.test(k)&&k!==''&&!s.includes(k)) s.push(k); }));
+  return s.map(k=>[k,k]);
+}
+function render(){
+  const rows=visible();
+  const o=findOutliers(ALL); FLAGS=o.flags;
+  // KPI
+  const sumP=rows.reduce((s,r)=>s+(r['_材料価格(円)']||0),0), sumW=rows.reduce((s,r)=>s+(r['_重さ(g)']||0),0);
+  $('kpis').replaceChildren(...[['図面数',rows.length+' / '+ALL.length],['材料価格 合計',Math.round(sumP).toLocaleString()+' 円'],['総重量',(sumW/1000).toFixed(2)+' kg'],['円/kg 外れ値',o.flags.size+' 件'],['サイズ順 不正',ALL.filter(r=>r._sizeNG).length+' 件']].map(([l,v])=>el('div',{className:'kpi'},el('b',{textContent:v}),el('span',{textContent:l}))));
+  // charts
+  $('charts').replaceChildren(bars('客先別 件数',rows,'客先'),bars('材質別 件数',rows,'材質'),bars('加工別 件数',rows,'加工'),bars('表面処理別 件数',rows,'表面処理'),bars('材料形状別 件数',rows,'材料形状'),bars('材料(仕入区分)別 件数',rows,'材料'));
+  // outliers
+  const ob=$('outliers');
+  if(!o.stats.length) ob.textContent='データなし';
+  else{
+    const t=el('table');
+    t.append(el('tr',{},...['材質','件数','中央値 円/kg','最小','最大','判定'].map(h=>el('th',{textContent:h}))));
+    o.stats.forEach(s=>t.append(el('tr',{},el('td',{textContent:s.mat}),el('td',{className:'n',textContent:s.n}),el('td',{className:'n',textContent:Math.round(s.med).toLocaleString()}),el('td',{className:'n',textContent:Math.round(s.min).toLocaleString()}),el('td',{className:'n',textContent:Math.round(s.max).toLocaleString()}),el('td',{textContent:s.judged?'判定済み(中央値の1.5倍超/未満を警告)':'3件未満のため判定不可',className:s.judged?'':'note'}))));
+    ob.replaceChildren(t);
+  }
+  // scatter
+  const pts=rows.filter(r=>r['_重さ(g)']!=null&&r['_材料価格(円)']!=null);
+  const W=520,H=220,P=36; const sc=$('scatter');
+  if(pts.length<1){ sc.textContent='データなし'; } else {
+    const mx=Math.max(...pts.map(r=>r['_重さ(g)']),1), my=Math.max(...pts.map(r=>r['_材料価格(円)']),1);
+    let svg=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px"><line x1="${P}" y1="${H-P}" x2="${W-8}" y2="${H-P}" stroke="currentColor" opacity=".3"/><line x1="${P}" y1="8" x2="${P}" y2="${H-P}" stroke="currentColor" opacity=".3"/><text x="${W-8}" y="${H-8}" text-anchor="end">重さ(g) 最大 ${Math.round(mx).toLocaleString()}</text><text x="${P}" y="12">価格(円) 最大 ${Math.round(my).toLocaleString()}</text>`;
+    pts.forEach(r=>{ const x=P+(r['_重さ(g)']/mx)*(W-P-16), y=H-P-(r['_材料価格(円)']/my)*(H-P-20); svg+=`<circle cx="${x}" cy="${y}" r="4" fill="${FLAGS.has(r)?'var(--warn)':'var(--acc)'}" opacity=".8"/>`; });
+    sc.innerHTML=svg+'</svg>';
+  }
+  // filters(初回/データ変化時のみ作り直し)
+  if(!$('q')||$('q').dataset.n!=String(ALL.length)){
+    const f=$('filters'); const keep=$('q')?$('q').value:'';
+    f.replaceChildren(el('input',{id:'q',placeholder:'検索(図番・品名・客先 など)',value:keep,oninput:render}));
+    $('q').dataset.n=ALL.length;
+    ['客先','材質','加工','表面処理'].forEach(k=>{
+      const s=el('select',{id:'f_'+k,onchange:render},el('option',{value:'',textContent:k+': すべて'}));
+      countBy(ALL,k).forEach(([v])=>s.append(el('option',{value:v,textContent:v})));
+      f.append(s);
+    });
+  }
+  // table
+  const t=$('tbl'); const head=el('tr');
+  const SHOW=COLS.concat(extraCols());
+  SHOW.forEach(([k,l,n])=>head.append(el('th',{className:n||'',textContent:l+(sortKey===k?(sortDir>0?' ▲':' ▼'):''),onclick:()=>{ sortDir=(sortKey===k)?-sortDir:1; sortKey=k; render(); }})));
+  t.replaceChildren(head);
+  rows.forEach(r=>{ const tr=el('tr',{className:(FLAGS.has(r)||r._sizeNG)?'flag':''}); SHOW.forEach(([k,,n])=>tr.append(el('td',{className:n||'',textContent:fmt(r[k],k)}))); t.append(tr); });
+  if(!rows.length) t.append(el('tr',{},el('td',{colSpan:SHOW.length,className:'note',textContent:'表示するデータがありません'})));
+  $('info').textContent=ALL.length?`${ALL.length}件読み込み済み(薄赤の行 = 円/kgが材質中央値から大きく外れた図面、またはサイズが小さい順でない図面)`:'JSON/TXT/CSV(タブ・カンマ区切り、UTF-8/Shift-JIS)を複数まとめて読み込めます';
+}
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=e=>{ addFiles(e.target.files); e.target.value=''; };
+$('clear').onclick=()=>{ ALL=[]; sortKey=null; const f=$('filters'); f.replaceChildren(); render(); };
+$('demo').onclick=()=>{ const t='客先\t図番\t品名\t材質\t表面処理\t材料形状\tサイズ1\tサイズ2\tサイズ3\t加工\t工程1\t工程2\t工程3\t工程4\t工程5\t工程6\t重さ(g)\t材料\t材料価格(円)\nパナソニック株式会社インダストリアルソリューションズ社\tAB010\t心出し治具\tSS400\t黒染\tブロック\t11\t100\t250\tフライス\t材料\tフライス\tメッキ\t送料\t検査\t\t2158.75\t6F\t2500\n'; ALL.push(...parseText(t,'AB010.txt')); render(); };
+$('export').onclick=()=>{
+  const rows=visible(); const keys=['_file','客先','図番','品名','材質','表面処理','材料形状','サイズ1','サイズ2','サイズ3','加工','_steps','重さ(g)','材料','材料価格(円)'].concat(extraCols().map(c=>c[0]));
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const csv='﻿'+[keys.join(',')].concat(rows.map(r=>keys.map(k=>q(r[k])).join(','))).join('\r\n');
+  const a=el('a',{href:URL.createObjectURL(new Blob([csv],{type:'text/csv'})),download:'見積一覧.csv'}); a.click();
+};
+const dz=$('drop');
+['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('over');}));
+dz.addEventListener('drop',e=>addFiles(e.dataTransfer.files));
+render();
+</script>
+</body>
+</html>

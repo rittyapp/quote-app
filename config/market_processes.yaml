@@ -1,0 +1,146 @@
+version: 1
+# 図面・見積書のテキストから工程を抽出するための辞書。
+# 取引先別工程分類.xlsx の列名と key を対応させている。
+processes:
+  - key: milling
+    label: フライス
+    keywords: ["フライス", "マシニング", "エンドミル", "6F", "6面", "4F", "4側面", "4面", "2F", "2面", "面加工", "面加エ"]
+  - key: turning
+    label: 旋盤
+    keywords: ["旋盤", "NC旋盤", "ターレット", "旋削"]
+  - key: grinding
+    label: 研削
+    keywords: ["研削", "研磨", "ミガキ", "ミ力キ", "平面研磨", "円筒研磨", "ラップ"]
+  - key: cutting
+    label: 切断
+    keywords: ["切断", "切板", "レーザー", "レーザ", "ノコ", "ソー", "ウォータージェット"]
+  - key: edm
+    label: 放電
+    keywords: ["放電", "形彫", "型彫"]
+  - key: wire
+    label: ワイヤー
+    keywords: ["ワイヤー", "ワイヤカット", "ワイヤ放電"]
+  - key: welding
+    label: 溶接
+    keywords: ["溶接", "溶着", "TIG", "アルゴン", "半田", "ロウ付"]
+  - key: resin_cut
+    label: 樹脂加工
+    keywords: ["樹脂加工", "樹脂", "プラスチック", "POM", "MCナイロン", "MC901", "MC703", "MC501", "PEEK", "PTFE", "ジュラコン", "塩ビ", "PVC", "アクリル", "PET", "ABS", "PPS"]
+  - key: sheet_metal
+    label: 板金
+    keywords: ["板金", "曲げ", "折り曲げ", "絞り"]
+  - key: press
+    label: プレス
+    keywords: ["プレス", "打ち抜き", "打抜"]
+  - key: assembly
+    label: 組立
+    keywords: ["組立", "組付け", "アッセンブリ", "セット組"]
+  - key: plating
+    label: メッキ
+    keywords: ["メッキ", "鍍金", "ニッケル", "クロム", "亜鉛", "三価", "黒染", "ユニクロ", "錫"]
+  - key: anodizing
+    label: アルマイト
+    keywords: ["アルマイト", "アルハイス", "硬質アルマイト", "陽極"]
+  - key: heat_treatment
+    label: 熱処理
+    keywords: ["熱処理", "焼入", "焼入れ", "焼戻", "調質", "窒化", "浸炭", "高周波", "焼鈍"]
+  - key: hardening
+    label: 焼入れ
+    keywords: ["焼入", "焼入れ", "HRC", "硬度"]
+  - key: coating
+    label: 塗装
+    keywords: ["塗装", "粉体塗装", "カチオン", "塗り"]
+
+# market の工程キー → 既存の正規値（estimate_rules の process_main / processes.yaml の code）
+# 新しい体系を増やさない。集計・照会ではこの対応で既存コードへ寄せる。
+process_map:
+  milling:       {process_main: mill,         process_code: MILL}
+  turning:       {process_main: lathe,        process_code: LATHE}
+  grinding:      {process_main: grind,        process_code: GRIND_FLAT}
+  cutting:       {process_main: sheet_cut,    process_code: CUT}
+  edm:           {process_main: other,        process_code: EDM}
+  wire:          {process_main: other,        process_code: WEDM}
+  welding:       {process_main: other,        process_code: WELD}
+  resin_cut:     {process_main: resin,        process_code: RESIN_MACHINING}
+  sheet_metal:   {process_main: sheet_bend,   process_code: SHEET_BEND}   # 2026-10-30: 板金は曲げが基本(曲げ無しは sheet_flat)
+  press:         {process_main: other,        process_code: null}
+  assembly:      {process_main: assembly,     process_code: ASSEMBLY}
+  plating:       {process_main: other,        process_code: PLATING}
+  anodizing:     {process_main: other,        process_code: PLATING}
+  heat_treatment: {process_main: other,       process_code: HT_QUENCH}
+  hardening:     {process_main: other,        process_code: HT_QUENCH}
+  coating:       {process_main: other,        process_code: PLATING}
+
+# market の材質キー → materials.yaml の正規 grade（代表値。詳細不明なら代表で持つ）
+material_map:
+  aluminum:  {grade: A5052}
+  stainless: {grade: SUS304}
+  steel:     {grade: null}
+  copper:    {grade: C3604}
+  resin:     {grade: null}
+  rubber:    {grade: null}
+  carbide:   {grade: 超硬}
+
+# market の価格範囲 → 実績入力の工程名（actuals.PROCESSES）に寄せる
+# 工程名は actuals.PROCESSES の正規値だけ。加工のみは工程キー(milling等)で表すため null。
+scope_map:
+  turnkey:            加工一式(材料込み)
+  material_machining: 加工一式(材料込み)
+  machining_only:     null
+  material_only:      材料
+  surface_only:       メッキ・表面処理
+  heat_only:          熱処理
+  coating_only:       メッキ・表面処理
+  unknown:            null
+
+materials:
+  - key: aluminum
+    label: アルミ
+    keywords: ["アルミ", "アル三", "A5052", "A6061", "A7075", "5052", "6061", "7075", "2017", "アルハイス", "52S", "YH52", "YH75", "17S"]   # 白銅のアルミ材名(2026-10-30)
+  - key: stainless
+    label: ステンレス
+    keywords: ["ステンレス", "SUS304", "SUS303", "SUS316", "SUS430", "SUS440", "SUS", "304"]
+  - key: steel
+    label: 鋼
+    keywords: ["SS400", "S45C", "S50C", "SCM435", "SCM440", "SKD11", "SKD61", "SKS3", "SKH", "鋼", "SS"]
+  - key: copper
+    label: 銅
+    keywords: ["銅", "タフピッチ", "C1100", "C3604", "真鍮", "黄銅"]
+  - key: resin
+    label: 樹脂
+    keywords: ["樹脂", "POM", "MCナイロン", "MC901", "MC703", "MC501", "PEEK", "PTFE", "ジュラコン", "塩ビ", "PVC", "アクリル", "PET", "ABS", "PPS", "ナイロン"]
+  - key: rubber
+    label: ゴム
+    keywords: ["ゴム", "ウレタン", "シリコン", "NBR", "EPDM"]
+  - key: carbide
+    label: 超硬
+    keywords: ["超硬", "超硬合金", "タングステン"]
+
+# 価格範囲の判定に使う。上から順に評価する。
+scope_order:
+  - turnkey
+  - material_machining
+  - machining_only
+  - material_only
+  - surface_only
+  - heat_only
+  - coating_only
+  - unknown
+
+scope_labels:
+  turnkey: 全加工込み
+  material_machining: 材料+加工(処理なし)
+  machining_only: 加工のみ(処理なし)
+  material_only: 材料のみ
+  surface_only: メッキのみ
+  heat_only: 熱処理のみ
+  coating_only: 塗装のみ
+  unknown: 不明
+
+# 基本相場に入れない工程（処理費は別枠）
+exclude_from_base:
+  - plating
+  - anodizing
+  - heat_treatment
+  - hardening
+  - coating

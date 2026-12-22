@@ -1,0 +1,5 @@
+# 「自動入力の準備」(テックス入力用 JSON)の設定。見積アプリの「補正値」画面から保存
+open_folder: true
+unit: 個
+remark: ''
+machining_to: 外注費単価

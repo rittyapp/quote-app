@@ -1,0 +1,92 @@
+# 材質マスタ: 比重と基準単価  v0.3  as_of 2026-10-21
+#
+# base_price_yen_per_kg = 材料価格式の「基準単価」= 【問屋・市況レベル(大口・黒皮/定尺)】の 円/kg。
+#   小口で買う割高分は k2(material_pricing.yaml の重量帯)、仕上げ状態(6F等)の割高分は k1(supply_forms.yaml)で掛ける。
+#   → すべての材質で「同じ物差し(問屋レベル)」にそろえることが一貫性のルール(v0.3で統一)。
+# source の書き方:
+#   JMD/ORORU/TOKYOSTEEL = 出典あり(docs/MARKET_RESEARCH.md)
+#   general = 出典で数値を確認できず、一般的な相場感から置いた推定値(要確認。補正値で吸収してよい)
+# 比重(density)は一般値。材料証明書があればそちらを優先。SS400=7.85 は実サンプル(AB010)で検証済み。
+
+market:
+  as_of: 2026-10-21
+  market_factor: 1.0      # k3: 市況係数。基準日からの相場変動を月次で更新(例: 今月/基準月)
+  sources:
+    - {id: JMD,    name: 日刊鉄鋼新聞 最新市場価格 (問屋仲間相場・置き場渡し), url: "https://www.japanmetaldaily.com/list/market/details", as_of: 2026-10-21}
+    - {id: ORORU,  name: オロル(株) ステンレス材別単価FAQ (弊社調べ・目安),     url: "https://ororu-inc.co.jp/faq/", as_of: 2026-08-25}
+    - {id: TOKYOSTEEL, name: 東京製鐵 2026年11月販売価格表 (メーカー建値),      url: "https://www.tokyosteel.co.jp/assets/docs/salesprice/kenzai.pdf", as_of: 2026-10-19}
+
+materials:
+  # ---- 鉄鋼 ----
+  SS400:  {density: 7.85, base_price_yen_per_kg: 135,  range: {low: 133, typical: 135, high: 136}, source: "JMD 厚板16-25mm 東京 133-136千円/t"}
+  S45C:   {density: 7.85, base_price_yen_per_kg: 205,  range: {low: 200, typical: 205, high: 210}, source: "JMD 機械構造用炭素鋼 40mm棒 200-210千円/t"}
+  S50C:   {density: 7.85, base_price_yen_per_kg: 205,  source: "S45C相場を適用(同系統)"}
+  SCM435: {density: 7.85, base_price_yen_per_kg: 260,  source: "general(S45C×約1.25。合金鋼の一般的な価格差)"}
+  SCM440: {density: 7.85, base_price_yen_per_kg: 260,  source: "general(S45C×約1.25)"}
+  SKS3:   {density: 7.85, base_price_yen_per_kg: 600,  source: "general(合金工具鋼。要確認)"}
+  SKD11:  {density: 7.70, base_price_yen_per_kg: 950,  source: "general(冷間ダイス鋼。要確認)"}
+  SKD61:  {density: 7.80, base_price_yen_per_kg: 900,  source: "general(熱間ダイス鋼。要確認)"}
+  # ---- ステンレス(v0.3: 問屋レベルにそろえた。ORORUの小売目安は range に残す) ----
+  SUS303: {density: 7.93, base_price_yen_per_kg: 700,  range: {low: 750, typical: 850, high: 950}, source: "JMD SUS304冷延620千円/t + 快削材分を上乗せ(general)。range=ORORU小売目安(SUS304値)"}
+  SUS304: {density: 7.93, base_price_yen_per_kg: 650,  range: {low: 750, typical: 850, high: 950}, wholesale_ref: 620, source: "JMD 冷延SUS304 2.0mm 620千円/t(問屋)。range=ORORU小売目安"}
+  SUS316: {density: 7.98, base_price_yen_per_kg: 1000, range: {low: 1150, typical: 1350, high: 1550}, source: "general(SUS304問屋×約1.55=ORORU小売比率)。range=ORORU"}
+  SUS430: {density: 7.70, base_price_yen_per_kg: 480,  range: {low: 540, typical: 665, high: 790}, source: "general(SUS304問屋×約0.75=ORORU小売比率)。range=ORORU"}
+  SUS420J2: {density: 7.75, base_price_yen_per_kg: 600, range: {low: 700, typical: 800, high: 900}, source: "general(ORORU小売比率から)。range=ORORU"}
+  SUS440C: {density: 7.70, base_price_yen_per_kg: 1100, source: "general(マルテンサイト系高炭素。要確認)"}
+  # ---- アルミ・銅 ----
+  A5052:  {density: 2.68, base_price_yen_per_kg: 1360, source: "JMD アルミ合金板 A5052P 東京 1,360円/kg"}
+  A6061:  {density: 2.70, base_price_yen_per_kg: 1360, source: "A5052P相場を適用(provisional)"}
+  A6063:  {density: 2.70, base_price_yen_per_kg: 1180, source: "JMD アルミ合金形 A6063 1,180円/kg"}
+  A2017:  {density: 2.79, base_price_yen_per_kg: 1500, source: "general(A5052×約1.1)"}
+  A7075:  {density: 2.80, base_price_yen_per_kg: 2200, source: "general(A5052×約1.6)"}
+  C3604:  {density: 8.50, base_price_yen_per_kg: 1850, range: {low: 1841, typical: 1850, high: 1860}, source: "JMD 黄銅丸棒25mm"}
+  銅タングステン: {density: 15.0, base_price_yen_per_kg: 25000, source: "general(放電電極用CuW。比重は組成で14〜17。要確認)"}
+  超硬:   {density: 14.8, base_price_yen_per_kg: 15000, source: "general(WC-Co G5相当の素材棒。要確認)"}
+  # ---- 樹脂・ゴム(板・棒の問屋レベル推定。すべて general) ----
+  POM:        {density: 1.41, base_price_yen_per_kg: 1100, source: general}
+  MCナイロン: {density: 1.15, base_price_yen_per_kg: 1300, source: general}
+  PEEK:       {density: 1.32, base_price_yen_per_kg: 16000, source: general}
+  PTFE:       {density: 2.16, base_price_yen_per_kg: 3500, source: general}
+  PC:         {density: 1.20, base_price_yen_per_kg: 1500, source: general}
+  アクリル:   {density: 1.19, base_price_yen_per_kg: 1100, source: general}
+  ABS:        {density: 1.05, base_price_yen_per_kg: 900,  source: general}
+  PPS:        {density: 1.35, base_price_yen_per_kg: 6000, source: general}
+  塩ビ:       {density: 1.40, base_price_yen_per_kg: 1500, source: "general(帯電防止・透明グレードは k1/補正で上乗せ)"}
+  シリコンゴム: {density: 1.20, base_price_yen_per_kg: 3000, source: general}
+  PET:        {density: 1.38, base_price_yen_per_kg: 1200, source: "general(2026-10-30 追加。要確認)"}
+
+# 材質の表記ゆれ(正規化用)
+aliases:
+  SS400: [SS400, "SS-400", SS41, 一般構造用圧延鋼材, 一般構造用鋼]
+  S45C:  [S45C, "S45C-D", "S45C(調質)", S45C相当, 機械構造用炭素鋼, "S45C or S50C", "S45CorS50C"]
+  S50C:  [S50C]
+  SCM435: [SCM435, "SCM-435"]
+  SCM440: [SCM440, "SCM-440"]
+  SKS3:  [SKS3, "SKS-3", SKS93]
+  SKD11: [SKD11, "SKD-11", DC11, SLD]
+  SKD61: [SKD61, "SKD-61", DH31]
+  SUS303: [SUS303, "SUS-303", ステンレス303]
+  SUS304: [SUS304, "SUS-304", ステンレス304, SUS304L, "SUS304(2B)"]
+  SUS316: [SUS316, "SUS-316", SUS316L, ステンレス316]
+  SUS430: [SUS430]
+  SUS420J2: [SUS420J2, "SUS-420J2"]
+  SUS440C: [SUS440C, "SUS-440C"]
+  A5052: [A5052, "A-5052", AL5052, アルミ5052, A5052P, "A5052-H34", 52S, YH52, "YH52切板", "52S切板"]   # 52S=5052の旧称、YH52=白銅の5052系(2026-10-30)
+  A6061: [A6061, "A-6061", AL6061, アルミ6061, "A6061-T6"]
+  A6063: [A6063]
+  A2017: [A2017, ジュラルミン, "A2017-T4", 17S, "17S切板"]
+  A7075: [A7075, 超々ジュラルミン, "A7075-T6", YH75, "YH75切板"]   # YH75=白銅の高強度アルミ。単価(約4,000円/kg)から7075系と判断(2026-10-30。白銅の資料で未確認)
+  C3604: [C3604, 快削黄銅, 真鍮, 黄銅, BsBM]
+  銅タングステン: [銅タングステン, CuW, "Cu-W", タングステン銅]
+  超硬: [超硬, 超硬合金, WC, "超硬(G5相当)", G5]
+  POM: [POM, ジュラコン, ポリアセタール, デルリン, ジュラコンM90, "POM(白)", "POM(黒)"]
+  MCナイロン: [MCナイロン, MC901, MC501, 'MCナイロン', ナイロン, "MC(青)", MC青]
+  PEEK: [PEEK, ピーク]
+  PTFE: [PTFE, テフロン, フッ素樹脂]
+  PC: [PC, ポリカーボネート, ポリカ]
+  アクリル: [アクリル, PMMA]
+  ABS: [ABS]
+  PPS: [PPS]
+  塩ビ: [塩ビ, PVC, 塩化ビニル, 透明塩ビ, 帯電防止透明塩ビ, 帯電防止塩ビ]
+  PET: [PET, ポリエステル, "PET樹脂"]
+  シリコンゴム: [シリコンゴム, シリコーンゴム, シリコンゴム板, シリコーン]

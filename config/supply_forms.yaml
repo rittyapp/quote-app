@@ -1,0 +1,241 @@
+# 仕入れ材料区分(TXTの「材料」列の正規値)  v0.2  2026-10-21
+#
+# 「材料」列 = 材料をどんな形・どこまで仕上がった状態で買うか(例: 6F)。
+# 図面には書かれていない。見積担当が決める項目なので、システムは §selection_rules で「提案」し、
+# 低信頼なら NEEDS_REVIEW にする。
+#
+# verified: 出典で定義を確認できたもの(source に記載) / general: 業界一般知識(要確認) / user: ユーザー申告
+# k1 (仕入区分係数) = 基準単価(円/kg)に掛ける補正値1。
+#   null = 未設定(→ 材料価格は計算せず NEEDS_INPUT)。tools/calibrate_material.py で過去実績から決める。
+#   status: provisional = 少数データからの仮値 / calibrated = 十分な実績で校正済み
+#           rule = 見積ルール(2026.10-r1)で一貫性のために置いた値。6F=5.36(実績)を基準に『仕上げ面が多いほど高い』順で設定
+#   cut_fee_yen: 切断賃(1個)。切断系の区分のみ
+
+meta:
+  note: "k1 は『仕入区分に含まれる加工(切断・フライス・研磨)の分を、基準の黒皮材 円/kg に対して何倍で買っているか』"
+  base_form: HOT_CUT   # k1=1.0 の基準(熱間・黒皮・切断のみ)
+
+forms:
+  # ---------------- 角物(フラットバー・板・ブロック) ----------------
+  - code: HOT_CUT
+    label: 熱間 切断
+    aliases: [黒皮, 黒皮切断, 熱間, 熱間切断, 熱間FB切断, 切断, 切断品, ブランク, 切板, 黒皮材]
+    system: 熱間圧延
+    shape: flat
+    finish: [バンドソー切断]
+    verified: general
+    k1: {value: 1.0, status: provisional}
+    note: 基準。肌は黒皮(ミルスケール)のまま。取り代を大きく見る必要あり
+
+  - code: HOT_2F
+    label: 熱間 2F
+    aliases: [熱2F, 熱間2F, 熱間FB2F, 熱間フラットバー2F, 2F]
+    system: 熱間圧延
+    shape: flat
+    finish: [上下面フライス]
+    verified: verified
+    source: ミスミ「SS400フリープレート」(2Fは上下面のみフライス、側面は切断面/素材肌)
+    k1: {value: 1.0, status: rule}   # r6: 材料分だけ。フライス賃は mill_faces×material_pricing.yaml mill_fee
+    mill_faces: [TB]   # TB=上下面 WS=長い側面 LS=端面  
+
+  - code: HOT_4F
+    label: 熱間 4F
+    aliases: [熱4F, 熱間4F, 熱間FB4F, 熱間フラットバー4F, 4F]
+    system: 熱間圧延
+    shape: flat
+    finish: [側面フライス]
+    verified: verified
+    source: ミスミ「SS400フリープレート」(4Fは側面のみフライス、上下面は素材肌)
+    k1: {value: 1.0, status: rule}   # r6: 材料分だけ。フライス賃は mill_faces×material_pricing.yaml mill_fee
+    mill_faces: [WS, LS]   # TB=上下面 WS=長い側面 LS=端面  
+
+  - code: HOT_6F
+    label: 熱間 6F
+    aliases: [熱6F, 熱間6F, 熱間FB6F, 熱間フラットバー6F, 6F, 6面フライス, 6面フライス材, 6面削り]
+    system: 熱間圧延
+    shape: flat
+    finish: [6面フライス]
+    verified: verified
+    source: ミスミ「SS400フリープレート」(6Fは6面すべてフライス仕上げ)
+    # 旧: AB010 の材料価格2,500円(根拠なし・ユーザー確認 2026-10-22)から k1=5.36 と逆算していた → 廃止
+    # 新(r6): 材料(k1=1.0)+ 6面のフライス賃。実績 松本商店 2024-01 S50C 6F 15×130×240 16個 @2,600 で校正
+    k1: {value: 1.0, status: rule}   # r6: 材料分だけ。フライス賃は mill_faces×material_pricing.yaml mill_fee
+    mill_faces: [TB, WS, LS]   # TB=上下面 WS=長い側面 LS=端面  (旧 k1 5.36 は根拠の無い材料価格2,500円からの逆算だったので廃止 2026-10-22)
+    note: 「6F」とだけ書かれた場合は熱間として扱い、冷間なら『冷6F』と書く運用を推奨
+
+  - code: COLD_CUT
+    label: 冷間 切断
+    aliases: [冷間, 冷間切断, 冷間FB切断, 冷間フラットバー切断, 冷間フラットバー, 冷間FB, 冷間平鋼]
+    system: 冷間引抜
+    shape: flat
+    finish: [バンドソー切断]
+    verified: user
+    k1: {value: 1.3, status: rule}
+    note: 冷間引抜フラットバー。熱間より寸法精度が良く、黒皮が無い(一般知識・要確認)
+
+  - code: COLD_2F
+    label: 冷間 2F
+    aliases: [冷2F, 冷間2F, 冷間FB2F, 冷間フラットバー2Fフライス, 冷間フラットバー2F]
+    system: 冷間引抜
+    shape: flat
+    finish: [上下面フライス]
+    verified: user
+    k1: {value: 1.3, status: rule}   # r6: 材料分だけ。フライス賃は mill_faces×material_pricing.yaml mill_fee
+    mill_faces: [TB]   # TB=上下面 WS=長い側面 LS=端面  
+
+  - code: COLD_4F
+    label: 冷間 4F
+    aliases: [冷4F, 冷間4F, 冷間FB4F]
+    system: 冷間引抜
+    shape: flat
+    finish: [側面フライス]
+    verified: general
+    k1: {value: 1.3, status: rule}   # r6: 材料分だけ。フライス賃は mill_faces×material_pricing.yaml mill_fee
+    mill_faces: [WS, LS]   # TB=上下面 WS=長い側面 LS=端面  
+
+  - code: COLD_6F
+    label: 冷間 6F
+    aliases: [冷6F, 冷間6F, 冷間FB6F]
+    system: 冷間引抜
+    shape: flat
+    finish: [6面フライス]
+    verified: general
+    k1: {value: 1.3, status: rule}   # r6: 材料分だけ。フライス賃は mill_faces×material_pricing.yaml mill_fee
+    mill_faces: [TB, WS, LS]   # TB=上下面 WS=長い側面 LS=端面  
+
+  - code: PRECISION_CUT_6F
+    label: 6F相当(精密切断)
+    aliases: [6F相当, 精密切断, 精密切断品]
+    system: 熱間圧延
+    shape: flat
+    finish: [上下面フライス, 幅フライス, 長さ精密切断]
+    verified: verified
+    source: ミスミ(6F相当品=上下面と幅をフライス、長さは精密切断。直角度を除き6F相当の精度)
+    k1: {value: 1.0, status: rule}   # r6: 材料分だけ。フライス賃は mill_faces×material_pricing.yaml mill_fee
+    mill_faces: [TB, WS]   # TB=上下面 WS=長い側面 LS=端面  (長さは精密切断)
+
+  - code: GRIND_4F2RG
+    label: 4F+上下ロータリ研磨
+    aliases: [4F2RG, ロータリ研磨, ロータリー研磨]
+    system: 熱間圧延
+    shape: flat
+    finish: [側面フライス, 上下面ロータリ研磨]
+    verified: verified
+    source: ミスミ(研磨系の品目コード 4F2RG)
+    k1: {value: 5.9, status: rule}   # r7: 6.9→5.9 材料屋DB プレートワークス 6F+厚み研磨 5件(実績/計算 中央値0.85) に合わせて同じ比率
+
+  - code: GRIND_4F2G
+    label: 4F+上下サーフェス研磨
+    aliases: [4F2G, サーフェス研磨, 平面研磨, 上下研磨]
+    system: 熱間圧延
+    shape: flat
+    finish: [側面フライス, 上下面サーフェス研磨]
+    verified: verified
+    source: ミスミ(研磨系の品目コード 4F2G)
+    k1: {value: 6.4, status: rule}   # r7: 7.5→6.4 材料屋DB プレートワークス 6F+厚み研磨 5件(実績/計算 中央値0.85)
+
+  - code: GRIND_6G
+    label: 6面サーフェス研磨
+    aliases: [6G, 6面研磨, 6面研削]
+    system: 熱間圧延
+    shape: flat
+    finish: [6面サーフェス研磨]
+    verified: verified
+    source: ミスミ(研磨系の品目コード 6G)
+    k1: {value: 8.0, status: rule}   # r7: 9.4→8.0 材料屋DB プレートワークス 6F+厚み研磨 5件(実績/計算 中央値0.85) に合わせて同じ比率
+
+  # ---------------- 丸物(丸棒・シャフト) ----------------
+  - code: ROUND_BLACK
+    label: 丸棒 黒皮
+    aliases: [黒皮丸棒, 丸棒, 熱間丸棒, 黒皮材(丸)]
+    system: 熱間圧延
+    shape: round
+    finish: [切断]
+    verified: general
+    k1: {value: 1.0, status: rule}
+
+  - code: ROUND_PEELED
+    label: 丸棒 皮むき
+    aliases: [皮むき, 皮剥き, 皮削り, ピーリング, SF材]
+    system: 熱間圧延
+    shape: round
+    finish: [切削で黒皮除去]
+    verified: general
+    k1: {value: 1.2, status: rule}
+
+  - code: ROUND_MIGAKI
+    label: ミガキ棒(冷間引抜 h9)
+    aliases: [ミガキ, みがき, 磨き, 磨き棒, 磨き棒鋼, ミガキ材, みがき棒, h9, h9材, 9h, 9h材, 冷間引抜丸棒]
+    system: 冷間引抜
+    shape: round
+    finish: [冷間引抜]
+    tolerance: h9
+    ra: 6.3
+    verified: verified
+    source: ミスミ回転軸カタログ(h9=みがき棒、表面粗度6.3、h9は6.1〜10mmで0〜-0.036mm)
+    k1: {value: 1.3, status: rule}
+
+  - code: ROUND_GROUND_H7
+    label: 研磨棒 h7(7h材)
+    aliases: [7h, 7h材, h7, h7材, 7H, 7H材, 研磨棒, 研磨棒鋼, 精密ロッド, シャフト材, 研削棒]
+    system: 冷間引抜+研磨
+    shape: round
+    finish: [研磨]
+    tolerance: h7
+    ra: 1.6
+    verified: verified
+    source: ミスミ回転軸カタログ(h7=研磨棒、表面粗度1.6、h7は6.1〜10mmで0〜-0.015mm)
+    note: 業界では「7h材」と呼ぶが、公差記号の正式表記は h7(軸用は小文字)
+    k1: {value: 2.2, status: rule}
+
+  - code: ROUND_GROUND_G6
+    label: 研磨棒 g6
+    aliases: [g6, g6材, 6g材]
+    system: 冷間引抜+研磨
+    shape: round
+    finish: [研磨]
+    tolerance: g6
+    ra: 1.6
+    verified: verified
+    source: ミスミ回転軸カタログ(g6=研磨棒)
+    k1: {value: 2.5, status: rule}
+
+  # ---------------- その他の形状 ----------------
+  - {code: HEX_BAR,    label: 六角棒,     aliases: [六角, 六角材, 六角棒鋼],         system: 冷間引抜, shape: hex,    verified: general, k1: {value: 1.5, status: rule}}
+  - {code: SQUARE_BAR, label: 角棒,       aliases: [角棒, 角材, 正角, 角鋼],         system: 熱間圧延, shape: square, verified: general, k1: {value: 1.1, status: rule}}
+  - {code: PLATE,      label: 板材(定尺切板), aliases: [板, 板材, 切板(板金), 厚板, 薄板], system: 熱間圧延, shape: plate,  verified: general, k1: {value: 1.0, status: rule}}
+  - {code: PIPE,       label: 鋼管/パイプ, aliases: [パイプ, 管, 鋼管, STKM, 角パイプ, 丸パイプ], system: 鋼管, shape: pipe, verified: general, k1: {value: 1.3, status: rule}}
+  - {code: PROFILE,    label: 形鋼(アングル/チャンネル/H), aliases: [アングル, 山形鋼, チャンネル, 溝形鋼, H鋼, I形鋼, 形鋼], system: 熱間圧延, shape: profile, verified: general, k1: {value: 1.0, status: rule}}
+  - {code: EXTRUDED,   label: 押出材(アルミ形材), aliases: [押出, 押出材, アルミ形材, A6063形材, 引抜材(アルミ)], system: 押出, shape: profile, verified: general, k1: {value: 1.0, status: rule}}
+  - {code: CASTING,    label: 鋳物素材,   aliases: [鋳物, FC, FCD, 鋳造, 鋳鉄素材], system: 鋳造, shape: casting, verified: general, k1: {value: 1.5, status: rule}}
+  - {code: FORGING,    label: 鍛造素材,   aliases: [鍛造, 型鍛造, 自由鍛造], system: 鍛造, shape: casting, verified: general, k1: {value: 1.8, status: rule}}
+  - {code: PLATE_PROFILE_CUT, label: 厚板 レーザー/プラズマ切断品, aliases: [レーザー切断板, プラズマ切断, ガス切断, 溶断, 切板(レーザー)], system: 熱間圧延, shape: flat, verified: general, k1: {value: 1.5, status: rule}, note: "材料屋で外形切断済み。板厚は圧延面のまま・外周の仕上げ不要(全面Ra25程度の図面向け)"}
+  - {code: SHEET_AS_IS, label: 板(板厚そのまま切断), aliases: [切板のみ, 板切断, シート切断], system: 板, shape: sheet, verified: general, k1: {value: 1.3, status: rule}, note: "塩ビ板・ゴム板など板厚をそのまま使い外形だけ切る(見積ルール 2026.10-r1 で追加)"}
+  - {code: CUSTOMER,   label: 支給材,     aliases: [支給, 客先支給, 無償支給, 有償支給], system: 支給, shape: any, verified: general, k1: {value: 0.0, status: provisional}, note: 無償支給なら材料価格0。有償支給は別途}
+
+  # ---------------- 樹脂 ----------------
+  - {code: RESIN_PLATE, label: 樹脂 板(切板), aliases: [樹脂板, 樹脂切板, プラ板, 樹脂ブロック], system: 樹脂, shape: resin_plate, verified: general, k1: {value: 1.0, status: rule}}
+  - {code: RESIN_ROD,   label: 樹脂 丸棒,     aliases: [樹脂丸棒, プラ丸棒, 樹脂棒], system: 樹脂, shape: resin_rod, verified: general, k1: {value: 1.0, status: rule}}
+  - {code: RESIN_CAST,  label: 樹脂 注型(MCナイロン系), aliases: [注型, 注型ナイロン, キャスト], system: 樹脂, shape: resin_plate, verified: general, note: MCナイロンは注型成形品, k1: {value: 1.0, status: rule}}
+
+# ------------------------------------------------------------
+# 仕入区分の「提案」ルール(図面から決める。下書き。実績で見直すこと)
+# 上から評価し、最初に当たったものを提案。複数該当なら信頼度を下げて NEEDS_REVIEW。
+# ------------------------------------------------------------
+selection_rules:
+  - id: flat_tight_flatness
+    when: "形状=角物 かつ (平行度/平面度/直角度 の公差<=0.01 または 仕上記号G(研削))"
+    suggest: [HOT_6F, GRIND_6G]
+    note: AB010は 平行度0.005 + Ra0.8(G) → 6Fを採用(実績)。研削指示が多いなら 6G/4F2G も候補
+  - id: flat_general
+    when: "形状=角物 かつ 厳しい形状公差なし"
+    suggest: [HOT_CUT, HOT_2F]
+  - id: round_h7
+    when: "形状=丸物 かつ 外径公差がh7/g6相当(±0.01以下) かつ 追加工が少ない"
+    suggest: [ROUND_GROUND_H7]
+  - id: round_h9
+    when: "形状=丸物 かつ 外径公差がh9相当で、素材径のまま使える"
+    suggest: [ROUND_MIGAKI]
+  - id: round_default
+    when: "形状=丸物 かつ 上記以外"
+    suggest: [ROUND_PEELED, ROUND_BLACK]

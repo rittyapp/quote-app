@@ -1,0 +1,70 @@
+# GitHub に入れるのはプログラムと設定だけ(2026-12-19 ユーザー指示)。
+# 図面・見積データ・db・ログ・取引先情報などは入れない。新しいフォルダは「入れない」が既定(必要な物だけ下で ! を付けて足す)
+/*
+!/.gitignore
+!/.gitattributes
+!/app/
+!/src/
+!/tools/
+!/config/
+!/schema/
+!/docs/
+!/tests/
+!/viewer/
+!/セットアップ/
+!/boot/
+!/起動用/
+!/app.py
+!/run.py
+!/requirements.txt
+!/AGENTS.md
+!/README.md
+!/見積もり依頼.md
+!/引継ぎ.md
+!/自動見積もりアプリサーバー初期設定.zip
+!/見積アプリ常駐.bat
+# テックス自動入力(2026-12-20 NAS から統合)。プログラム・設定だけ。exe(bin)は初期設定が作る。入力・済フォルダ・ログは入れない
+!/テックス自動入力/
+/テックス自動入力/*
+!/テックス自動入力/DATA/
+/テックス自動入力/DATA/bin/
+/テックス自動入力/DATA/logs/
+/テックス自動入力/DATA/_old/
+/テックス自動入力/DATA/docs/作業指示/*.png
+!/テックス自動入力/DATA/docs/作業指示/材料番号をここから選択.png
+/テックス自動入力/DATA/docs/ROADMAP.md
+# 仕入れ見積の「読み方」だけ(読んだデータは入れない)
+!/market/
+/market/*
+# 白銅のカタログ・公式フォーマット(公開情報)。TEST・抜粋・例JSON は入れない
+!/hakudo/
+/hakudo/*
+!/hakudo/カタログCSV/
+!/hakudo/公式フォーマット/
+# 補正の設定だけ(レポートは入れない)
+!/calibration/
+/calibration/*
+!/calibration/settings.yaml
+!/calibration/README.md
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tmp
+*.log
+*.bak
+初期設定の結果_*.txt
+/tools/tray/MitsumoriTray.cs
+/tools/tray/ビルド.bat
+
+
+# 2026-12-21 ユーザー指示: 利用者に要らない物・個人/社内のデータは GitHub に入れない(開発PC・NAS には残す)
+/hakudo/カタログCSV/新しいフォルダー/
+/hakudo/公式フォーマット/format_価格傾向50件.csv
+/hakudo/公式フォーマット/貼付けExcelフォーマット.xlsx
+/market/profiles/
+/セットアップ/publish_github.ps1
+/tools/buy5_*.py
+/tools/compare_cost_actuals.py
+/tools/seed_samples.py
+/テックス自動入力/DATA/config/calibration/SEKKEI2_*.json
+/db/
