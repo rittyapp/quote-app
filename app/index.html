@@ -1677,7 +1677,7 @@ async function setupStatus(){         // 初期設定タブ: いまの状態(202
 function lanServers(l){
   const v = l && l.servers || [], me = v.find(x => x.self), el = $("#lanSrv");
   el.hidden = !me || v.length < 2;
-  el.textContent = el.hidden ? "" : `接続先: ${me.host}`;
+  el.textContent = el.hidden ? "" : me.host;
   if(l) $("#suMon").innerHTML = l.local ? '<a href="/monitor" target="_blank">常駐モニター</a>' : "常駐モニター";
 }
 async function lanLoop(){ try{ lanServers(await api("/api/servers/lan")); }catch(e){} }
