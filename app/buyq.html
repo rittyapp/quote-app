@@ -40,7 +40,7 @@ input.dirty{outline:2px solid var(--warn);outline-offset:-1px}
 tr.grp td{background:var(--grp);border-top:2px solid var(--line);font-size:13px}
 tr.grp .doc{font-weight:700;word-break:break-all}
 .badge{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap}
-.b-一致{background:var(--okbg);color:var(--ok)} .b-要確認{background:var(--warnbg);color:var(--warn)} .b-使わない{background:var(--line2);color:var(--sub)}
+.b-一致{background:var(--okbg);color:var(--ok)} .b-要確認{background:var(--warnbg);color:var(--warn)} .b-図面なし,.b-使わない{background:var(--line2);color:var(--sub)}
 .legend{display:inline-block;padding:1px 10px;border:1px solid var(--line);border-radius:5px;font-size:12px}
 .small{font-size:12px} .muted{color:var(--sub)} .warn{color:var(--warn)} .ok{color:var(--ok)} .bad{color:var(--bad)}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -78,8 +78,12 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
       <input type="file" id="file" multiple accept=".xlsx,.xlsm,.csv,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" hidden>
       <div class="small" style="margin-top:8px">Excel・CSV は見出し(図番・単価 または 金額・数量・品名・サイズ・仕入先・日付・範囲)で列を見分けます。PDF・FAX は OCR で読みます(AIは使いません。1ページ数十秒)</div></div>
   </div>
+  <div class="card" id="f5">
+    <h2>【5】仕入れ見積もり フォルダの資料</h2>
+    <div id="f5b" class="sub">数えています…</div>
+  </div>
   <div class="card">
-    <h2>取り込みの状況</h2>
+    <h2>取り込みの状況 <span class="sub" style="font-weight:400" id="dropLast"></span></h2>
     <div id="jobs" class="sub">まだありません</div>
   </div>
 </section>
@@ -88,7 +92,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <section data-p="list" hidden>
   <div class="toolbar">
     <input type="text" id="q" placeholder="検索(図番・品名・サイズ・仕入先・資料)" style="width:300px">
-    <select id="fStatus" title="状態"><option value="">状態: すべて</option><option>一致</option><option>要確認</option><option>使わない</option></select>
+    <select id="fStatus" title="状態"><option value="">状態: すべて</option><option>一致</option><option>要確認</option><option>図面なし</option><option>使わない</option></select>
     <select id="fSup" title="仕入先"><option value="">仕入先: すべて</option></select>
     <button class="primary" id="saveAll" disabled>変更をまとめて保存</button>
     <button id="ignSel" disabled>選んだ行を使わない</button>
@@ -135,7 +139,7 @@ async function api(path, body){
   const j = await r.json(); if(!r.ok || j.error) throw new Error(j.error || r.status); return j;
 }
 // ---------- タブ
-let TAB = "in";
+let TAB = "in", F5T = null;
 function showTab(t){
   TAB = t; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
   document.querySelector('[data-p="in"]').hidden = t !== "in";
@@ -143,7 +147,7 @@ function showTab(t){
   document.querySelector('[data-p="sup"]').hidden = t !== "sup";
   if(t === "rev"){ $("#fStatus").value = "要確認"; $("#fStatus").disabled = true; } else if(t === "all"){ $("#fStatus").disabled = false; if($("#fStatus").value === "要確認" && !userPickedStatus) $("#fStatus").value = ""; }
   try{ localStorage.setItem("buyqTab", t); }catch(e){}
-  if(t === "rev" || t === "all") drawList(true); if(t === "sup") drawSups();
+  if(t === "rev" || t === "all") drawList(true); if(t === "sup") drawSups(); if(t === "in" && F5T) f5load();
 }
 let userPickedStatus = false;
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.t));
@@ -184,6 +188,31 @@ async function load(){
     $("#busy").textContent = "";
   }catch(e){ $("#busy").textContent = ""; say("読み込めませんでした: " + e.message, false); }
 }
+// 【5】フォルダの資料(2026-12-23 ユーザー指示)
+const dtf = s => s ? String(s).slice(0,16).replace("T"," ").replaceAll("-","/") : "-";
+
+async function f5load(body){
+  clearTimeout(F5T);
+  if(TAB === "in" && !document.hidden) try{ f5draw(await api("/api/buyq/folder5", body)); }catch(e){ $("#f5b").textContent = "数えられませんでした: " + e.message; }
+  F5T = setTimeout(f5load, 5000); }
+function f5draw(j){
+  const on = j.state === "run", n = v => Number(v||0).toLocaleString(), box = (t, v, s, c) => `<div style="border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:170px"><div class="small muted">${t}</div><div class="${c||""}" style="font-size:20px;font-weight:700">${v}</div><div class="small muted">${s||""}</div></div>`;
+  const left = on && j.sec && j.todo ? j.todo * j.sec / 3600 : 0;
+  const st = on ? (j.now ? `<b class="ok">解析しています</b> ・ 今: ${esc(nfkc(j.now))}` : j.todo ? `<b class="ok">解析しています</b> ・ 次の資料の順番を待っています` : `<b class="ok">全部読みました</b>。新しい資料が入ると自動で読みます`) + (j.night ? "(夜間の自動再開)" : "")
+    : j.state === "pause" ? `<b class="warn">中断しています</b>(${dtf(j.at)} ${esc(j.by)})。${j.night_from}:00 を過ぎて、10分以上だれも使わず負荷が低ければ自動で再開し、朝 ${j.night_to}:00 に止めます`
+    : `「解析する」を押すと、新しい資料から1件ずつ読みます`;
+  $("#f5b").innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;color:var(--text)">
+      ${box("資料の数", n(j.total) + " 件", "")}
+      ${box("解析していない", n(j.todo) + " 件", left ? `残り およそ ${left >= 1 ? left.toFixed(1) + " 時間" : Math.max(1, Math.round(left*60)) + " 分"}` : "", j.todo ? "warn" : "ok")}
+      ${box("解析済み", n(j.read + j.none + j.ng) + " 件", `明細あり ${n(j.read)}・明細なし ${n(j.none)}${j.ng ? `・読めず ${n(j.ng)}` : ""}`)}
+      ${box("資料の日時", dtf(j.newest), `最新。一番古い資料: ${dtf(j.oldest)}`)}
+      ${box("最後に解析した日時", dtf(j.last), "")}</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">${on ? `<button data-f5="pause">中断する</button>` : `<button class="primary" data-f5="start">${j.state === "pause" ? "解析を続ける" : "解析する"}</button>`}<span>${st}</span></div>
+    <div class="small muted" style="margin-top:8px">資料の日時は、ファイル名の受信日時です。図番が図面と合った行は「要確認」に出ます。値を確かめて「選んだ行を使う」を押すと、原価に使います(押すまでは使いません)。合わない行は「全件」に「図面なし」で残ります。</div>`;
+  $("#dropLast").textContent = `個別に入れた資料 ${n(j.drop.n)} 件 ・ 最後に解析した日時 ${dtf(j.drop.last)}`;
+  $("#f5b [data-f5]").onclick = e => { const b = e.currentTarget; b.disabled = true; f5load({do: b.dataset.f5}); };
+}
+document.addEventListener("visibilitychange", () => { if(!document.hidden) f5load(); });
 function drawJobs(){
   const qd = QUEUE.wait || QUEUE.running || QUEUE.done || QUEUE.fail ? `<div style="margin-bottom:8px;font-weight:700">OCR 待ち ${QUEUE.wait||0} 件 ・ 読み中 ${QUEUE.running||0} 件 ・ 済み ${QUEUE.done||0} 件${QUEUE.fail?` ・ <span class="bad">読めず ${QUEUE.fail} 件</span>`:""}
     ${QUEUE.wait ? `<span class="muted small">(1件ずつ順番に読みます。このページを閉じても、アプリが動いていれば続きます)</span>` : ""}</div>` : "";
@@ -229,7 +258,7 @@ function drawList(reset){
         <td class="num">${inp(r,"qty","数量")}</td><td class="num">${inp(r,"unit_price","単価")}</td>
         <td class="num" style="text-align:right">${qty && up ? yen(qty*up) : ""}</td>
         <td class="small"><div class="ell" title="${esc(r.scope_label)}">${esc(r.scope_label)}${r.scope_sure?"":' <b class="warn">範囲は要確認</b>'}</div>
-          <div class="ell muted" title="${esc(r.folder||"")}">${r.folder ? "図面: " + esc(r.folder) : (r.status==="要確認" ? "図面が見つかりません" : "")}</div></td>
+          <div class="ell muted" title="${esc(r.folder||"")}">${r.folder ? "図面: " + esc(r.folder) + (r.bulk && r.status==="要確認" ? ' <b class="warn">まだ原価に使っていません</b>' : "") : (r.status==="要確認" ? "図面が見つかりません" : "")}</div></td>
         <td><button data-save ${DIRTY[r.id]?"":"disabled"}>保存</button></td></tr>`; }).join("");
   }).join("") || `<tr><td colspan="10" class="sub" style="padding:20px">${TAB==="rev"?"要確認の行はありません":"行がありません"}</td></tr>`;
   wireList(); updBtns();
@@ -387,7 +416,7 @@ $("#supFile").onchange = async () => {
 $("#sq").oninput = drawSups; $("#onlyNone").onchange = drawSups; $("#onlyUsed").onchange = drawSups;
 // ---------- 起動
 let t0 = "in"; try{ t0 = localStorage.getItem("buyqTab") || "in"; }catch(e){}
-showTab(t0); load();
+showTab(t0); load(); f5load();
 // OCR が動いている間は、取り込みの状況だけを軽く見に行く(一覧は終わった時・タブを開いた時に読み直す)
 setInterval(async () => {
   if(!(QUEUE.wait || QUEUE.running)) return;

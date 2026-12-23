@@ -806,6 +806,9 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/purchase/similar":      # 購入品: 型番が頭・途中で似ている過去の物と価格(2026-12-14)
                 from quote import purchase
                 return self._send(200, purchase.similar(q.get("model") or "", q.get("id") or ""))
+            if u.path == "/api/buyq/folder5":          # 【5】フォルダの資料の数・日時・まとめて解析の様子(2026-12-23)
+                from quote import buy5_batch
+                return self._send(200, buy5_batch.status())
             if u.path == "/api/buyq/list":              # 取り込んだ見積の全部(状態つき)。jobs_only=1 は取り込みの状況だけ(軽い)
                 from quote import buy_quotes as bq
                 return self._send(200, {"rows": None if q.get("jobs_only") else bq.list_rows(), "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
@@ -1564,6 +1567,11 @@ class H(BaseHTTPRequestHandler):
                 r = bq.delete_supplier(str(b["name"]), bool(b.get("undo")))
                 print(f"仕入れ見積もり: 仕入先「{b['name']}」を{'元に戻しました' if b.get('undo') else '一覧から消しました'}")
                 return self._send(200, r)
+            if u.path == "/api/buyq/folder5":          # 【5】の資料をまとめて解析: 始める / 中断する(2026-12-23)
+                from quote import access_log as _al5, buy5_batch
+                who = _al5.who(self._ip())
+                buy5_batch.start(who) if self._body().get("do") == "start" else buy5_batch.pause(who)
+                return self._send(200, buy5_batch.status())
             if u.path in ("/api/buyq/suppliers_xlsx", "/api/buyq/suppliers_undo"):   # 仕入先の Excel入力(2026-12-23)。X-Apply が無い時は、変わる所を返すだけ
                 from quote import buy_quotes as bq, supplier_excel as sx_
                 self._last_body = {}
@@ -2580,6 +2588,8 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=_ar0.console_loop, daemon=True).start()   # ターミナルの入力を受ける(OpenCode が止まった時に「Claudeに処理させますか?」の答え。2026-11-11)    # 起動時に解析AIのトークンがあるかを1回だけ確かめてターミナルに出す(2026-11-04)
     from quote import hakudo_auto                        # 白銅の Web 見積を裏で1件ずつ自動で取る(2026-10-30 B案)
     threading.Thread(target=hakudo_auto.loop, args=(est, LOCK, _hakudo_mod), daemon=True).start()
+    from quote import buy5_batch as _b5                   # 【5】の資料をまとめて読む(「解析する」を押した時・夜間の自動再開。2026-12-23)
+    threading.Thread(target=_b5.loop, args=(_buyq_recalc, lambda: _BUYQ_Q.unfinished_tasks > 0, lambda: _quiet(600)), daemon=True).start()
     from quote import purchase as _purchase
     threading.Thread(target=_purchase.loop, args=(est, LOCK), daemon=True).start()
     from quote import preread as _preread

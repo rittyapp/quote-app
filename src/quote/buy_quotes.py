@@ -483,6 +483,11 @@ def doc_url(q: dict) -> Optional[str]:
     return f"/api/buyq/doc?f={quote(str(q['file']))}" + (f"#page={int(q.get('page') or 1)}" if str(q["file"]).lower().endswith(".pdf") else "")
 
 
+def unsure(q: dict) -> bool:
+    """【5】をまとめて読んだ行で、まだ人が確かめていない物(行を直した・「使う」を押した → 確かめた)。原価は一番安い見積を自動で使うので、読み違いの安い値が黙って入らないようにする(2026-12-23)"""
+    return bool(q.get("bulk")) and not q.get("human_fields") and q.get("ignored") is not False
+
+
 def candidates(drawing_no, qty: int) -> list[dict]:
     """同じ図番の見積を、仕入先・資料ごとに、数量が一番近い行1つにまとめる"""
     key = dno_key(drawing_no)
@@ -501,7 +506,7 @@ def candidates(drawing_no, qty: int) -> list[dict]:
         sc, src, sure = scope_of(best)
         out.append({"id": best["id"], "supplier": best.get("supplier") or "(仕入先不明)", "date": best.get("date"),
                     "qty": _num(best.get("qty")), "unit_price": round(_num(best.get("unit_price"))), "scope": sc,
-                    "scope_label": scope_label(sc), "scope_from": src, "scope_sure": sure, "origin": best.get("origin") or "取込",
+                    "scope_label": scope_label(sc), "scope_from": src, "scope_sure": sure, "origin": best.get("origin") or "取込", "unsure": unsure(best),
                     "name": best.get("name"), "doc_url": doc_url(best), "file": best.get("file"), "page": best.get("page")})
     return out
 
@@ -654,6 +659,27 @@ def save_doc(name: str, data: bytes) -> str:
     return dest.relative_to(BUY).as_posix()
 
 
+_ENG: dict = {}
+
+
+def ocr_params() -> dict:
+    """OCR に使う CPU の数(AQ_OCR_THREADS。【5】をまとめて読む時は半分にする)"""
+    import os
+    n = os.environ.get("AQ_OCR_THREADS")
+    return {"EngineConfig.onnxruntime.intra_op_num_threads": int(n)} if n and n.isdigit() else {}
+
+
+def _engine():
+    if "e" not in _ENG:
+        from rapidocr import RapidOCR
+        try:
+            from rapidocr import LangRec
+            _ENG["e"] = RapidOCR(params={"Global.log_level": "error", "Rec.lang_type": LangRec.JAPAN, **ocr_params()})
+        except Exception:  # noqa: BLE001
+            _ENG["e"] = RapidOCR(params={"Global.log_level": "error", "Rec.lang_type": "japan"})
+    return _ENG["e"]
+
+
 def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", sha: str = "") -> list[dict]:
     """PDF の各ページを OCR(RapidOCR 日本語。AIトークンなし)して、【5】の読み取りと同じ仕組みで明細にする"""
     import sys
@@ -661,12 +687,7 @@ def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", s
     import numpy as np
     from PIL import Image
     from .market import SupplierBook, extract_page, load_process_config, page_text
-    from rapidocr import RapidOCR
-    try:
-        from rapidocr import LangRec
-        eng = RapidOCR(params={"Global.log_level": "error", "Rec.lang_type": LangRec.JAPAN})
-    except Exception:  # noqa: BLE001
-        eng = RapidOCR(params={"Global.log_level": "error", "Rec.lang_type": "japan"})
+    eng = _engine()
     book = SupplierBook.load()
     cfg = load_process_config()
     fn = from_filename(orig_name or Path(rel).name)
@@ -798,6 +819,11 @@ def review_rows() -> list[dict]:
             continue
         if q.get("kind") == "材料" and q.get("check", {}).get("ok", True) and not q.get("_key"):
             continue                                   # 材料の買値(図番なし)は要確認にしない
+        if unsure(q) and q.get("_key") in known:
+            out.append({**{k: v for k, v in q.items() if not k.startswith("_")}, "doc_url": doc_url(q)})
+            continue
+        if q.get("bulk") and not q.get("human_fields"):
+            continue                                   # 【5】をまとめて読んだ古い資料は、図面が無くて普通(図面が入れば自動で「一致」になる)
         if not q.get("unit_price") or not q.get("_key") or q["_key"] not in known or not q.get("check", {}).get("ok", True):
             out.append({**{k: v for k, v in q.items() if not k.startswith("_")}, "doc_url": doc_url(q)})
     return out
@@ -813,6 +839,10 @@ def list_rows() -> list[dict]:
         st = "使わない" if q.get("ignored") else ("一致" if q.get("unit_price") and q.get("_key") and q["_key"] in known else "要確認")
         if st == "要確認" and q.get("kind") == "材料" and not q.get("_key") and q.get("check", {}).get("ok", True):
             st = "材料"                                   # 材料の買値(シンクス等)。図番は無くてよい
+        if st == "一致" and unsure(q):
+            st = "要確認"                                 # 図面はあるが、読んだ値をまだ人が見ていない
+        elif st == "要確認" and q.get("bulk") and not q.get("human_fields"):
+            st = "図面なし"                               # 【5】をまとめて読んだ物で、今の図面に合う図番が無い(2026-12-23)
         r = {k: v for k, v in q.items() if not k.startswith("_")}
         r.update(status=st, doc_url=doc_url(q), supplier=unicodedata.normalize("NFKC", str(q.get("supplier") or "")) or None,
                  file_label=unicodedata.normalize("NFKC", Path(str(q.get("file") or "")).name), folder=known.get(q.get("_key") or ""))

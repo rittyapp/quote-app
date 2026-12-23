@@ -952,7 +952,9 @@ class Estimator:
             return {**out, "applied": False, "why": "「仕入れ見積を使わない」にしています"}
         sel = next((c for c in cands if c["id"] == pk), None) if pk else None
         by = "人" if sel else "自動(一番安い)"
-        sel = sel or cands[0]
+        sel = sel or next((c for c in cands if not c.get("unsure")), None)
+        if not sel:
+            return {**out, "applied": False, "why": "【5】をまとめて読んだ見積だけなので、人が確かめるまで原価に使いません"}
         return {**out, "applied": True, "selected": sel, "picked_by": by}
 
     # ------------------------------------------------------------------ 図面ごとの調整(ユーザー 2026-10-22)
