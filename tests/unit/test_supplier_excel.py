@@ -110,8 +110,8 @@ def test_deleted_supplier_does_not_come_back(env):
 
 
 def test_supplier_code(env):
-    """取引先番号: 先頭の 0 が消えない・ほかの欄を直しても残る・範囲が未設定のままでも入れられる"""
-    assert sx.HEAD[0] == "取引先番号"
+    """仕入先No: 先頭の 0 が消えない・ほかの欄を直しても残る・範囲が未設定のままでも入れられる"""
+    assert sx.HEAD[0] == "仕入先No"
     d = _edit(sx.export(), lambda ws, h, at: (ws.cell(at["見本工業"], h[sx.CODE]).__setattr__("value", "0012"), ws.cell(at["未設定製作所"], h[sx.CODE]).__setattr__("value", 345)))
     assert load_workbook(io.BytesIO(d))["仕入先"].cell(2, 1).number_format == "@"
     sx.apply(d)
@@ -121,3 +121,23 @@ def test_supplier_code(env):
     assert _t()["見本工業(株)"]["code"] == "0012" and sx.plan(sx.export())["changes"] == []
     bq.save_supplier("見本工業(株)", code="")
     assert _t()["見本工業(株)"]["code"] == ""
+
+
+def test_old_excel_header(env):
+    """前に「取引先番号」の見出しで出した Excel も読める"""
+    def fn(ws, h, at):
+        ws.cell(1, h[sx.CODE]).value = "取引先番号"
+        ws.cell(at["見本工業"], h[sx.CODE]).value = "77"
+    sx.apply(_edit(sx.export(), fn))
+    assert _t()["見本工業"]["code"] == "77"
+
+
+def test_kind_follows_scope(env):
+    """画面で範囲を決めた仕入先は、区分もその範囲の言葉になる(CSV の古い区分を出さない)"""
+    k = lambda *on: bq.scope_kind({x: x in on for x in bq.SCOPE_KEYS})  # noqa: E731
+    assert k("machining") == "加工のみ" and k("machining", "surface") == "加工+メッキ含む" and k("machining", "heat", "surface") == "全加工"
+    assert k("material") == "材料のみ" and k("material", "machining") == "材料+加工" and k(*bq.SCOPE_KEYS) == "材料+全加工" and k() == ""
+    assert _t()["見本工業"]["price_range"] == "加工のみ"
+    bq.save_supplier("見本工業", scope={"machining": True, "heat": True, "surface": True})
+    assert _t()["見本工業"]["price_range"] == "全加工" and _t()["見本工業"]["main"] == "加工屋"
+    assert bq.scope_label(_t()["見本工業"]["scope"]) == "全加工(材料は別)"

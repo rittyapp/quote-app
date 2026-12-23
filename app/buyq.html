@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>仕入れ見積もり</title>
+<title>仕入先FAX一括解析</title>
 <style>
 :root{--bg:#f4f6f9;--card:#fff;--line:#d8dde5;--line2:#eceff4;--text:#1f2328;--sub:#5f6b7a;--accent:#2563eb;--accent2:#e8efff;--warn:#b45309;--warnbg:#fff4e0;--ok:#15803d;--okbg:#e6f6ec;--bad:#b91c1c;--badbg:#fdecec;--hum:#dbe7ff;--grp:#f7f9fc}
 @media (prefers-color-scheme: dark){:root{--bg:#0f1115;--card:#171a20;--line:#2c323d;--line2:#222730;--text:#e6e8ee;--sub:#9aa3b2;--accent:#6ea1ff;--accent2:#1d2a44;--warn:#f5b942;--warnbg:#3a2c10;--ok:#3ecf8e;--okbg:#12301f;--bad:#ff7b7b;--badbg:#3a1616;--hum:#1e3158;--grp:#1b1f27}}
@@ -54,7 +54,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 </head>
 <body>
 <header>
-  <h1>仕入れ見積もり</h1>
+  <h1>仕入先FAX一括解析</h1>
   <div class="tabs" id="tabs">
     <button data-t="in" class="on">取り込み</button>
     <button data-t="rev">要確認<span class="n" id="nRev">-</span></button>
@@ -110,7 +110,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <!-- 仕入先 -->
 <section data-p="sup" hidden>
   <div class="toolbar">
-    <input type="text" id="sq" placeholder="仕入先・取引先番号で絞り込む" style="width:260px">
+    <input type="text" id="sq" placeholder="仕入先・仕入先Noで絞り込む" style="width:260px">
     <label><input type="checkbox" id="onlyNone"> 範囲が未設定だけ</label>
     <label><input type="checkbox" id="onlyUsed"> 見積がある仕入先だけ</label>
     <button class="primary" id="supAdd">＋仕入先を追加</button>
@@ -121,7 +121,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <div id="supPlan" hidden style="border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px;background:var(--accent2)"></div>
   <div class="tbl"><table id="sups" style="min-width:1320px">
     <colgroup><col style="width:120px"><col style="width:320px"><col style="width:200px"><col style="width:70px"><col style="width:70px"><col style="width:80px"><col style="width:90px"><col style="width:80px"><col><col style="width:70px"><col style="width:70px"></colgroup>
-    <thead><tr><th title="自社の取引先番号。直して欄から出ると保存します">取引先番号</th><th>仕入先(正式な会社名)</th><th>区分</th><th>材料</th><th>加工</th><th>熱処理</th><th>表面処理</th><th>見積</th><th>メモ</th><th></th><th></th></tr></thead><tbody></tbody></table></div>
+    <thead><tr><th title="自社で決めている仕入先の番号。直して欄から出ると保存します">仕入先No</th><th>仕入先(正式な会社名)</th><th>区分</th><th>材料</th><th>加工</th><th>熱処理</th><th>表面処理</th><th>見積</th><th>メモ</th><th></th><th></th></tr></thead><tbody></tbody></table></div>
 </section>
 </main>
 <div id="msg"></div>
@@ -328,10 +328,10 @@ function drawSups(){
     .sort((a, b) => (cnt[nfkc(b.name)]||0) - (cnt[nfkc(a.name)]||0));
   const cb = (s, k) => `<input type="checkbox" data-k="${k}" ${s.scope&&s.scope[k]?"checked":""}>`;
   $("#sups tbody").innerHTML = rows.slice(0, 400).map(s => `<tr data-n="${esc(s.name)}">
-    <td><input type="text" data-code value="${esc(s.code||"")}" maxlength="30" style="width:100%" aria-label="取引先番号"></td>
+    <td><input type="text" data-code value="${esc(s.code||"")}" maxlength="30" style="width:100%" aria-label="仕入先No"></td>
     <td><a class="nm" data-open title="押すと、正式な会社名と正規化する言葉を直せます">${esc(nfkc(s.name))}</a>${s.edited?' <span class="muted small">(設定済み)</span>':""}${s.scope?"":' <b class="warn small">範囲が未設定</b>'}
       ${(s.aliases||[]).length?`<div class="small muted ell" title="${esc(s.aliases.join("、"))}">正規化: ${esc(nfkc(s.aliases.join("、")))}</div>`:""}</td>
-    <td class="small muted">${esc(s.main)} ${esc(s.price_range)}</td><td>${cb(s,"material")}</td><td>${cb(s,"machining")}</td><td>${cb(s,"heat")}</td><td>${cb(s,"surface")}</td>
+    <td class="small muted" data-kind>${esc(s.main)} ${esc(s.price_range)}</td><td>${cb(s,"material")}</td><td>${cb(s,"machining")}</td><td>${cb(s,"heat")}</td><td>${cb(s,"surface")}</td>
     <td class="small">${cnt[nfkc(s.name)] ? cnt[nfkc(s.name)] + " 行" : ""}</td>
     <td><input type="text" data-note value="${esc(s.note||"")}" style="width:100%"></td><td class="small" data-st></td>
     <td><button data-del title="この仕入先を一覧から消す(元のCSVは変えません。すぐ「元に戻す」もできます)">削除</button></td></tr>`).join("") || `<tr><td colspan="11" class="sub">ありません</td></tr>`;
@@ -361,9 +361,9 @@ function drawSups(){
     const st = tr.querySelector("[data-st]"); st.innerHTML = '<span class="muted">保存中…</span>';
     try{ const ce = tr.querySelector("[data-code]"), body = {name: tr.dataset.n, scope: sc, note: tr.querySelector("[data-note]").value}; if(what === "code") body.code = ce.value;
       const s0 = SUPS.find(x => x.name === tr.dataset.n), none = s0 && !s0.scope && !Object.values(sc).some(Boolean); if(what === "code" && none) delete body.scope;      // 番号だけ入れた時に、範囲を「設定済み」にしない
-      const j = await api("/api/buyq/supplier", body); if(what === "code"){ ce.value = j.row.code; if((j.same_code||[]).length) say(`取引先番号 ${j.row.code} は「${j.same_code.map(nfkc).join("」「")}」にも付いています(保存はしました)`, false); }
+      const j = await api("/api/buyq/supplier", body); if(what === "code"){ ce.value = j.row.code; if((j.same_code||[]).length) say(`仕入先No ${j.row.code} は「${j.same_code.map(nfkc).join("」「")}」にも付いています(保存はしました)`, false); }
       st.innerHTML = '<b class="ok">✓ 保存</b>';
-      const s = SUPS.find(x => x.name === tr.dataset.n); if(s){ s.code = j.row.code; s.scope = j.row.scope ? sc : null; s.note = tr.querySelector("[data-note]").value; s.edited = true; } }
+      const s = SUPS.find(x => x.name === tr.dataset.n); if(s){ s.code = j.row.code; s.scope = j.row.scope ? sc : null; if(s.scope){ s.price_range = j.kind || ""; tr.querySelector("[data-kind]").textContent = `${s.main} ${s.price_range}`; } s.note = tr.querySelector("[data-note]").value; s.edited = true; } }
     catch(e){ st.innerHTML = '<b class="bad">保存できず</b>'; say(e.message, false); }
   };
   document.querySelectorAll("#sups input[data-k]").forEach(c => c.onchange = () => autoSave(c.closest("tr"), "scope"));

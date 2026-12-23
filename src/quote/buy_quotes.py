@@ -298,7 +298,7 @@ def save_suppliers(items: list) -> list[dict]:
 
 
 def clean_code(v) -> str:
-    """取引先番号。文字として扱う(先頭の 0 を消さない)"""
+    """仕入先No。文字として扱う(先頭の 0 を消さない)"""
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     return re.sub(r"\s", "", unicodedata.normalize("NFKC", str(v if v is not None else "")))[:30]
@@ -317,7 +317,7 @@ def _put_supplier(ed: dict, name: str, new_name=None, aliases=None, scope=None, 
     if aliases is not None:                      # 画面で消した言葉は消す(元の名前は残す)
         keep = {nk(a) for a in aliases} | {nk(name)}
         al = [a for a in al if nk(a) in keep]
-    row = {"code": clean_code(code) if code is not None else old.get("code") or "",       # 取引先番号(自社の番号。2026-12-23 ユーザー指示)
+    row = {"code": clean_code(code) if code is not None else old.get("code") or "",       # 仕入先No(自社の番号。2026-12-23 ユーザー指示。前の名前: 取引先番号)
            "name": new_name, "aliases": al,
            "scope": {k: bool(scope.get(k)) for k in SCOPE_KEYS} if scope is not None else old.get("scope"),
            "note": note if note is not None else old.get("note", ""), "at": datetime.now().isoformat(timespec="seconds")}
@@ -373,15 +373,16 @@ def supplier_table() -> list[dict]:
     seen, out = set(gone), []
     for v in ed.values():                         # 画面で直した仕入先(正式な名前で1行)
         seen.add(nk(v.get("name")))
-        out.append({"code": v.get("code") or "", "name": v.get("name"), "aliases": list(v.get("aliases") or []), "main": "", "price_range": "",
+        out.append({"code": v.get("code") or "", "name": v.get("name"), "aliases": list(v.get("aliases") or []), "main": "", "price_range": scope_kind(v.get("scope")),
                     "scope": v.get("scope"), "edited": True, "note": v.get("note") or ""})
     for r in _supplier_csv():
         raw = (r.get("仕入先名") or "").strip()
         e = _entry_for(raw, ed)
         if e:                                     # 正規化した仕入先に、CSV の区分を足す
             row = next(x for x in out if nk(x["name"]) == nk(e["name"]))
-            row["main"] = row["main"] or r.get("主区分") or ""
-            row["price_range"] = row["price_range"] or r.get("価格範囲") or ""
+            row["main"] = row["main"] or (r.get("主区分") if r.get("主区分") != "不明" or not row["price_range"] else "") or ""      # 範囲が決まっていれば「不明」と出さない
+            if row["scope"] is None:                 # 画面で決めた範囲があれば、CSV の古い区分を出さない(2026-12-23)
+                row["price_range"] = row["price_range"] or r.get("価格範囲") or ""
             continue
         if not raw or nk(raw) in seen:
             continue
@@ -444,11 +445,21 @@ def scope_of(q: dict) -> tuple[dict, str, bool]:
     return base, src, sure
 
 
+def scope_kind(sc: Optional[dict]) -> str:
+    """含む範囲を短い言葉で(2026-12-23 ユーザー指示: 加工のみ / 加工+メッキ含む / 全加工 = 加工+メッキ+熱処理)。材料も込みなら「材料+…」"""
+    sc = sc or {}
+    m, w, h, f = (bool(sc.get(k)) for k in SCOPE_KEYS)
+    if not w:
+        inc = [SCOPE_LABEL[k] for k in SCOPE_KEYS if sc.get(k)]
+        return "・".join(inc) + "のみ" if inc else ""
+    if m and not h and not f:
+        return "材料+加工"
+    return ("材料+" if m else "") + ("全加工" if h and f else "加工+メッキ含む" if f else "加工+熱処理" if h else "加工のみ")
+
+
 def scope_label(sc: dict) -> str:
-    inc = [SCOPE_LABEL[k] for k in SCOPE_KEYS if sc.get(k)]
-    if len(inc) == 4:
-        return "全加工(材料・加工・熱処理・表面処理)"
-    return ("一部(" + "・".join(inc) + ")") if inc else "範囲なし"
+    k = scope_kind(sc)
+    return (k if sc.get("material") or not sc.get("machining") else f"{k}(材料は別)") if k else "範囲なし"
 
 
 # ---------------------------------------------------------------- 図面ごとの候補

@@ -284,7 +284,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <h1>自動見積もり</h1><span id="lanSrv" hidden title="見積サーバーが2台以上動いています。今この画面がつながっているサーバーPC"></span><span class="ver" id="ver"></span><button id="hkResume" hidden style="margin-left:8px" title="白銅のサーバー側・接続のエラーが3回続いたので自動見積を止めています。押すと再開します">材料見積を再開</button>
   <span id="cvSw"><button id="cvA" title="タイル表示にします。リストに変えた時の列も、見積モードの形になります(この PC だけ)">見積モード</button><button id="cvB" title="リスト表示にして、材料の見積(白銅・シンクス・ミスミ)を見る時の列だけを出します(この PC だけ)">材料モード</button><button id="cvU" hidden title="「見積モード」「材料モード」を押す前の、自分で決めた列に戻します">押す前に戻す</button></span>
   <button id="bIngest" title="PCの図面PDFを選んで(複数可)【2】見積もり中 に取り込む。【1】見積もり前 に置いたPDFはアプリの起動時に自動で取り込む">図面登録</button><input type="file" id="fIngest" accept=".pdf,.zip,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp" multiple hidden><button id="bIngestDir" title="フォルダを選んで、中のPDFをフォルダの形のまま【1】見積もり前 に入れる(サブフォルダ名が一覧の「分類」になる)。一覧の画面にファイル・フォルダをドラッグ&ドロップしても同じ">フォルダで登録</button><input type="file" id="fIngestDir" webkitdirectory multiple hidden>
-  <button id="bBuyq" title="仕入れ見積もり(仕入先・外注先の見積)を Excel・CSV・PDF・FAX の画像から一括で入れる。図番が合う図面の原価に使います(別のタブで開きます)">仕入れ見積もり一括入力</button>
+  <button id="bBuyq" title="仕入先・外注先の見積を、FAX の画像・PDF・Excel・CSV から一括で読み取って入れる。図番が合う図面の原価に使います(別のタブで開きます)">仕入先FAX一括解析</button>
   <button id="bRefresh" title="ブラウザの再読み込みのように一覧を読み直し、裏で 【1】の図面の取り込み → 必要な図面の再計算 → 読み取り待ちがあれば解析AIを始める(ふだんは押さなくても裏で同じことをしています。連打しても30秒に1回だけ動きます)">一覧の更新</button>
   <button id="bCorr" title="補正値 / 実績集計 / 解析 / 自動入力">設定</button>
   <div id="selRow">
@@ -2272,7 +2272,7 @@ function renderPricing(){
     const tag = user ? "ユーザー入力" : b.applied ? `${s.supplier} ${s.date||""} ・ ${s.scope_label}${b.picked_by==="人"?"(人が選択)":"(一番安い)"}` : cs.length ? (b.why || "仕入れ見積を使っていません") : "仕入れ見積なし";
     const price = b.applied ? (s.doc_url ? `<a href="${s.doc_url}" target="_blank" title="この見積の資料を開く">${yen(s.unit_price)}</a>` : yen(s.unit_price)) : "";
     return `<tr><td>外注費単価<div class="small muted">仕入れ見積もり</div></td><td><input class="cin${user?" uin":""}" data-cin="subcontract_yen" value="${sub || ""}" placeholder="0">
-      <div class="small">${price} <span class="srcTag" data-buypick style="cursor:pointer" title="${cs.length?"押すと、ほかの見積から選べます":"仕入れ見積は「仕入れ見積もり一括入力」から入れます"}">${esc(tag)}${cs.length?` ▼${cs.length}件`:""}</span>
+      <div class="small">${price} <span class="srcTag" data-buypick style="cursor:pointer" title="${cs.length?"押すと、ほかの見積から選べます":"仕入れ見積は「仕入先FAX一括解析」から入れます"}">${esc(tag)}${cs.length?` ▼${cs.length}件`:""}</span>
         ${b.applied && !s.scope_sure ? ` <b style="color:#b45309" title="${esc(s.scope_from)}">含む範囲は要確認</b>` : ""}</div>
       <div class="buyList small" hidden style="margin-top:4px">${cs.map(c=>`<div style="margin:2px 0"><button class="reAna" data-bq="${esc(c.id)}" ${b.applied&&s.id===c.id&&b.picked_by==="人"?"disabled":""}>${esc(c.supplier)} ${esc(c.date||"")} ${yen(c.unit_price)}/個(数量${c.qty??"-"}・${esc(c.scope_label)})→ 原価 ${yen(c.effective_yen)}</button>${c.doc_url?` <a href="${c.doc_url}" target="_blank">資料</a>`:""}${c.scope_sure?"":` <span style="color:#b45309">範囲は要確認(${esc(c.scope_from)})</span>`}</div>`).join("")}
         <div style="margin-top:3px"><button class="reAna" data-bq="">自動(一番安い)に戻す</button> <button class="reAna" data-bq="off">仕入れ見積を使わない</button></div></div></td>

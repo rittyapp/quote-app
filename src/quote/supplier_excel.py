@@ -14,11 +14,12 @@ from datetime import datetime
 
 from . import buy_quotes as bq
 
-CODE, KEY, NAME, ALIAS, MAIN, COUNT, NOTE = "取引先番号", "元の会社名(変えない)", "正式な会社名", "正規化する言葉", "区分(見るだけ)", "見積の行数(見るだけ)", "メモ"
+CODE, KEY, NAME, ALIAS, MAIN, COUNT, NOTE = "仕入先No", "元の会社名(変えない)", "正式な会社名", "正規化する言葉", "区分(見るだけ)", "見積の行数(見るだけ)", "メモ"
 SC = {bq.SCOPE_LABEL[k]: k for k in bq.SCOPE_KEYS}
 HEAD = [CODE, KEY, NAME, ALIAS, MAIN, *SC, COUNT, NOTE]
 WIDTH = [14, 30, 32, 44, 26, 9, 9, 9, 10, 14, 60]
 BASE = "_元"
+OLD_HEAD = {"取引先番号": CODE, "仕入先NO": CODE, "仕入先番号": CODE}      # 前に出した Excel の見出しも読む(2026-12-23 に名前を変えた)
 MAX_BYTES = 10 * 1024 * 1024
 _ON, _OFF = {"○", "〇", "◯", "●", "O", "1", "レ", "✓", "✔", "☑", "TRUE", "はい", "有", "YES"}, {"", "0", "×", "✕", "X", "-", "ー", "―", "☐", "FALSE", "いいえ", "無", "NO"}
 _UNDO: dict = {}
@@ -111,7 +112,7 @@ def _read(data: bytes) -> tuple:
     def table(ws):
         it = list(ws.iter_rows(values_only=True))
         for i, r in enumerate(it[:10]):
-            hs = [_t(x) for x in r]
+            hs = [OLD_HEAD.get(_t(x), _t(x)) for x in r]
             if _t(NAME) in hs:
                 col = {h: hs.index(_t(h)) for h in HEAD if _t(h) in hs}
                 return [(i + 2 + n, {h: r2[c] if c < len(r2) else None for h, c in col.items()}) for n, r2 in enumerate(it[i + 1:])], col

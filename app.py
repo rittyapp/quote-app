@@ -798,7 +798,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/update/status":           # GitHub に新しい版があるか(一覧の上の帯。2026-12-19)
                 from quote import updater as _up
                 return self._send(200, _up.status())
-            if u.path in ("/buyq", "/buyq.html"):       # 仕入れ見積もり一括入力(2026-12-11)
+            if u.path in ("/buyq", "/buyq.html"):       # 仕入先FAX一括解析(前の名前: 仕入れ見積もり一括入力)(2026-12-11)
                 return self._send(200, (ROOT / "app" / "buyq.html").read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/buyq/review":
                 from quote import buy_quotes as bq
@@ -1538,7 +1538,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         try:
             u = urllib.parse.urlparse(self.path)
-            if u.path == "/api/buyq/import":            # 仕入れ見積もり一括入力: Excel・CSV は表を読む / PDF・FAX の画像は OCR(裏で)。2026-12-11
+            if u.path == "/api/buyq/import":            # 仕入先FAX一括解析(前の名前: 仕入れ見積もり一括入力): Excel・CSV は表を読む / PDF・FAX の画像は OCR(裏で)。2026-12-11
                 return self._send(200, _buyq_import(self))
             if u.path == "/api/buyq/pick":              # 図面詳細: 原価に使う仕入れ見積を選ぶ(qid / "off" = 使わない / 空 = 自動)
                 b = self._body()
@@ -1607,7 +1607,7 @@ class H(BaseHTTPRequestHandler):
                 rows = [x for x in bq.all_quotes() if bq.nk(x.get("supplier")) == bq.nk(r["name"])]
                 threading.Thread(target=lambda: _buyq_recalc(bq.pages_for(rows)), daemon=True).start()
                 same = [x["name"] for x in bq.supplier_table() if r.get("code") and x.get("code") == r["code"] and x["name"] != r["name"]]
-                return self._send(200, {"ok": True, "row": r, "same_code": same})
+                return self._send(200, {"ok": True, "row": r, "kind": bq.scope_kind(r.get("scope")), "same_code": same})
             if u.path == "/api/upload":                 # 「取り込み」ボタン: PCで選んだPDFを受け取って 【1】見積もり前 に置く(1回1ファイル)
                 return self._send(200, _save_upload(self))
             if u.path == "/api/purchase/fetch":       # 購入品(ミスミ → モノタロウ)の価格を今すぐ取る(材料候補の「価格を取得」。2026-11-02)
@@ -2128,7 +2128,7 @@ def _buyq_import(h) -> dict:
         saved = bq.add_rows(rows, "Excel・CSV")
         pages = bq.pages_for(saved)
         review = [r for r in saved if bq.dno_key(r.get("drawing_no")) not in bq.known_drawings()]
-        print(f"仕入れ見積もり一括入力: {name} から {len(saved)} 行(図面と一致 {len(saved) - len(review)} 行・要確認 {len(review)} 行)")
+        print(f"仕入先FAX一括解析: {name} から {len(saved)} 行(図面と一致 {len(saved) - len(review)} 行・要確認 {len(review)} 行)")
         threading.Thread(target=_buyq_recalc, args=(pages,), daemon=True).start()
         return {"ok": True, "added": len(saved), "matched": len(saved) - len(review), "review": len(review), "pages": len(pages)}
     if ext not in (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"):
@@ -2177,11 +2177,11 @@ def _buyq_worker() -> None:
             matched = [r for r in saved if r.get("unit_price") and bq.dno_key(r.get("drawing_no")) in known]
             job.update(status="済み", rows=len(ok), matched=len(matched), review=len(saved) - len(matched))
             left = _BUYQ_Q.qsize()
-            print(f"仕入れ見積もり一括入力: {job['name']} を OCR で読みました。明細 {len(ok)} 行(図面と一致 {len(matched)} 行・要確認 {len(saved) - len(matched)} 行)" + (f" ・ 残り {left} 件" if left else ""))
+            print(f"仕入先FAX一括解析: {job['name']} を OCR で読みました。明細 {len(ok)} 行(図面と一致 {len(matched)} 行・要確認 {len(saved) - len(matched)} 行)" + (f" ・ 残り {left} 件" if left else ""))
             _buyq_recalc(bq.pages_for(matched))
         except Exception as ex:  # noqa: BLE001
             job.update(status="読めませんでした", error=str(ex)[:200])
-            print(f"仕入れ見積もり一括入力: {job['name']} を読めませんでした: {type(ex).__name__}: {ex}")
+            print(f"仕入先FAX一括解析: {job['name']} を読めませんでした: {type(ex).__name__}: {ex}")
         finally:
             _BUYQ_Q.task_done()
         while len(_BUYQ_JOBS) > 5000:             # 状況の一覧は新しい5000件まで
