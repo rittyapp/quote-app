@@ -2577,6 +2577,8 @@ def main(open_browser: bool = True) -> None:
         threading.Timer(20, _qs0.resume_ai_requests).start()   # 頼んだままの見積書フォーマットの解析を自動で(2026-12-21)
         from quote import perf as _pf0
         threading.Thread(target=_pf0.daily_loop, args=(_quiet,), daemon=True).start()   # NAS とこの PC のディスクの速さ: 1日1回、だれも使っていない時だけ(2026-12-23 ユーザー指示)
+        from quote import tidy as _td0
+        threading.Thread(target=_td0.daily_loop, args=(_quiet,), daemon=True).start()   # 解析AIの使い終わった作業用ファイルと、【2】の抜け殻フォルダを消す(2026-12-23 ユーザー指示)
     except Exception as ex:  # noqa: BLE001
         print(f"見積書フォーマットの解析を頼み直せませんでした: {ex}")
     from quote import tray as _tray_af
