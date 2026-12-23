@@ -106,15 +106,18 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <!-- 仕入先 -->
 <section data-p="sup" hidden>
   <div class="toolbar">
-    <input type="text" id="sq" placeholder="仕入先を絞り込む" style="width:260px">
+    <input type="text" id="sq" placeholder="仕入先・取引先番号で絞り込む" style="width:260px">
     <label><input type="checkbox" id="onlyNone"> 範囲が未設定だけ</label>
     <label><input type="checkbox" id="onlyUsed"> 見積がある仕入先だけ</label>
     <button class="primary" id="supAdd">＋仕入先を追加</button>
+    <button id="supOut" title="仕入先の全部を Excel に出します(絞り込みは関係ありません)">Excel出力</button>
+    <button id="supIn" title="Excel出力で出したファイルを直して入れます。先に、変わる所が出ます">Excel入力</button><input type="file" id="supFile" accept=".xlsx" hidden>
     <span class="sub">変えるとすぐ保存します。会社名を押すと「正式な会社名」と「正規化する言葉」を直せます。チェックした物は見積の価格に含まれるとみなし、アプリの計算から外します(全部 = 全加工)</span>
   </div>
-  <div class="tbl"><table id="sups" style="min-width:1200px">
-    <colgroup><col style="width:320px"><col style="width:200px"><col style="width:70px"><col style="width:70px"><col style="width:80px"><col style="width:90px"><col style="width:80px"><col><col style="width:70px"><col style="width:70px"></colgroup>
-    <thead><tr><th>仕入先(正式な会社名)</th><th>区分</th><th>材料</th><th>加工</th><th>熱処理</th><th>表面処理</th><th>見積</th><th>メモ</th><th></th><th></th></tr></thead><tbody></tbody></table></div>
+  <div id="supPlan" hidden style="border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px;background:var(--accent2)"></div>
+  <div class="tbl"><table id="sups" style="min-width:1320px">
+    <colgroup><col style="width:120px"><col style="width:320px"><col style="width:200px"><col style="width:70px"><col style="width:70px"><col style="width:80px"><col style="width:90px"><col style="width:80px"><col><col style="width:70px"><col style="width:70px"></colgroup>
+    <thead><tr><th title="自社の取引先番号。直して欄から出ると保存します">取引先番号</th><th>仕入先(正式な会社名)</th><th>区分</th><th>材料</th><th>加工</th><th>熱処理</th><th>表面処理</th><th>見積</th><th>メモ</th><th></th><th></th></tr></thead><tbody></tbody></table></div>
 </section>
 </main>
 <div id="msg"></div>
@@ -292,21 +295,22 @@ window.addEventListener("beforeunload", e => { if(dirtyCount()){ e.preventDefaul
 function drawSups(){
   const q = nfkc($("#sq").value).trim(), only = $("#onlyNone").checked, used = $("#onlyUsed").checked;
   const cnt = {}; ROWS.forEach(r => { if(r.supplier) cnt[r.supplier] = (cnt[r.supplier]||0) + 1; });
-  const rows = SUPS.filter(s => (!q || nfkc(s.name + " " + (s.aliases||[]).join(" ")).includes(q)) && (!only || !s.scope) && (!used || cnt[nfkc(s.name)]))
+  const rows = SUPS.filter(s => (!q || nfkc((s.code||"") + " " + s.name + " " + (s.aliases||[]).join(" ")).includes(q)) && (!only || !s.scope) && (!used || cnt[nfkc(s.name)]))
     .sort((a, b) => (cnt[nfkc(b.name)]||0) - (cnt[nfkc(a.name)]||0));
   const cb = (s, k) => `<input type="checkbox" data-k="${k}" ${s.scope&&s.scope[k]?"checked":""}>`;
   $("#sups tbody").innerHTML = rows.slice(0, 400).map(s => `<tr data-n="${esc(s.name)}">
+    <td><input type="text" data-code value="${esc(s.code||"")}" maxlength="30" style="width:100%" aria-label="取引先番号"></td>
     <td><a class="nm" data-open title="押すと、正式な会社名と正規化する言葉を直せます">${esc(nfkc(s.name))}</a>${s.edited?' <span class="muted small">(設定済み)</span>':""}${s.scope?"":' <b class="warn small">範囲が未設定</b>'}
       ${(s.aliases||[]).length?`<div class="small muted ell" title="${esc(s.aliases.join("、"))}">正規化: ${esc(nfkc(s.aliases.join("、")))}</div>`:""}</td>
     <td class="small muted">${esc(s.main)} ${esc(s.price_range)}</td><td>${cb(s,"material")}</td><td>${cb(s,"machining")}</td><td>${cb(s,"heat")}</td><td>${cb(s,"surface")}</td>
     <td class="small">${cnt[nfkc(s.name)] ? cnt[nfkc(s.name)] + " 行" : ""}</td>
     <td><input type="text" data-note value="${esc(s.note||"")}" style="width:100%"></td><td class="small" data-st></td>
-    <td><button data-del title="この仕入先を一覧から消す(元のCSVは変えません。すぐ「元に戻す」もできます)">削除</button></td></tr>`).join("") || `<tr><td colspan="10" class="sub">ありません</td></tr>`;
+    <td><button data-del title="この仕入先を一覧から消す(元のCSVは変えません。すぐ「元に戻す」もできます)">削除</button></td></tr>`).join("") || `<tr><td colspan="11" class="sub">ありません</td></tr>`;
   document.querySelectorAll("#sups [data-open]").forEach(a => a.onclick = () => {
     const tr = a.closest("tr"), nx = tr.nextElementSibling;
     if(nx && nx.classList.contains("supEd")){ nx.remove(); return; }
     const s = SUPS.find(x => x.name === tr.dataset.n) || {};
-    tr.insertAdjacentHTML("afterend", `<tr class="supEd"><td colspan="10">
+    tr.insertAdjacentHTML("afterend", `<tr class="supEd"><td colspan="11">
       <div class="row"><label>正式な会社名 <input type="text" data-nn value="${esc(nfkc(s.name))}" style="width:260px"></label>
       <label>正規化する言葉(読み取りでこう出たら、正式な会社名にそろえる。「、」区切り) <input type="text" data-al value="${esc(nfkc((s.aliases||[]).join("、")))}" style="width:460px" placeholder="例 ミクロエース見積専用、ミクロエース株式会社"></label>
       <span class="small" data-st2></span></div>
@@ -326,13 +330,16 @@ function drawSups(){
   const autoSave = async (tr, what) => {
     const sc = {}; tr.querySelectorAll("input[data-k]").forEach(i => sc[i.dataset.k] = i.checked);
     const st = tr.querySelector("[data-st]"); st.innerHTML = '<span class="muted">保存中…</span>';
-    try{ await api("/api/buyq/supplier", {name: tr.dataset.n, scope: sc, note: tr.querySelector("[data-note]").value});
+    try{ const ce = tr.querySelector("[data-code]"), body = {name: tr.dataset.n, scope: sc, note: tr.querySelector("[data-note]").value}; if(what === "code") body.code = ce.value;
+      const s0 = SUPS.find(x => x.name === tr.dataset.n), none = s0 && !s0.scope && !Object.values(sc).some(Boolean); if(what === "code" && none) delete body.scope;      // 番号だけ入れた時に、範囲を「設定済み」にしない
+      const j = await api("/api/buyq/supplier", body); if(what === "code"){ ce.value = j.row.code; if((j.same_code||[]).length) say(`取引先番号 ${j.row.code} は「${j.same_code.map(nfkc).join("」「")}」にも付いています(保存はしました)`, false); }
       st.innerHTML = '<b class="ok">✓ 保存</b>';
-      const s = SUPS.find(x => x.name === tr.dataset.n); if(s){ s.scope = sc; s.note = tr.querySelector("[data-note]").value; s.edited = true; } }
+      const s = SUPS.find(x => x.name === tr.dataset.n); if(s){ s.code = j.row.code; s.scope = j.row.scope ? sc : null; s.note = tr.querySelector("[data-note]").value; s.edited = true; } }
     catch(e){ st.innerHTML = '<b class="bad">保存できず</b>'; say(e.message, false); }
   };
   document.querySelectorAll("#sups input[data-k]").forEach(c => c.onchange = () => autoSave(c.closest("tr"), "scope"));
   document.querySelectorAll("#sups input[data-note]").forEach(i => { i.onchange = () => autoSave(i.closest("tr"), "note"); i.onkeydown = e => { if(e.key === "Enter") i.blur(); }; });
+  document.querySelectorAll("#sups input[data-code]").forEach(i => { i.onchange = () => autoSave(i.closest("tr"), "code"); i.onkeydown = e => { if(e.key === "Enter") i.blur(); }; });
   document.querySelectorAll("#sups [data-del]").forEach(b => b.onclick = async () => {
     const name = b.closest("tr").dataset.n;
     try{ await api("/api/buyq/supplier_delete", {name}); SUPS = SUPS.filter(x => x.name !== name); drawSups(); $("#nSup").textContent = SUPS.length;
@@ -342,7 +349,7 @@ function drawSups(){
 }
 $("#supAdd").onclick = () => {
   if(document.querySelector("#sups tr.newSup")) { document.querySelector("#sups tr.newSup input").focus(); return; }
-  $("#sups tbody").insertAdjacentHTML("afterbegin", `<tr class="newSup supEd"><td colspan="10"><div class="row">
+  $("#sups tbody").insertAdjacentHTML("afterbegin", `<tr class="newSup supEd"><td colspan="11"><div class="row">
     <label>新しい仕入先の会社名 <input type="text" data-new style="width:280px" placeholder="例 ミクロエース"></label>
     <span class="small muted">入れて Enter(または欄から出る)で追加します。範囲・メモは追加した後の行で入れます</span> <button data-cancel>やめる</button></div></td></tr>`);
   const tr = document.querySelector("#sups tr.newSup"), i = tr.querySelector("[data-new]");
@@ -355,6 +362,27 @@ $("#supAdd").onclick = () => {
     catch(e){ busy = false; say(e.message, false); } };
   i.onkeydown = e => { if(e.key === "Enter") add(); if(e.key === "Escape") tr.remove(); };
   i.onchange = add;
+};
+// Excel出力・入力(2026-12-23 ユーザー指示)
+$("#supOut").onclick = () => { location.href = "/api/buyq/suppliers.xlsx"; };
+$("#supIn").onclick = () => { $("#supFile").value = ""; $("#supFile").click(); };
+async function supSend(f, apply){ const r = await fetch("/api/buyq/suppliers_xlsx", {method:"POST", headers: {"Content-Type":"application/octet-stream", ...(apply ? {"X-Apply":"1"} : {})}, body: f});
+  const j = await r.json(); if(!r.ok || j.error) throw new Error(j.error || r.status); return j; }
+$("#supFile").onchange = async () => {
+  const f = $("#supFile").files[0], box = $("#supPlan"); if(!f) return;
+  box.hidden = false; box.textContent = "読んでいます…";
+  try{ const buf = await f.arrayBuffer(), j = await supSend(buf), c = j.changes, add = c.filter(x => x.add).length;      // 選んだ後に Excel で保存し直しても、見せた中身と同じ物を入れる
+    box.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${esc(f.name)}</b><span>${c.length ? `変わる ${c.length - add} 件・新しい ${add} 件` : "変わる所はありません"}(読んだ仕入先 ${j.rows} 件)</span>
+      ${c.length ? `<button class="primary" data-go>この内容で保存</button>` : ""}<button data-x>${c.length ? "やめる" : "閉じる"}</button></div>
+      ${j.errors.length ? `<div class="bad small" style="margin-top:8px"><b>入れない行(Excel を直してください)</b><br>${j.errors.map(esc).join("<br>")}</div>` : ""}
+      ${c.length ? `<div style="max-height:260px;overflow:auto;margin-top:8px"><table style="width:100%"><thead><tr><th style="width:60px">行</th><th style="width:280px">仕入先</th><th>変わる所</th></tr></thead><tbody>${c.map(x => `<tr><td>${x.row}</td><td>${esc(x.name)}${x.add ? ' <b class="ok small">新しい</b>' : ""}</td><td class="small">${x.diff.map(esc).join("<br>") || "追加"}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <div class="small muted" style="margin-top:6px">Excel から行を消しても、仕入先は消えません。消す時は画面の「削除」を押します。</div>`;
+    box.querySelector("[data-x]").onclick = () => { box.hidden = true; };
+    const go = box.querySelector("[data-go]"); if(go) go.onclick = async () => { go.disabled = true; go.textContent = "保存しています…";
+      try{ const d = await supSend(buf, true); box.hidden = true; await load();
+        say(`仕入先を ${d.changes.length} 件 保存しました`, true, {label: "元に戻す", fn: async () => { try{ await api("/api/buyq/suppliers_undo", {}); await load(); say("Excel入力の前に戻しました"); }catch(e){ say(e.message, false); } }}); }
+      catch(e){ go.disabled = false; go.textContent = "この内容で保存"; say(e.message, false); } };
+  }catch(e){ box.innerHTML = `<span class="bad">${esc(e.message)}</span> <button data-x>閉じる</button>`; box.querySelector("[data-x]").onclick = () => { box.hidden = true; }; }
 };
 $("#sq").oninput = drawSups; $("#onlyNone").onchange = drawSups; $("#onlyUsed").onchange = drawSups;
 // ---------- 起動

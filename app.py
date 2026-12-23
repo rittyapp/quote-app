@@ -811,6 +811,17 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"rows": None if q.get("jobs_only") else bq.list_rows(), "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
                                         "queue": {"wait": sum(1 for j in _BUYQ_JOBS if j["status"] == "待ち"), "running": sum(1 for j in _BUYQ_JOBS if j["status"] == "OCR中"),
                                                   "done": sum(1 for j in _BUYQ_JOBS if j["status"] == "済み"), "fail": sum(1 for j in _BUYQ_JOBS if j["status"] == "読めませんでした")}})
+            if u.path == "/api/buyq/suppliers.xlsx":    # 仕入先の画面を Excel に(2026-12-23)
+                from quote import supplier_excel as sx_
+                data = sx_.export()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f"仕入先一覧_{datetime.now():%y%m%d}.xlsx"))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if u.path == "/api/buyq/suppliers":
                 from quote import buy_quotes as bq
                 return self._send(200, {"rows": bq.supplier_table()})
@@ -1553,17 +1564,42 @@ class H(BaseHTTPRequestHandler):
                 r = bq.delete_supplier(str(b["name"]), bool(b.get("undo")))
                 print(f"仕入れ見積もり: 仕入先「{b['name']}」を{'元に戻しました' if b.get('undo') else '一覧から消しました'}")
                 return self._send(200, r)
+            if u.path in ("/api/buyq/suppliers_xlsx", "/api/buyq/suppliers_undo"):   # 仕入先の Excel入力(2026-12-23)。X-Apply が無い時は、変わる所を返すだけ
+                from quote import buy_quotes as bq, supplier_excel as sx_
+                self._last_body = {}
+                try:
+                  if u.path.endswith("undo"):
+                    names, r = sx_.undo(), {"ok": True}
+                    print("仕入れ見積もり: 仕入先の Excel入力を元に戻しました")
+                  else:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < n <= sx_.MAX_BYTES:
+                        return self._send(200, {"error": "ファイルが空か、大きすぎます(10MBまで)"})
+                    data = self.rfile.read(n)
+                    if self.headers.get("X-Apply") != "1":
+                        r = sx_.plan(data)
+                        r.pop("_do")
+                        return self._send(200, r)
+                    r, names = sx_.apply(data)
+                    print(f"仕入れ見積もり: 仕入先を Excel から入れました({len(names)}件)")
+                except ValueError as ex:
+                    return self._send(200, {"error": str(ex)})
+                ks = {bq.nk(x) for x in names}
+                rows = [x for x in bq.all_quotes() if bq.nk(x.get("supplier")) in ks]
+                threading.Thread(target=lambda: _buyq_recalc(bq.pages_for(rows)), daemon=True).start()
+                return self._send(200, r)
             if u.path == "/api/buyq/supplier":          # 仕入先ごとの含む範囲を直す
                 b = self._body()
                 from quote import buy_quotes as bq
                 r = bq.save_supplier(str(b["name"]), (str(b.get("new_name") or "").strip() or None),
                                      ([str(x) for x in b["aliases"]] if isinstance(b.get("aliases"), list) else None),
                                      (dict(b["scope"]) if isinstance(b.get("scope"), dict) else None),
-                                     (str(b["note"]) if b.get("note") is not None else None))
+                                     (str(b["note"]) if b.get("note") is not None else None), (str(b["code"]) if b.get("code") is not None else None))
                 print(f"仕入れ見積もり: 仕入先「{b['name']}」を保存しました(正式な名前 {r['name']}・正規化する言葉 {', '.join(r['aliases']) or 'なし'})")
                 rows = [x for x in bq.all_quotes() if bq.nk(x.get("supplier")) == bq.nk(r["name"])]
                 threading.Thread(target=lambda: _buyq_recalc(bq.pages_for(rows)), daemon=True).start()
-                return self._send(200, {"ok": True, "row": r})
+                same = [x["name"] for x in bq.supplier_table() if r.get("code") and x.get("code") == r["code"] and x["name"] != r["name"]]
+                return self._send(200, {"ok": True, "row": r, "same_code": same})
             if u.path == "/api/upload":                 # 「取り込み」ボタン: PCで選んだPDFを受け取って 【1】見積もり前 に置く(1回1ファイル)
                 return self._send(200, _save_upload(self))
             if u.path == "/api/purchase/fetch":       # 購入品(ミスミ → モノタロウ)の価格を今すぐ取る(材料候補の「価格を取得」。2026-11-02)
