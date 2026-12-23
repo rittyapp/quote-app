@@ -105,9 +105,25 @@ tr.active td{background:var(--sel)}
 #tbl tr:hover td:first-child{background:color-mix(in srgb,var(--sel) 60%,var(--panel))}
 #tbl tr.active td:first-child{background:var(--sel)}
 #tbl td:first-child input{width:18px;height:18px;cursor:pointer}
-/* 右のプレビューを開く/閉じる(ボタンは常に画面の一番右) */
+/* プレビューを開く/閉じる(ボタンは、プレビューのある側の画面の端) */
 body.noprev main{grid-template-columns:minmax(0,1fr) !important}
 body.noprev #detail{display:none}
+/* プレビューの左右(2026-12-23 ユーザー指示)。窓が狭い時(1100px 以下)は今までどおり下に出る */
+.pvsw{margin-left:auto;border-radius:8px;padding:2px;gap:2px;background:var(--panel)}
+.pvsw button{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;color:var(--sub);transition:background .18s,color .18s}
+.pvsw button:hover{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.pvsw button.on{background:color-mix(in srgb,var(--accent) 14%,var(--panel));color:var(--accent)}
+.pvsw button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pvsw svg{width:20px;height:15px;display:block} .pvsw rect.f{fill:none;stroke:currentColor;stroke-width:1.5} .pvsw rect.p{fill:currentColor;opacity:.35;transition:opacity .18s} .pvsw button.on rect.p{opacity:1}
+@media (max-width:1100px){.pvsw{display:none}}
+@media (max-width:1500px){.bar #fCust{max-width:225px}}
+@media (min-width:1101px){
+  body.pvL main{grid-template-columns:420px minmax(0,1fr)} body.pvL #detail{order:-1;border-left:none;border-right:1px solid var(--line);padding-left:42px}
+  body.pvL.noprev main{padding-left:30px}
+  body.pvL #prevTgl{right:auto;left:0;border:1px solid var(--accent);border-left:none;border-radius:0 6px 6px 0;box-shadow:2px 0 6px rgba(0,0,0,.15)}
+}
+html.pvmove footer{view-transition-name:pvfoot} ::view-transition-group(pvfoot){z-index:3} html.pvmove #detail{view-transition-name:pv} html.pvmove .tablewrap{view-transition-name:pvlist}
+::view-transition-group(pv),::view-transition-group(pvlist){animation-duration:.32s;animation-timing-function:cubic-bezier(.22,.8,.24,1)} ::view-transition-group(pv){z-index:2}
 #prevTgl{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:20;writing-mode:vertical-rl;padding:10px 4px;border-radius:6px 0 0 6px;border-right:none;background:var(--accent);color:var(--accent-ink);font-weight:700;letter-spacing:.1em;box-shadow:-2px 0 6px rgba(0,0,0,.15)}
 tr.doc td{color:var(--sub)}
 td.name{max-width:170px;overflow:hidden;text-overflow:ellipsis}
@@ -266,7 +282,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <body>
 <header>
   <h1>自動見積もり</h1><span id="lanSrv" hidden title="見積サーバーが2台以上動いています。今この画面がつながっているサーバーPC"></span><span class="ver" id="ver"></span><button id="hkResume" hidden style="margin-left:8px" title="白銅のサーバー側・接続のエラーが3回続いたので自動見積を止めています。押すと再開します">材料見積を再開</button>
-  <span id="cvSw"><button id="cvA" title="一覧の列と順番を「見積モード」の形にします(この PC だけ)">見積モード</button><button id="cvB" title="一覧を、材料の見積(白銅・シンクス・ミスミ)を見る時の列だけにします(この PC だけ)">材料モード</button><button id="cvU" hidden title="「見積モード」「材料モード」を押す前の、自分で決めた列に戻します">押す前に戻す</button></span>
+  <span id="cvSw"><button id="cvA" title="タイル表示にします。リストに変えた時の列も、見積モードの形になります(この PC だけ)">見積モード</button><button id="cvB" title="リスト表示にして、材料の見積(白銅・シンクス・ミスミ)を見る時の列だけを出します(この PC だけ)">材料モード</button><button id="cvU" hidden title="「見積モード」「材料モード」を押す前の、自分で決めた列に戻します">押す前に戻す</button></span>
   <button id="bIngest" title="PCの図面PDFを選んで(複数可)【2】見積もり中 に取り込む。【1】見積もり前 に置いたPDFはアプリの起動時に自動で取り込む">図面登録</button><input type="file" id="fIngest" accept=".pdf,.zip,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp" multiple hidden><button id="bIngestDir" title="フォルダを選んで、中のPDFをフォルダの形のまま【1】見積もり前 に入れる(サブフォルダ名が一覧の「分類」になる)。一覧の画面にファイル・フォルダをドラッグ&ドロップしても同じ">フォルダで登録</button><input type="file" id="fIngestDir" webkitdirectory multiple hidden>
   <button id="bBuyq" title="仕入れ見積もり(仕入先・外注先の見積)を Excel・CSV・PDF・FAX の画像から一括で入れる。図番が合う図面の原価に使います(別のタブで開きます)">仕入れ見積もり一括入力</button>
   <button id="bRefresh" title="ブラウザの再読み込みのように一覧を読み直し、裏で 【1】の図面の取り込み → 必要な図面の再計算 → 読み取り待ちがあれば解析AIを始める(ふだんは押さなくても裏で同じことをしています。連打しても30秒に1回だけ動きます)">一覧の更新</button>
@@ -288,8 +304,9 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <span class="viewsw" title="一覧の表示切り替え"><button id="vList" class="on">リスト</button><button id="vTile">タイル</button></span>
   <span class="small" id="count"></span>
   <span class="pager small" id="pager"></span>
+  <span class="viewsw pvsw" role="group" aria-label="プレビューの位置"><button data-pv="L" title="プレビューを左に置く(この PC だけ覚えます)" aria-label="プレビューを左に置く"><svg viewBox="0 0 20 15" aria-hidden="true"><rect class="f" x=".75" y=".75" width="18.5" height="13.5" rx="2.5"/><rect class="p" x="3" y="3" width="5.5" height="9" rx="1"/></svg></button><button data-pv="R" title="プレビューを右に置く(この PC だけ覚えます)" aria-label="プレビューを右に置く"><svg viewBox="0 0 20 15" aria-hidden="true"><rect class="f" x=".75" y=".75" width="18.5" height="13.5" rx="2.5"/><rect class="p" x="11.5" y="3" width="5.5" height="9" rx="1"/></svg></button></span>
 </div>
-<button id="prevTgl" title="右のプレビューを閉じる/開く">▶ プレビューを閉じる</button>
+<button id="prevTgl" title="プレビューを閉じる/開く">▶ プレビューを閉じる</button>
 <main>
   <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table><div id="tiles" hidden></div><div id="empty" class="empty" hidden>表示する図面がありません</div></div>
   <aside id="detail"><p class="small">行をクリックすると図面と計算の内訳が出ます。<br>数量と「図面補正」は一覧で直接変えられます(自動で再計算・保存)。</p></aside>
@@ -555,6 +572,7 @@ const COL_B_HIDE = ["status","contact","material_yen","machining_yen","outsourci
 const cvRead = k => { try{ const d = JSON.parse(localStorage.getItem(k) || "null"); return d && typeof d === "object" && !Array.isArray(d) ? d : null; }catch(e){ return null; } };
 const cvWrite = (k, d) => { try{ d ? localStorage.setItem(k, JSON.stringify(d)) : localStorage.removeItem(k); }catch(e){} };
 let cvNow = cvRead("listCols"), cvPrev = null;
+const cvFirst = !cvNow && !["quote.view","listColsB","listColsView","listColsHidden","listColOrder"].some(k=>{ try{ return localStorage.getItem(k) !== null; }catch(e){ return false; } });   // 初めて開いたブラウザ
 if(!cvNow){                             // 前の版で変えていた列を引き継ぐ
   let h = null, o = null, v = null; try{ v = localStorage.getItem("listColsView"); h = JSON.parse(localStorage.getItem("listColsHidden") || "null"); o = JSON.parse(localStorage.getItem("listColOrder") || "null"); }catch(e){}
   cvNow = cvRead("listColsB") || (Array.isArray(h) || Array.isArray(o) ? {...(Array.isArray(h) ? {hidden: h} : {}), ...(Array.isArray(o) ? {order: o} : {})} : v === "B" ? cvPreset("B") : {});
@@ -566,9 +584,10 @@ function cvIs(v){ const p = cvPreset(v), a = [...new Set(p.hidden || COL_OPT)].s
 function cvApply(d){ cvSave(d); colOrderLoad(); applyColHide(); render(); }
 function cvPaint(){ $("#cvA").classList.toggle("on", cvIs("A")); $("#cvB").classList.toggle("on", cvIs("B")); $("#cvU").hidden = !cvPrev; }
 function cvPress(v){ document.querySelectorAll(".colMenu").forEach(x=>x.remove());
-  if(v === "undo"){ const d = cvPrev; cvPrev = null; if(d) cvApply(d); return cvPaint(); }
-  if(!cvIs("A") && !cvIs("B")) cvPrev = cvData();      // 自分で決めた形だけ、戻れるように取っておく
-  cvApply(cvPreset(v)); cvPaint(); }
+  const go = (cols, view)=>{ viewMode = view; try{ localStorage.setItem("quote.view", view); }catch(e){} cvApply(cols); cvPaint(); };
+  if(v === "undo"){ const d = cvPrev; cvPrev = null; return d ? go(d.cols, d.view) : cvPaint(); }
+  if(!cvIs("A") && !cvIs("B")) cvPrev = {cols: cvData(), view: viewMode};      // 自分で決めた形だけ、戻れるように取っておく
+  go(cvPreset(v), v === "A" ? "tile" : "list"); }      // 見積モード = タイル / 材料モード = リスト(2026-12-23 ユーザー指示)。後から「リスト」「タイル」で変えてもよい
 function colOrder(){
   let v = cvData().order;
   const def = colDefault(); if(!Array.isArray(v)) return def;
@@ -735,7 +754,7 @@ async function listEdit(id, field, value){
 }
 // ---- タイル表示(図面のサムネイル)
 let viewMode = "list";
-try{ viewMode = localStorage.getItem("quote.view") || "list"; }catch(e){}
+try{ viewMode = localStorage.getItem("quote.view") || (cvFirst ? "tile" : "list"); if(cvFirst) localStorage.setItem("quote.view", viewMode); }catch(e){}   // 初めてつなぐ PC は 見積モードのタイル(2026-12-23 ユーザー指示)
 function renderTiles(v){
   const tl = viewMode === "tile";
   applyColW();
@@ -956,13 +975,24 @@ async function adoptAi(keys){
     const i = rows.findIndex(r=>r.id===fCur.id); if(i>=0) rows[i] = j.row; render();
     toast(`${j.changes.length} 項目をAIの値にしました`); openFacts(fCur.id, "ocr");
   }catch(e){ toast("解析反映できませんでした: " + e.message) } }
-function setPrev(open){             // 右のプレビュー(この画面だけ覚える)
-  document.body.classList.toggle("noprev", !open);
-  $("#prevTgl").textContent = open ? "▶ プレビューを閉じる" : "◀ プレビューを開く";
+let pvSide = "R"; try{ if(localStorage.getItem("preview.side") === "L") pvSide = "L"; }catch(e){}
+function setPrev(open){             // プレビュー(この画面だけ覚える)
+  const L = pvSide === "L";
+  document.body.classList.toggle("noprev", !open); document.body.classList.toggle("pvL", L);
+  document.querySelectorAll("[data-pv]").forEach(b=>{ const on = b.dataset.pv === pvSide; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $("#prevTgl").textContent = (open === L ? "◀" : "▶") + (open ? " プレビューを閉じる" : " プレビューを開く");
   try{ localStorage.setItem("preview", open ? "1" : "0"); }catch(e){}
   fitTable();
 }
 $("#prevTgl").onclick = ()=> setPrev(document.body.classList.contains("noprev"));
+function setPvSide(s){              // 左右の入れ替え。閉じていれば、その側に開く(2026-12-23 ユーザー指示)
+  if(s === pvSide && !document.body.classList.contains("noprev")) return;
+  const go = ()=>{ pvSide = s; try{ localStorage.setItem("preview.side", s); }catch(e){} setPrev(true); };
+  if(!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return go();
+  const r = document.documentElement; r.classList.add("pvmove");
+  document.startViewTransition(go).finished.catch(()=>{}).finally(()=> r.classList.remove("pvmove"));     // すっと横へ動かす
+}
+document.querySelectorAll("[data-pv]").forEach(b=> b.onclick = ()=> setPvSide(b.dataset.pv));
 { let o = true; try{ o = localStorage.getItem("preview") !== "0"; }catch(e){} setTimeout(()=>setPrev(o), 0); }
 // ---- 材料候補の白銅入力(2026-10-30 ユーザー指示): 白銅の見積画面の必須項目を再現。解析値が白銅の一覧に無ければ自動で選び直す
 //   色: 橙=自動で選び直した / 黄=人が変えた / 青=その条件で取得して確定 。「解析値に戻す」でAIの1番目の候補に戻す

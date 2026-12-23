@@ -67,6 +67,8 @@ def page_info(page_id: str) -> str:
     rec = store.load(p)
     src = rec.get("source") or {}
     ext = rec.get("extraction") or {}
+    if user_skipped(rec):
+        return SKIPPED.format(p.stem)
     if WORK in p.parents:
         _work_dir(p)                        # 事実ファイル・拡大画像を置く所を先に作っておく
     out = [f"# {p.stem}  状態: {ext.get('status')}  場所: {'【3】見積もり済み' if DONE in p.parents else '【2】見積もり中'}\\{p.parent.name}"]
@@ -337,6 +339,19 @@ def _fix_codes(rec: dict) -> list:
     return done
 
 
+def user_skipped(rec: dict) -> bool:
+    """人が解析の途中で SKIP にしたページか。AI の結果で見積対象に戻さない(2026-12-23: 解析中に SKIP しても、AI が書くと取り消されていた)"""
+    ext = rec.get("extraction") or {}
+    if ext.get("status") == "SKIP":
+        return True
+    last = next((h for h in reversed(rec.get("fact_edits") or []) if h.get("field") == "status"), None)
+    return (ext.get("status") == "DONE" and rec.get("quote_target") is False and bool(last) and last.get("new") == "SKIP"
+            and str(last.get("at") or "") > str(ext.get("at") or ""))      # AI が1回書いた後の手直しの間に SKIP された
+
+
+SKIPPED = "NG {} はユーザーが SKIP(見積しない)にしました。読まなくてよいので、書かずに次のページへ進んでください"
+
+
 def put(page_id: str, facts_file: str, done: bool = False, by: Optional[str] = None) -> str:
     p = _path(page_id)
     if DONE in p.parents:
@@ -357,6 +372,9 @@ def put(page_id: str, facts_file: str, done: bool = False, by: Optional[str] = N
         return "NG 事実のファイルは { … } の形で"
     facts = {k: v for k, v in facts.items() if k not in ("_done", "_by")}     # ファイルだけで進める時の印(下の collect_done)
     rec = store.load(p)
+    if user_skipped(rec):
+        _cleanup(p, fp)                            # 書かないので、このページの一時ファイルも片付ける
+        return SKIPPED.format(p.stem)
     skipped = _merge(rec, facts)
     fixed = _fix_codes(rec)
     ext = rec.setdefault("extraction", {})
