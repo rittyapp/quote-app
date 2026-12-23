@@ -545,8 +545,9 @@ let COLS = [];
 function colDefault(){                 // 最初の順。解析日時は入力日時のすぐ右(出した時に並んで見える)
   const a = COLS_BASE.map(c=>c[1]).filter(k=>k!=="processed_at"); a.splice(a.indexOf("input_at") + 1, 0, "processed_at"); return a; }
 // 一覧の列(2026-12-23 ユーザー指示): 変えた列・順番はいつも自動で覚える(この PC だけ)。「見積モード」「材料モード」(画面の一番上)は、その形に戻すボタン。押す前の形にも1回戻せる
-const COL_OPT = ["actual_cost","actual_sell","actual_margin","drawing_factor","amount","est_margin","processed_at","updated_at","ai_by","remark","id"];       // 見積モードで隠す列(2026-12-23 ユーザー指定)
-const COL_B_HIDE = ["status","contact","material_yen","machining_yen","outsourcing_yen","cost","unit_price"];   // 材料モードで隠す列(+ COL_OPT)
+const COL_SUP = ["hakudo_yen","shinx_yen","misumi_yen"];       // 材料モードだけで出す列(2026-12-23 ユーザー指示)
+const COL_OPT = [...COL_SUP, "actual_cost","actual_sell","actual_margin","drawing_factor","amount","est_margin","processed_at","updated_at","ai_by","remark","id"];       // 見積モードで隠す列(2026-12-23 ユーザー指定)
+const COL_B_HIDE = ["status","contact","material_yen","machining_yen","outsourcing_yen","cost","unit_price"];   // 材料モードで隠す列(+ COL_OPT から COL_SUP を除いた物)
 const cvRead = k => { try{ const d = JSON.parse(localStorage.getItem(k) || "null"); return d && typeof d === "object" && !Array.isArray(d) ? d : null; }catch(e){ return null; } };
 const cvWrite = (k, d) => { try{ d ? localStorage.setItem(k, JSON.stringify(d)) : localStorage.removeItem(k); }catch(e){} };
 let cvNow = cvRead("listCols"), cvPrev = null;
@@ -556,7 +557,7 @@ if(!cvNow){                             // 前の版で変えていた列を引�
   cvWrite("listCols", cvNow); }
 const cvData = ()=> cvNow;
 const cvSave = d => { cvNow = d; cvWrite("listCols", d); };
-function cvPreset(v){ return v === "B" ? {hidden: [...COL_OPT, ...COL_B_HIDE]} : {}; }
+function cvPreset(v){ return v === "B" ? {hidden: [...COL_OPT.filter(k=>!COL_SUP.includes(k)), ...COL_B_HIDE]} : {}; }
 function cvIs(v){ const p = cvPreset(v), a = [...new Set(p.hidden || COL_OPT)].sort().join(), b = [...colHidden()].sort().join(); return a === b && COLS.map(c=>c[1]).join() === ["sel", ...colDefault().filter(k=>k!=="sel")].join(); }
 function cvApply(d){ cvSave(d); colOrderLoad(); applyColHide(); render(); }
 function cvPaint(){ $("#cvA").classList.toggle("on", cvIs("A")); $("#cvB").classList.toggle("on", cvIs("B")); $("#cvU").hidden = !cvPrev; }
