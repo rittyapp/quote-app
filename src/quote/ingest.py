@@ -83,7 +83,7 @@ def clean_stem(name: str) -> str:
 
 def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, stem: Optional[str] = None,
                case: Optional[str] = None) -> list[Path]:
-    """case = 【1】の中のサブフォルダ名(案件。例 RFQ4243590)。ページの名前の頭に付け、provenance.case_folder に残す。"""
+    """case = 【1】の中のサブフォルダ名(案件。例 案件001)。ページの名前の頭に付け、provenance.case_folder に残す。"""
     import fitz  # PyMuPDF
 
     digest = sha256(src)

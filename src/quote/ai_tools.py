@@ -38,7 +38,7 @@ PRESETS = {                 # 割合(左, 上, 右, 下)。図面の表題欄は
 
 def _path(page_id: str) -> Path:
     page_id = Path(str(page_id)).name
-    # 拡張子(.json など)だけ外す。ページ名の途中の「.」(例 RFQ4280867_3.SE46-…_p001)は名前の一部(2026-12-11 不具合修正)
+    # 拡張子(.json など)だけ外す。ページ名の途中の「.」(例 案件001_3.AB12-…_p001)は名前の一部(2026-12-11 不具合修正)
     page_id = re.sub(r"(?:_facts)?\.(json|png|pdf|txt|md)$", "", page_id, flags=re.I)
     case = re.sub(r"_p\d+$", "", page_id)
     p = next((b / case / f"{page_id}.json" for b in (WORK, DONE) if (b / case / f"{page_id}.json").exists()), None) or store.find(page_id)

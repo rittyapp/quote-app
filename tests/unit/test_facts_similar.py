@@ -137,10 +137,10 @@ def test_ingest_reads_subfolders(tmp_path, monkeypatch):
     inbox, work = tmp_path / "in", tmp_path / "work"
     for d in ("RFQ1", "RFQ2"):
         (inbox / d).mkdir(parents=True)
-        (inbox / d / "1.UTF-8'ja'BX18-CB6_01.pdf").write_bytes(b"x")
+        (inbox / d / "1.UTF-8'ja'AB12-CD3_01.pdf").write_bytes(b"x")
         (inbox / d / "Thumbs.db").write_bytes(b"x")
     (inbox / "top.pdf").write_bytes(b"x")
     calls = []
     monkeypatch.setattr(ingest, "ingest_pdf", lambda p, w, move=True, stem=None, case=None: calls.append((stem, case)) or [])
     ingest.ingest_all(inbox, work)
-    assert sorted(calls) == [("RFQ1_1.BX18-CB6_01", "RFQ1"), ("RFQ2_1.BX18-CB6_01", "RFQ2"), ("top", None)]
+    assert sorted(calls) == [("RFQ1_1.AB12-CD3_01", "RFQ1"), ("RFQ2_1.AB12-CD3_01", "RFQ2"), ("top", None)]

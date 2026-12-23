@@ -2,6 +2,7 @@
 
 - 対象: 解析済み・見積対象の図面で、材質がシンクスにある板とアルミの丸棒(config/shinx.yaml)
 - 結果は rec["material_quote_web"]["shinx"](白銅と同じ形)。一覧の「シンクス」の列に出す。加工込みの値段なので、材料費には人が選んだ時だけ使う
+- お客様注番に図番、仕向先注番に分類を入れる。取ったあとで図番・分類が変わったら、新しい番号で取り直す(2026-12-23 ユーザー指示)
 - つながらない・ログインできない時は図面に「取れず」を付けず、休む/止めて知らせる"""
 from __future__ import annotations
 
@@ -54,6 +55,47 @@ def save_settings(b: dict) -> dict:
     _file().write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     _ST.update(cnt_at=0.0)
     return d
+
+
+def notes(rec: dict) -> list:
+    """シンクスの見積に残す番号 [お客様注番(図番), 仕向先注番(分類)]"""
+    cat = rec.get("category") if rec.get("category") is not None else (rec.get("provenance") or {}).get("case_folder")
+    return [sx.order_no((rec.get("header") or {}).get("drawing_no")), sx.order_to(cat)]
+
+
+_BASE: dict = {}
+
+
+def _base_file():
+    return DATA / "db" / "shinx_notes.json"
+
+
+def baseline() -> None:
+    """番号を入れ始める前に取った見積は、その時の図番・分類を1回だけ控える(取り直すのは、このあと番号が変わった物だけ)"""
+    from . import store
+    try:
+        _BASE.update(json.loads(_base_file().read_text(encoding="utf-8")))
+        return
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as ex:
+        print(f"シンクスの番号の控えが読めません(ファイルを確認: {_base_file()}): {ex}")
+        return
+    d = {}
+    for p, rec in store.load_many(store.iter_json("all"), cached=True):
+        its = (((rec.get("material_quote_web") or {}).get(SUP) or {}).get("items") or {}).values()
+        if any(i.get("ok") and "notes" not in i for i in its):
+            d[rec.get("id") or p.stem] = notes(rec)
+    _base_file().parent.mkdir(parents=True, exist_ok=True)
+    _base_file().write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    _BASE.update(d)
+
+
+def _renum(rec: dict, w: dict, it: dict) -> bool:
+    """シンクスに残っている番号が、今の図番・分類と違うか"""
+    had = it.get("notes") or _BASE.get(rec.get("id") or "")
+    now = notes(rec)
+    return bool(had) and list(had) != now and any(now) and (w.get("note_fail") or {}).get("notes") != now
 
 
 def _num(x) -> str:
@@ -130,8 +172,8 @@ def fetch(rec_id: str, b: dict, est_fn, lock) -> tuple:
     """図面詳細の「取得」: 人が決めた条件で取り、図面に残す。取れた条件は人の条件として覚える(自動見積もこれを使う)"""
     from . import store
     p = clean_pick(b)
-    res = sx.quote(p["proc"], dict(sx.PROCS)[p["proc"]], p["mat"], p["size"], p["qty"], p["delivery"] or settings()["delivery"], p["faces"], p["mz"], p["mc"])
     path = store.find(rec_id)
+    res = sx.quote(p["proc"], dict(sx.PROCS)[p["proc"]], p["mat"], p["size"], p["qty"], p["delivery"] or settings()["delivery"], p["faces"], p["mz"], p["mc"], notes=notes(store.load(path)))
     with lock:
         rec = store.load(path)
         if res.get("ok"):
@@ -199,7 +241,7 @@ def detail(rec: dict) -> dict:
              "name": v.get("name"), "by": "人" if k.startswith("人|") else "自動"} for k, v in items.items() if v.get("ok")]
     hist.sort(key=lambda x: x.get("at") or "", reverse=True)
     return {"name": "シンクス", "shinx": True, "now": now, "by": "人" if pick else "自動", "confirmed": w.get("confirmed") or "", "history": hist, "ment": (cur or {}).get("ment") or {"z": [], "c": []},
-            "why": "" if c.get("ok") else c.get("why"), "auto_fail": w.get("auto_fail"), "fail_log": w.get("fail_log") or [], "procs": sx.PROCS, "pick_faces": sx.PICK_FACES, "faces": sx.FACES,
+            "why": "" if c.get("ok") else c.get("why"), "auto_fail": w.get("auto_fail"), "fail_log": w.get("fail_log") or [], "procs": sx.PROCS, "pick_faces": sx.PICK_FACES, "faces": sx.FACES, "notes": notes(rec),
             "delivery": st["delivery"], "candidates": [], "best": next((o for o in material_quote_options(rec) if o.get("supplier") == SUP), None)}
 
 
@@ -214,9 +256,11 @@ def _state(rec: dict, st: dict) -> tuple:
     if not c["ok"]:
         return "nocond", c
     w = (rec.get("material_quote_web") or {}).get(SUP) or {}
-    if ((w.get("items") or {}).get(c["key"]) or {}).get("ok"):
-        return "done", c
-    if _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat():
+    old = _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat()
+    it = (w.get("items") or {}).get(c["key"]) or {}
+    if it.get("ok"):
+        return ("todo", {**c, "renum": True}) if not old and _renum(rec, w, it) else ("done", c)
+    if old:
         return "old", c
     return ("fail" if (w.get("auto_fail") or {}).get("key") == c["key"] else "todo"), c
 
@@ -262,8 +306,9 @@ def _next(st: dict) -> Optional[tuple]:
         s, c = _state(rec, st)
         if s == "todo":
             at = _at(rec)
-            if best is None or at > best[0]:                 # 新しい図面から
-                best = (at, p, c)
+            k = (not c.get("renum"), at)                     # まだ値段の無い図面が先。その中で新しい図面から
+            if best is None or k > best[0]:
+                best = (k, p, c)
     return best[1:] if best else None
 
 
@@ -275,6 +320,7 @@ def put(rec: dict, c: dict, res: dict) -> None:
         items[c["key"]] = {**res, "auto": True}
         w["confirmed"] = c["key"]
         w.pop("auto_fail", None)
+        w.pop("note_fail", None)
         for k in sorted(items, key=lambda x: items[x].get("at") or "")[:max(0, len(items) - 20)]:
             items.pop(k, None)
     else:
@@ -294,14 +340,14 @@ def run_one(est_fn, lock) -> Optional[bool]:
     if not nx:
         return None
     p, c = nx
-    res, errs = _none(), []
+    res, errs, nt = _none(), [], notes(store.load(p))
     tries = [(a, b, c["mat"], c["size"]) for a, b in c["procs"]] + [(x["proc"], x["name"], x["mat"], x["size"]) for x in c["alts"]]
     pk = c.get("pick")
     if pk:
-        res = sx.quote(pk["proc"], dict(sx.PROCS)[pk["proc"]], pk["mat"], pk["size"], pk["qty"], pk.get("delivery") or st["delivery"], pk.get("faces") or "", pk.get("mz") or "", pk.get("mc") or "")
+        res = sx.quote(pk["proc"], dict(sx.PROCS)[pk["proc"]], pk["mat"], pk["size"], pk["qty"], pk.get("delivery") or st["delivery"], pk.get("faces") or "", pk.get("mz") or "", pk.get("mc") or "", notes=nt)
         errs.append(str(res.get("error") or ""))
     for code, name, mat, size in tries:                      # 4F → 取れなければ 6F(丸棒 → 板から円形)
-        res = sx.quote(code, name, mat, size, c["qty"], st["delivery"])
+        res = sx.quote(code, name, mat, size, c["qty"], st["delivery"], notes=nt)
         if res.get("ok") or res.get("kind") != "input":
             break
         errs.append(f"{name}: {res.get('error')}")
@@ -312,13 +358,16 @@ def run_one(est_fn, lock) -> Optional[bool]:
         dn = (rec.get("header") or {}).get("drawing_no") or p.stem
         if res.get("ok") or res.get("kind") == "input":
             _ST.update(cnt_at=0.0)
-            put(rec, c, res)
+            if c.get("renum") and not res.get("ok"):         # 番号の付け直しだけの失敗: 前に取れた値段はそのまま残し、同じ番号では繰り返さない
+                rec["material_quote_web"][SUP]["note_fail"] = {"notes": nt, "error": res.get("error"), "at": datetime.now().isoformat(timespec="seconds")}
+            else:
+                put(rec, c, res)
             if not res.get("ok"):
                 _fail(rec, c, res, "自動")
             store.save(p, est_fn().apply(rec) if res.get("ok") else rec)
     spec = f"{c['mat_name']} {'x'.join(_num(x) for x in c['size'])} ×{c['qty']}"
     if res.get("ok"):
-        msg = f"{dn} OK … {res.get('spec')} = {res['unit_price']:,}円/個 {res.get('delivery') or ''}"
+        msg = f"{dn} OK … {res.get('spec')} = {res['unit_price']:,}円/個 {res.get('delivery') or ''}" + (f" [注番 {' / '.join(x or '-' for x in nt)}]" + ("(番号が変わったので取り直し)" if c.get("renum") else ""))
     elif res.get("kind") == "input":
         msg = f"{dn} 取れず … {spec}: {res.get('error')}"
     elif res.get("kind") == "net":
@@ -334,6 +383,10 @@ def run_one(est_fn, lock) -> Optional[bool]:
 
 def loop(est_fn, lock) -> None:
     time.sleep(75)
+    try:
+        baseline()
+    except Exception as ex:  # noqa: BLE001
+        print(f"[!] シンクスの番号の控えを作れませんでした(アプリの修正が必要): {type(ex).__name__}: {ex}")
     while True:
         try:
             if not settings()["enabled"] or not settings()["delivery"] or _ST["hold"] or _ST["pause"] > time.time() or not sx.credential_status().get("found"):

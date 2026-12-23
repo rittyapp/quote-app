@@ -48,7 +48,7 @@ mstNohinsakiList[1][0] = "000003"; mstNohinsakiList[1][1] = "見本商会【指�
 <input name="CustomerCode" type="hidden" value="C1"><input name="ACTNO" type="hidden"><input type="radio" name="OptionCopy" value="xoff" checked>""" + "".join(
     f'<input name="{n}">' for n in ["NohinsakiName", "NohinsakiCode"] + ["Meisai[0].MS_" + k for k in (
         "T1 T2 W1 W2 L1 L2 SCenter BinCode HaiJun ShohinCode KakouCode KakouName oKakouCode oKakouName ZaishitsuName ZaishitsuCode oZaishitsuName oZaishitsuCode "
-        "SNP1 SNP2 SNP3 SU HS1 HS2 HS3 HM COrder").split()] + ["Meisai[0].OptionEntry." + k for k in ("HyojunSeido_T", "HyojunSeido_W", "HyojunSeido_L", "Heimendo")]) + "</form>"
+        "SNP1 SNP2 SNP3 SU HS1 HS2 HS3 HM COrder SOrder").split()] + ["Meisai[0].OptionEntry." + k for k in ("HyojunSeido_T", "HyojunSeido_W", "HyojunSeido_L", "Heimendo")]) + "</form>"
 RESULT = '<a>ログアウト</a><div>見積単価 標準納期</div><td>＠&nbsp;1,308</td><td></td><td>¥</td><td>13,080</td><td>受注後中1日</td><td>関西</td>'
 
 
@@ -146,3 +146,59 @@ def test_dimcheck_blobs_find_lonely_digits():
     cv2.putText(g, "8", (300, 190), cv2.FONT_HERSHEY_SIMPLEX, 1, 0, 2)
     cv2.putText(g, "120", (60, 100), cv2.FONT_HERSHEY_SIMPLEX, 1, 0, 2)
     assert len(dc._blobs(g)) == 2
+
+
+# ---------------- 注番(2026-12-23) ----------------
+def test_order_numbers():
+    assert sx.order_no("AA11-BB2-3333-44C") == "AA11BB2333344C"                     # ちょうど14桁
+    assert sx.order_no("AA11-BB2-3333-44C005") == "1BB2333344C005" and sx.order_no("AA11-BB2-3333-44C006") == "1BB2333344C006"   # 長い時は末尾(枝番が残る)
+    assert sx.order_no("X-100 見本5") == "X100見本5" and sx.order_no("①②🙂") == "12" and sx.order_no(None) == ""
+    assert sx._width(sx.order_no("あいうえおかきくけこ1")) <= 14
+    assert sx.order_to("CASE001-01~06") == "CASE001-01~06" and sx.order_to("見本2026") == "見本2026"
+    assert sx.order_to("a`<b>&#1;\n🙂") == "ab#1;" and sx._width(sx.order_to("あ" * 40)) == 30
+
+
+def test_numbers_go_into_the_form(site):
+    r = sx.quote("K", "４Ｆ", "303", [10, 30, 150], 10, "1234", notes=["ABC1", "分類1"])
+    assert r["notes"] == ["ABC1", "分類1"] and site[0]["Meisai[0].MS_COrder"] == "ABC1" and site[0]["Meisai[0].MS_SOrder"] == "分類1"
+
+
+def test_requote_only_when_number_changed(tmp_path, monkeypatch):
+    from quote import shinx_auto as sa, store
+    import json
+    st = {"qty": 10, "days": 60, "delivery": "1234", "enabled": True}
+    rec = {"id": "a_p001", "extraction": {"status": "OK", "at": "2999-01-01"}, "process_main": "mill", "material": {"grade": "A5052"}, "category": "R1",
+           "header": {"drawing_no": "AB-01"}, "dimensions": {"finished_sizes": [85, 12, 36]}}
+    c = sa.cond(rec, st)
+    sa.put(rec, c, {"ok": True, "unit_price": 500, "total": 5000, "qty": 10, "at": "x"})        # 前の版で取った物(番号なし)
+    p = tmp_path / "a_p001.json"
+    p.write_text(json.dumps(rec), encoding="utf-8")
+    monkeypatch.setattr(sa, "_base_file", lambda: tmp_path / "n.json")
+    monkeypatch.setattr(sa, "_BASE", {})
+    monkeypatch.setattr(sa, "settings", lambda: st)
+    monkeypatch.setattr(store, "iter_json", lambda s="all": [p])
+    monkeypatch.setattr(store, "load_many", lambda ps, **k: [(x, json.loads(x.read_text(encoding="utf-8"))) for x in ps])
+    monkeypatch.setattr(store, "load", lambda x: json.loads(x.read_text(encoding="utf-8")))
+    monkeypatch.setattr(store, "save", lambda x, r: x.write_text(json.dumps(r), encoding="utf-8"))
+    sa.baseline()
+    assert sa._state(rec, st)[0] == "done"                                                      # 前の物は、番号が変わるまで取り直さない
+    rec["header"]["drawing_no"] = "AB-02"
+    assert sa._state(rec, st)[0] == "todo"
+    p.write_text(json.dumps(rec), encoding="utf-8")
+    sent, ans = [], {"ok": False, "kind": "input", "error": "だめ"}
+
+    class E:
+        def apply(self, r):
+            return r
+    import threading
+    monkeypatch.setattr(sx, "quote", lambda *a, **k: sent.append(k["notes"]) or dict(ans))
+    sa.run_one(E, threading.Lock())
+    r2 = store.load(p)
+    assert sent[0] == ["AB02", "R1"] and r2["material_quote_web"]["shinx"]["confirmed"] == c["key"] and sa._state(r2, st)[0] == "done"   # 失敗しても値段は残り、繰り返さない
+    r2["category"] = "R2"
+    p.write_text(json.dumps(r2), encoding="utf-8")
+    ans.clear(); ans.update(ok=True, unit_price=510, total=5100, qty=10, at="y", notes=["AB02", "R2"])
+    sa.run_one(E, threading.Lock())
+    r3 = store.load(p)
+    assert sent[-1] == ["AB02", "R2"] and r3["material_quote_web"]["shinx"]["items"][c["key"]]["unit_price"] == 510 and sa._state(r3, st)[0] == "done"
+    assert sa.run_one(E, threading.Lock()) is None

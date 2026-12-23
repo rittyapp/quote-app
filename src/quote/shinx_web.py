@@ -238,13 +238,42 @@ def _zai(op, proc: str, mat: str) -> Optional[dict]:
     return next((z for z in _list(op, f"api/ZaishitsuList/?id={proc}&from=") if (_ZAI.get(_int(z.get("Value"))) or str(_int(z.get("Value")))) == mat), None)
 
 
-def quote(proc: str, proc_name: str, mat: str, size: list, qty: int, delivery: str, faces: str = "", mz: str = "", mc: str = "") -> dict:
-    """1行の見積。faces = 加工箇所 T1T2W1W2L1L2(「100000」の形。1F・2F などの時だけ)、mz・mc = 全周・4コーナーのメントリ(画面に出る文字)。proc = K(4F)/P(6F)/D(アルミ丸棒切断)、mat = 簡易入力コード、size = [T, W, L] か [径, L]。
+def _width(s: str) -> int:
+    """シンクスの画面と同じ数え方(半角・半角カナ 1、全角 2)"""
+    return sum(1 if ord(c) < 0x81 or 0xFF61 <= ord(c) < 0xFFA0 else 2 for c in s)
+
+
+def _sjis(c: str) -> bool:
+    try:
+        return bool(c.encode("cp932"))
+    except UnicodeEncodeError:
+        return False
+
+
+def order_no(drawing_no) -> str:
+    """図番 → お客様注番。記号・空白を省き、シンクスの上限 14桁(全角は2桁)に入れる。
+    長い時は末尾を残す(2026-12-23 実データ552件: 頭を残すと18件が別の図番と同じになる。末尾なら0件)"""
+    t = "".join(c for c in unicodedata.normalize("NFKC", str(drawing_no or "")) if unicodedata.category(c)[0] in "LN" and _sjis(c))
+    while _width(t) > 14:
+        t = t[1:]
+    return t
+
+
+def order_to(category) -> str:
+    """分類 → 仕向先注番。上限 30桁(全角は2桁)。シンクスが断る ` と、画面の仕組みで断られる < > & " '、文字化けする字は省く"""
+    t = "".join(c for c in unicodedata.normalize("NFKC", str(category or "")) if c not in "`<>&\"'" and c.isprintable() and _sjis(c)).strip()
+    while _width(t) > 30:
+        t = t[:-1]
+    return t.strip()
+
+
+def quote(proc: str, proc_name: str, mat: str, size: list, qty: int, delivery: str, faces: str = "", mz: str = "", mc: str = "", notes=("", "")) -> dict:
+    """1行の見積。faces = 加工箇所 T1T2W1W2L1L2(「100000」の形。1F・2F などの時だけ)、mz・mc = 全周・4コーナーのメントリ(画面に出る文字)。notes = (お客様注番, 仕向先注番)。proc = K(4F)/P(6F)/D(アルミ丸棒切断)、mat = 簡易入力コード、size = [T, W, L] か [径, L]。
     取れない時は kind: input(条件の問題) / setting(納品先) / login / net / page(画面の作り)"""
     with _lock:
         for again in (False, True):
             try:
-                return _quote(_session(), proc, proc_name, mat, [float(x) for x in size], int(qty), delivery, faces, mz, mc)
+                return _quote(_session(), proc, proc_name, mat, [float(x) for x in size], int(qty), delivery, faces, mz, mc, notes)
             except SessionLost:
                 reset_session()                                      # ログインが切れていた → 1回だけやり直す
                 if again:
@@ -263,7 +292,7 @@ def quote(proc: str, proc_name: str, mat: str, size: list, qty: int, delivery: s
     return _ng("page", "?")
 
 
-def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc="") -> dict:
+def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc="", notes=("", "")) -> dict:
     f2 = lambda x: f"{x:.2f}"   # noqa: E731
     zai = _zai(op, proc, mat)
     if not zai:
@@ -312,6 +341,7 @@ def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc=""
            m + "OptionEntry.HyojunSeido_T": g("HS1"), m + "OptionEntry.HyojunSeido_W": g("HS2"), m + "OptionEntry.HyojunSeido_L": g("HS3"), m + "OptionEntry.Heimendo": g("HM")}
     if mz or mc:
         put.update({m + "MS_ZMentoriName": mz, m + "MS_ZMentoriCode": mcode["ZMentori"], m + "MS_CMentoriName": mc, m + "MS_CMentoriCode": mcode["CMentori"]})
+    put.update({m + k: x for k, x in zip(("MS_COrder", "MS_SOrder"), notes) if x})
     put.update({m + "MS_" + k: ("1" if x == "1" else "") for k, x in zip(("T1", "T2", "W1", "W2", "L1", "L2"), faces)})
     miss = [k for k in put if k not in v and k != "OptionCopy"]
     if miss:
@@ -340,7 +370,7 @@ def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc=""
     return {"ok": True, **o, "qty": qty, "name": zn, "spec": f"{unicodedata.normalize('NFKC', proc_name)} {unicodedata.normalize('NFKC', zn)} {dims}",
             "cond": {"proc": proc, "faces": faces, "mat": mat, "size": size, "qty": qty, "delivery": d[1], "mz": mz, "mc": mc},
             "ment": {"z": [x for _, x in ment["ZMentori"]], "c": [x for _, x in ment["CMentori"]]},
-            "logged_in": True, "at": datetime.now().isoformat(timespec="seconds")}
+            "notes": list(notes), "logged_in": True, "at": datetime.now().isoformat(timespec="seconds")}
 
 
 def _int(x) -> int:
