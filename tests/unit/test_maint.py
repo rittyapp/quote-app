@@ -70,3 +70,35 @@ def test_sealed_once_only(tok):
     for t, p, b in ((tok, "/x", s), (tok, "/y", seal()), ("other", "/x", seal()), (tok, "/x", {"p": "平文"})):   # 使い回し・宛先違い・別の端末・平文
         with pytest.raises(ValueError):
             maint.unseal(t, p, b)
+
+
+def test_bare_server_only_monitor(tok):
+    assert maint.bare()
+    for p in ("/monitor", "/accounts", "/progress", "/nacl.js", "/api/server/status", "/api/auth/admin", "/api/maint/offer", "/api/hakudo/account"):
+        assert maint.monitor_path(p), p
+    for p in ("/", "/index.html", "/buyq", "/api/records", "/api/record", "/api/facts", "/work/a.png", "/done/a.png", "/api/upload", "/api/hakudo/products", "/monitor/../"):
+        assert not maint.monitor_path(p), p
+    maint.set_key(KEY, KEY, "srv"); assert not maint.bare()
+    maint.clear_key("srv"); ac.set_password("Mitsu-2026!", "Mitsu-2026!", "srv"); assert not maint.bare()
+
+
+def test_is_server(monkeypatch):
+    import http.server
+    import threading
+    from quote import netcheck as nc
+
+    class A(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            b = b'{"app":"auto-quote"}'
+            self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+        def log_message(self, *a):
+            pass
+    s = http.server.HTTPServer(("127.0.0.1", 0), A)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    monkeypatch.setattr(nc, "_CACHE", {"at": 0.0, "val": []})
+    nc._PEER.clear()
+    monkeypatch.setattr(nc, "PORTS", f"{s.server_port}-{s.server_port}")
+    assert nc.is_server("127.0.0.1")
+    s.shutdown(); s.server_close(); nc._PEER.clear()
+    assert not nc.is_server("127.0.0.1")

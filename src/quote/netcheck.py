@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from typing import Optional
 
 DISC_PORT = 8765
@@ -59,6 +60,43 @@ def _broadcasts() -> list[str]:
         if len(p) == 4:
             out.append(".".join(p[:3] + ["255"]))     # /24 の一斉(多くの社内LAN)
     return list(dict.fromkeys(out))
+
+
+_PEER: dict = {}          # ip -> (見積サーバーか, 期限)
+
+
+def is_server(ip: str) -> bool:
+    """その IP の PC で見積サーバーが動いているか(LAN の一覧か、直接聞いて確かめる)。結果は少しの間おぼえる"""
+    c = _PEER.get(ip)
+    if c and c[1] > time.time():
+        return c[0]
+    ok = any(d.get("ip") == ip for d in _CACHE["val"])
+    lo, hi = (int(x) for x in PORTS.split("-"))
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for port in range(lo, hi + 1):
+        if ok:
+            break
+        try:
+            with op.open(f"http://{ip}:{port}/api/ping", timeout=1) as r:
+                ok = json.loads(r.read(4096).decode("utf-8")).get("app") == "auto-quote"
+        except (OSError, ValueError, AttributeError):
+            if port == lo and _refused(ip) is None:        # 返事が無い(ファイアウォール)なら、ほかの番号も待たない
+                break
+    if len(_PEER) > 300:
+        _PEER.clear()
+    _PEER[ip] = (ok, time.time() + (600 if ok else 30))
+    return ok
+
+
+def _refused(ip: str):
+    """8765 が閉じているだけ(すぐ断られる)なら True、返事が無ければ None"""
+    try:
+        socket.create_connection((ip, DISC_PORT), timeout=0.5).close()
+        return True
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return None
 
 
 def discover(wait: float = 1.2, force: bool = False) -> list[dict]:

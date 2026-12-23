@@ -1216,7 +1216,7 @@ class H(BaseHTTPRequestHandler):
     def _gate(self, path: str, post: bool) -> bool:
         """接続の許可(2026-12-21 ユーザー指示)。サーバーPC・許可した端末・パスワードを入れた端末だけ通す。
         通さない時はここで返事をして True(画面 = パスワードを入れる画面 / API = 401)"""
-        self._set_cookie, self._dev = None, None
+        self._set_cookie, self._dev, self._peer = None, None, False
         if self._local():
             return False
         from quote import access_control as ac, access_log as al
@@ -1237,6 +1237,12 @@ class H(BaseHTTPRequestHandler):
         # テックス自動入力の exe はクッキーを持たないので、許可済みのブラウザと同じ PC(IP)なら通す
         if path in ("/api/techs/job", "/api/techs/job_result", "/api/techs/hello") and ac.allowed_ip(ip):
             return False
+        from quote import maint
+        if maint.monitor_path(path) and maint.bare():     # 導入したばかりのサーバー: ほかの見積サーバーの PC からは常駐モニターだけ入れる(2026-12-23 ユーザー指示)
+            from quote import netcheck
+            if (not post or self._same_origin()) and netcheck.is_server(ip):
+                self._peer = True
+                return False
         page = not post and not path.startswith("/api/")
         ac.seen(tok, ip, al.name_of(ip), page)
         if ac.is_allowed(tok):                            # 先に許可してあった IP(これまでの接続PC・接続PCの一覧のチェック)から来た
@@ -1310,11 +1316,17 @@ class H(BaseHTTPRequestHandler):
         サーバーPCで保守用の鍵を決めてある時は、鍵を入れた PC だけ"""
         if self._local():
             return True
-        o = self.headers.get("Origin")                    # ほかのサイトの画面から勝手に操作されないように
-        if o and urllib.parse.urlparse(o).netloc.lower() != (self.headers.get("Host") or "").lower():
+        if not self._same_origin():
             return False
+        if getattr(self, "_peer", False):
+            return True
         from quote import maint
         return maint.may_open(getattr(self, "_dev", None), self._ip())
+
+    def _same_origin(self) -> bool:
+        """ほかのサイトの画面から勝手に操作されないように"""
+        o = self.headers.get("Origin")
+        return not o or urllib.parse.urlparse(o).netloc.lower() == (self.headers.get("Host") or "").lower()
 
     def _no_admin(self):
         return self._send(403, {"ok": False, "auth": "maint", "message": "保守用の鍵が必要です(常駐モニターを開き直して入れてください)",

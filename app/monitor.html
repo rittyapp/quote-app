@@ -311,7 +311,7 @@ async function loadNames(){
 }
 // ── 状態 ──
 async function loadStatus(){
-  try { const r = await fetch("/api/server/status"); if (r.status === 403) { location.reload(); return; }      // 鍵の時間切れ → 鍵を入れる画面へ
+  try { const r = await fetch("/api/server/status"); if (r.status === 403 || r.status === 401) { location.reload(); return; }      // 鍵の時間切れ・接続のパスワードが決まった → それを入れる画面へ
     status = await r.json(); status.ok = true; }
   catch (e) { status = {ok:false}; }
   $("#inRow").style.display = status.admin ? "" : "none";
@@ -628,7 +628,7 @@ async function loadAuth(){
 }
 function mkDraw(m){
   m = m || {}; $("#mkClear").hidden = !m.set;
-  $("#mkState").innerHTML = !m.set ? "鍵なし<span class='muted' style='font-size:13px'>(つなぐ事を許可した PC なら、だれでも開いて変更できます)</span>"
+  $("#mkState").innerHTML = !m.set ? `鍵なし<span class="muted" style="font-size:13px">(${(auth.password || {}).set ? "つなぐ事を許可した PC なら、だれでも開いて変更できます" : "接続のパスワードも無いので、見積サーバーが動いている PC なら、だれでも開いて変更できます"})</span>`
     : m.usable === false ? "<span style='color:#f87171'>設定し直しが必要</span><span class='muted' style='font-size:13px'>(サーバーPCを替えた時など。直すまで ほかの PC からは開けません)</span>"
     : "<span style='color:var(--green)'>鍵あり</span><span class='muted' style='font-size:13px'>(鍵を入れた PC だけ開けます)</span>";
   $("#mkInfo").textContent = m.set ? `最終変更: ${(m.changed_at || "").replace("T", " ")}  ${m.changed_by || ""}` : "";

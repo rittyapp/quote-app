@@ -3,6 +3,9 @@
 標準は開いている: 見積アプリにつなぐ事を許可された PC(接続のパスワード・チェック)なら、常駐モニターも開ける。
 サーバーPCで「保守用の鍵」を決めると閉じる: 鍵を入れた PC だけが 8時間 開ける。サーバーPC自身はいつでも開ける。
 
+接続のパスワードも保守用の鍵も決めていないサーバーは、見積サーバーが動いているほかの PC からだけ、許可なしで常駐モニターに入れる
+(2026-12-23 ユーザー指示。導入したばかりの PC を、その PC に触らずに設定するため)。見積アプリの画面・図面・見積には入れない。
+
 鍵の守り方(サーバーごとに別の鍵。プログラムにも配布元にも共通の鍵は無い):
   - db/access_control.json の "maint" に PBKDF2 のハッシュだけ。混ぜる鍵(pepper)はサーバーPCの資格情報マネージャー(接続パスワードと同じ仕組み)
   - 設定・変更・削除はサーバーPCの画面からだけ。間違い5回で15分・全体で30回なら10分止める。入れた文字はどこにも残さない
@@ -97,6 +100,24 @@ def may_open(tok: Optional[str], ip: str) -> bool:
             return True
         s = (m.get("sessions") or {}).get(ac.dev_id(tok))
         return bool(s and s.get("ip") == ip and s.get("until", "") > ac._now())
+
+
+def bare() -> bool:
+    """接続のパスワードも保守用の鍵も決めていない(導入したばかりの)サーバーか"""
+    with ac._LOCK:
+        d = ac._load()
+        return not d.get("password") and not (d.get("maint") or {}).get("hash")
+
+
+# 許可の無いサーバーPC に見せる物 = 常駐モニターとその中の画面が使う物だけ(図面・見積・仕入れは入れない)
+_MONITOR_PATHS = {"/monitor", "/monitor.html", "/accounts", "/accounts.html", "/progress", "/nacl.js", "/api/servers/lan", "/api/progress"}
+_MONITOR_HEADS = ("/api/server/", "/api/maint/", "/api/update/", "/api/ai/", "/api/accounts/", "/api/agent/", "/api/auth/")
+_ACCOUNT_PATHS = {"/api/hakudo/status", "/api/hakudo/deliveries", "/api/hakudo/account", "/api/hakudo/account/delete",
+                  "/api/shinx/status", "/api/shinx/account", "/api/shinx/account/delete"}
+
+
+def monitor_path(p: str) -> bool:
+    return p in _MONITOR_PATHS or p in _ACCOUNT_PATHS or p.startswith(_MONITOR_HEADS)
 
 
 def unlock(tok: str, ip: str, key, by: str) -> dict:
