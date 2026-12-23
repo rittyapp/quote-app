@@ -1,6 +1,7 @@
 """図面JSONの読み書き・一覧・再計算・移動(アプリと run.py の共通部品)。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -456,6 +457,15 @@ def _auto_contact(customer):
         return None
 
 
+def _same_key(rec: dict, path: Path):
+    """同じ名前・同じ中身の PDF の同じページか(別のサーバーのフォルダをまとめた時などに、一覧で新しい方だけ出すための印。2026-12-23)"""
+    s = rec.get("source") or {}
+    if not s.get("sha256"):
+        return None
+    base = (rec.get("provenance") or {}).get("base_name") or path.parent.name
+    return hashlib.sha1(f"{base}|{s.get('page')}|{s['sha256']}".encode("utf-8")).hexdigest()[:12]
+
+
 def summary(rec: dict, path: Path) -> dict:
     h, e = rec.get("header") or {}, rec.get("estimate") or {}
     dims = rec.get("dimensions") or {}
@@ -465,7 +475,7 @@ def summary(rec: dict, path: Path) -> dict:
     reasons = list(dict.fromkeys(_reason_list(e.get("reasons")) + _reason_list(q.get("review_reasons"))
                                  + ["検査: " + str(x) for x in ((rec.get("check") or {}).get("errors") or []) if "TODO" not in str(x)]))
     return {
-        "id": rec["id"], "folder": path.parent.name,
+        "id": rec["id"], "folder": path.parent.name, "same": _same_key(rec, path),
         "category": rec.get("category") if rec.get("category") is not None else (rec.get("provenance") or {}).get("case_folder"), "page_kind": rec.get("page_kind"), "quote_target": rec.get("quote_target"),
         "customer": _canon_customer(h.get("customer"), _user_customer(rec)), "customer_raw": h.get("customer"), "contact": h.get("contact"), "contact_auto": (None if h.get("contact") else _auto_contact(_canon_customer(h.get("customer"), _user_customer(rec)))), "customer_dept": h.get("customer_dept"), "drawing_no": h.get("drawing_no"), "part_name": h.get("part_name"),
         "pre": _preread_view(rec) or None,                                   # 下読み(アプリの OCR)の図番・材質(2026-12-18)

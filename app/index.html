@@ -358,7 +358,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <div class="box"><h3>クライアント(見積を見る・入力する PC。何も入れなくてよい)</h3><ol>
     <li><b>見積アプリを開く</b>: ブラウザで <code id="suUrl">-</code> を開く(PC の名前のアドレスなので、IP が変わっても開けます)。お気に入り登録しておくと楽です。
       <br>サーバーPCの「自動見積もり作成」フォルダの横にある <code>自動見積もり（クライアント接続）</code> のショートカットをコピーして使っても同じです。
-      <br>開かない時: サーバーPCが起動しているか、下の「サーバー」で見積アプリが動いているかを確かめる。</li>
+      <br>開かない時: サーバーPCが起動しているか、サーバーPCで見積アプリが動いているかを確かめる。</li>
     <li><b>図面を入れる</b>: 一覧の「取り込み」ボタンで PDF を選ぶ(どの PC からでも可)。サーバーPCでは <code id="suInbox">【1】見積もり前</code> に入れても取り込みます(サブフォルダ可。サブフォルダ名が一覧の「分類」になる)。</li>
     <li><b>テックス自動入力を使う PC だけ(PCごとに1回)</b>: 設定 → 「テックス見積入力」タブ → 「登録用の bat をダウンロード」→ ダウンロードした bat をダブルクリック。
       <br>初めて「自動入力」を押した時、ブラウザが「TechsInput を開きますか?」と聞くので「常に許可」にチェックして「開く」。テックスは起動・ログインしておく。</li>
@@ -369,13 +369,23 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <li><b>サーバーPCは起動したままに</b>: サーバーPCが電源オフ・スリープ・サインアウト中は、どの PC からも開けません。サーバーPCはスリープしない設定にしておく。</li>
     <li><b>開けない時</b>: サーバーPCで見積アプリが動いているか(タスクトレイの「見」)→ ブラウザの更新 → それでもダメなら、ブラウザやセキュリティソフトのプロキシ設定で「ローカル アドレスにはプロキシを使わない」になっているか確かめる。</li>
     <li><b>データはサーバーPCに保存</b>: どの PC で直しても同じデータです。同じ図面を2台で同時に直すと、後から保存した方が残ります。</li>
-    <li><b>サーバーの管理(再起動・更新・連携アカウントの登録など)</b>: サーバーPCの担当の人が常駐モニターで行います。</li>
     <li><b>テックス自動入力</b>: 使う PC ごとに1回、「テックス見積入力」タブの「登録用の bat をダウンロード」を実行する(サーバーPCから exe を受け取ります)。テックス入力が新しくなった時も同じ bat で入れ替わります。</li>
     <li><b>ブラウザ</b>: Edge か Chrome。お気に入りに登録しておくと楽です。</li>
   </ul></div>
-  <div class="box"><h3>サーバーPC(見積アプリを動かす PC。今は <span id="suHost">-</span>)</h3>
-    <p class="small" style="margin:0">入れ方・起動・連携アカウント・更新・<b>ほかの PC からつながらない時の確認と自動設定(ポートの許可など)</b>は、サーバーPCの <span id="suMon">常駐モニター</span> →「接続とサーバー」にまとめました。</p>
-    <p class="small" style="margin:4px 0 0">LAN で見積アプリ(サーバー)が動いている PC: <span id="suLan">確認中…</span></p></div>
+  <div class="box"><h3>別のサーバーのフォルダを1つにまとめる時</h3>
+    <p class="small" style="margin:0 0 8px">取り込んだ図面の名前の末尾には、サーバーごとの番号(例 <code>_A3F2</code>)が付くので、フォルダの中身をコピーして足すだけでまとめられます。</p>
+    <ol class="small" style="margin:0 0 10px;padding-left:22px"><li>両方のサーバーPCで、見積アプリを終了する</li><li>下の「してよい」フォルダの<b>中身</b>を、同じ名前のフォルダへコピーする</li><li>「同じ名前のファイルがあります」と出たら「スキップ」を選ぶ</li><li>見積アプリを起動する</li></ol>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+      <div><b style="color:#067647">○ してよい</b><ul class="small" style="margin:4px 0 0;padding-left:20px">
+        <li><b>【2】見積もり中</b>: 解析待ちの図面は、まとめた先で解析が始まります</li>
+        <li><b>【3】見積もり済み</b></li><li><b>【4】提出用見積もり</b></li>
+        <li><b>【5】仕入れ見積もり</b>: PDF だけ増えます。読み取った価格は移りません</li><li><b>【7】archive</b></li></ul></div>
+      <div><b style="color:#b42318">× してはいけない</b><ul class="small" style="margin:4px 0 0;padding-left:20px">
+        <li><b>【6】DATA をコピーする</b>: 設定・パスワード・価格の記録が入れ替わって壊れます</li>
+        <li><b>見積アプリを動かしたままコピーする</b></li>
+        <li><b>フォルダや中のファイルの名前を変える</b>: 図面が開けなくなります</li>
+        <li><b>番号の付いていない古いフォルダを、同じ名前のフォルダに重ねる</b>: 別の図面と混ざります。先に名前を見比べてください</li></ul></div></div>
+    <p class="small muted" style="margin:8px 0 0">同じ図面が重なった時は、一覧には新しい方だけが出ます(「同2」を押すと全部出ます)。金額は、まとめた先のチャージ・粗利率で計算し直します(見積書を出してロックした図面は変わりません)。</p></div>
   </div>
   <div data-pane="techs" hidden>
   <div class="box"><h3>自動入力(テックスの見積入力へ)</h3>
@@ -600,11 +610,20 @@ function searchHit(r, tx){
     return [r.drawing_no,r.part_name,r.grade,(r.pre||{}).dno,(r.pre||{}).mat,r.id,r.customer,r.category,r.process,PROC[r.process]||""].join(" ").toLowerCase().includes(w);
   });
 }
+// 同じ名前・同じ中身の PDF が重なった時(別のサーバーのフォルダをまとめた等)は、入力日時の新しい方だけ出す(2026-12-23 ユーザー指示)
+let sameOf = new Map();                // 出す行の id → 重なっている全部の id
+function sameHide(){
+  const g = new Map(), hide = new Set(); sameOf = new Map();
+  for(const r of rows) if(r.same){ const a = g.get(r.same); a ? a.push(r) : g.set(r.same, [r]); }
+  for(const a of g.values()) if(a.length > 1){ a.sort((x,y)=> String(y.input_at||"").localeCompare(String(x.input_at||"")) || String(y.id).localeCompare(String(x.id)));
+    sameOf.set(a[0].id, a.map(r=>r.id)); a.slice(1).forEach(r=>hide.add(r.id)); }
+  return hide; }
 function visible(){
+  const same = sameHide();
   const st=$("#fStatus").value, cu=$("#fCust").value, tx=$("#fText").value.trim().toLowerCase(), tg=$("#fTarget").checked;
   let v = rows.filter(r => (!tg || st === "SKIP" || r.quote_target !== false && ["drawing","assembly_drawing",null].includes(r.page_kind))   // SKIP を選んだ時は「見積もり対象の図面だけ」でも出す
     && (!st || (st === "DONE" ? !["TODO","SKIP"].includes(statusOf(r)) : statusOf(r)===st)) && (!cu || r.customer===cu)   // 解析済 = 解析待ち・解析不可以外(2026-11-20)
-    && (!idFilter || idFilter.ids.has(r.id))
+    && (idFilter ? idFilter.ids.has(r.id) : !same.has(r.id))
     && searchHit(r, tx));
   const sk = (r,k)=> /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : r[k];
   if(sortKey) v.sort((a,b)=>{const x=sk(a,sortKey)??"", y=sk(b,sortKey)??""; return (x>y?1:x<y?-1:0)*sortDir});
@@ -641,7 +660,7 @@ function render(){
       <td class="name" data-col="customer" title="${esc(r.customer)}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
       <td data-col="contact">${doc ? "" : `<input type="text" class="ed" data-f="contact" value="${esc(r.contact||"")}" placeholder="${esc(r.contact_auto||"")}" style="width:7em${!r.contact && r.contact_auto ? ";background:#f3f6ff" : ""}" title="${r.contact ? "客先の担当者(見積書の宛先に入ります。例 石田様)" : r.contact_auto ? "空欄 = この客先で最後に使った担当「"+esc(r.contact_auto)+"」が見積書に入ります。違う人なら入れてください(次からその人になります)" : "客先の担当者(見積書の宛先に入ります。例 石田様)"}">`}</td>
       <td class="name" data-col="category" title="${esc(r.category||"")}${sortKey==="category"?"(ダブルクリックでこの分類を全部チェック)":""}\n※見積書反映可能(見積書出力の「タイトル」に分類を使えます)">${esc(r.category||"")}</td>
-      <td>${preDno(r)}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}" title="${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
+      <td>${preDno(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}" title="${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
       <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
       ${listCells(r)}</tr>`}).join("");
   if(COLS.some((c,i)=>c !== COLS_BASE[i])) $("#tbl tbody").querySelectorAll("tr").forEach(colArrange);     // PC ごとの列の順にする
@@ -1623,7 +1642,7 @@ let agentTimer = null, agentWas = false;
 async function pollAgent(){
   try{ const s = await api("/api/agent/status?lite=1");
     const pg = s.progress || {};          // 見積一覧には最新のログ1行だけ(詳しくは進捗ページ)
-    { const n = s.todo_left, e = $("#todoN"); if(e){ e.style.display = n > 0 ? "inline-block" : "none"; e.textContent = n > 0 ? n : ""; e.title = n > 0 ? `解析待ち ${n} ページ(常駐モニターの「読み取り待ち」と同じ数)` : ""; } }   // 2026-12-21 ユーザー指示
+    { const n = s.todo_left, e = $("#todoN"); if(e){ e.style.display = n > 0 ? "inline-block" : "none"; e.textContent = n > 0 ? n : ""; e.title = n > 0 ? `解析待ち ${n} ページ` : ""; } }   // 2026-12-21 ユーザー指示
     const pp = s.prep;                    // 解析AIを起動する前の準備中(【2】を数えている。2026-11-19)
     $("#agentState").innerHTML = pp
       ? `<span style="color:inherit"><b>● 解析の準備中</b> ${esc(pp.step||"")}${pp.total?` ${pp.done}/${pp.total}件`:""}</span>`
@@ -1683,9 +1702,8 @@ $("#cCloseTop").onclick = ()=> $("#dCorr").close();
 document.querySelectorAll("#dCorr [data-tab]").forEach(b=>b.onclick = ()=>settingsTab(b.dataset.tab));
 async function setupStatus(){         // 初期設定タブ: いまの状態(2026-10-30)
   const ok = (el, good, msg) => { const e = $(el); if(e){ e.textContent = (good ? "✔ " : "✖ ") + msg; e.style.color = good ? "#067647" : "#b42318"; } };
-  try{ const p = await api("/api/ping"); $("#suHost").textContent = p.host || "-";
+  try{ const p = await api("/api/ping");
     $("#suUrl").textContent = $("#suUrl2").textContent = (p.url || location.origin).replace(/\/?$/, "/"); if(p.base) $("#suInbox").textContent = p.base.replace(/[\\\/]$/, "") + "\\【1】見積もり前"; }catch(e){}
-  try{ const l = await api("/api/servers/lan?force=1"); $("#suLan").innerHTML = (l.servers||[]).map(v=>`<a href="${esc(v.url)}/">${esc(v.host)}</a>${v.self?"(この画面)":""}`).join(" ・ ") || "見つかりません"; lanServers(l); }catch(e){ $("#suLan").textContent = "確かめられませんでした"; }
   try{ const c = await api("/api/company"); ok("#suStaff", !!(c && c.staff_name), c && c.staff_name ? `「${c.staff_name}」` : "空です"); }catch(e){ $("#suStaff").textContent = ""; }
 }
 // LAN で見積サーバーが2台以上動いている時だけ、今つないでいるサーバーPCの名前を見出しの横に出す。表示だけ(2026-12-23 ユーザー指示: 切り替え・常駐モニターへの入口は置かない)
@@ -1693,7 +1711,6 @@ function lanServers(l){
   const v = l && l.servers || [], me = v.find(x => x.self), el = $("#lanSrv");
   el.hidden = !me || v.length < 2;
   el.textContent = el.hidden ? "" : me.host;
-  if(l) $("#suMon").innerHTML = l.local ? '<a href="/monitor" target="_blank">常駐モニター</a>' : "常駐モニター";
 }
 async function lanLoop(){ try{ lanServers(await api("/api/servers/lan")); }catch(e){} }
 setTimeout(lanLoop, 4000); setInterval(lanLoop, 120000);
@@ -2016,6 +2033,8 @@ async function loadSimilar(id, refresh){
 }
 // ---- 読み取り内容の訂正
 let fCur = null;
+document.addEventListener("click", ev => { const b = ev.target.closest("[data-same]"); if(!b) return; ev.preventDefault(); ev.stopPropagation();
+  const ids = sameOf.get(b.dataset.same) || [b.dataset.same]; idFilter = {k: "same", ids: new Set(ids), order: new Map(ids.map((x,i)=>[x,i])), label: "同じ図面"}; pageNo = 1; render(); }, true);   // 「同2」→ 重なっている物を全部(2026-12-23)
 document.addEventListener("click", ev => { const b = ev.target.closest("[data-reuse]"); if(!b) return; ev.preventDefault(); ev.stopPropagation(); openFacts(b.dataset.reuse); }, true);   // 「流用」→ 元の図面(2026-11-20)
 async function openFacts(id, tab){
   // 2026-12-21 ユーザー指示「図面詳細を押して何も出ない時間が長い」: 先に画面を開いて「読み込み中」を出し、届いたら中身を入れる

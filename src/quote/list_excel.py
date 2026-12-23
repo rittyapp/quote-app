@@ -368,10 +368,12 @@ def export(rows: list, fid: Optional[str] = None) -> dict:
     data = render(tpl, mp, [line(r) for r in rows])
     with _LOCK:
         OUT.mkdir(parents=True, exist_ok=True)
-        base = f"{safe_name(nm)}_{datetime.now():%y%m%d}"       # 名前の終わりは日付
+        from .server_id import sid
+        nm2 = f"{safe_name(nm)}_{sid()}"                        # サーバーの番号(別のサーバーの【4】とまとめても上書きしない)
+        base = f"{nm2}_{datetime.now():%y%m%d}"                 # 名前の終わりは日付
         p, k = OUT / f"{base}.xlsx", 2
         while p.exists():
-            p = OUT / f"{safe_name(nm)}_{k}_{datetime.now():%y%m%d}.xlsx"
+            p = OUT / f"{nm2}_{k}_{datetime.now():%y%m%d}.xlsx"
             k += 1
         p.write_bytes(data)
     return {"name": p.name, "count": len(rows), "form": nm}

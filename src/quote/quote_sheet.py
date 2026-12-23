@@ -1414,14 +1414,16 @@ def export(rows: list, over: Optional[dict] = None, today: Optional[date] = None
                 ctx["delivery"] = None
             chunks = [rs[i:i + cap] for i in range(0, len(rs), cap)] or [[]]
             prefix = quote_prefix(g["format"])
+            from .server_id import sid
             for k, ch in enumerate(chunks, 1):
                 no = next_quote_no(prefix, today)          # 1通ごとに その日の通し番号(1通に入らず分けた時も別の番号)
                 ctx["quote_no"] = no
                 data = render(tpl, mp, ctx, [_line(r) for r in ch])
-                p = QUOTE_OUT / f"{no}_{safe_name(g['customer'], 24)}.xlsx"   # ファイル名は見積番号で始める
+                fn = f"{no}_{safe_name(g['customer'], 24)}_{sid()}"          # ファイル名は見積番号で始め、サーバーの番号で終わる(別のサーバーの【4】とまとめても上書きしない。2026-12-23)
+                p = QUOTE_OUT / f"{fn}.xlsx"
                 n2 = 2
                 while p.exists():
-                    p = QUOTE_OUT / f"{no}_{safe_name(g['customer'], 24)}_{n2}.xlsx"
+                    p = QUOTE_OUT / f"{fn}_{n2}.xlsx"
                     n2 += 1
                 p.write_bytes(data)
                 total = sum(int(round(float(r.get("amount") or 0))) for r in ch)

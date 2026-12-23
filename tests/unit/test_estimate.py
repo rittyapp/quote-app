@@ -136,6 +136,7 @@ def test_excel_quote(tmp_path, est):
 def test_ingest_idempotent(tmp_path):
     import fitz
     from quote.ingest import ingest_pdf
+    from quote.server_id import sid
     pdf = tmp_path / "テスト 図面.pdf"
     d = fitz.open()
     d.new_page().insert_text((72, 72), "SUS303 TEST")
@@ -146,7 +147,7 @@ def test_ingest_idempotent(tmp_path):
     b = ingest_pdf(pdf, work, move=False)
     assert len(a) == 2 and a == b
     rec = json.loads(a[0].read_text(encoding="utf-8"))
-    assert rec["extraction"]["status"] == "TODO" and rec["id"] == "テスト 図面_p001"
+    assert rec["extraction"]["status"] == "TODO" and rec["provenance"]["base_name"] == "テスト 図面" and rec["id"] == f"テスト 図面_{sid()}_p001"
 
 
 def test_small_lathe_part_cost_under_1000(est):

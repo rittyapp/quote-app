@@ -81,13 +81,43 @@ def clean_stem(name: str) -> str:
     return s or "noname"
 
 
+def _digest_of(folder: Path, name: str):
+    """そのフォルダの図面の元PDFの印(sha256)。分からなければ None"""
+    for j in sorted(folder.glob("*_p*.json"))[:1]:
+        try:
+            d = (json.loads(j.read_text(encoding="utf-8-sig")).get("source") or {}).get("sha256")
+            if d:
+                return d
+        except (OSError, ValueError, AttributeError):
+            pass
+    o = folder / "_original" / name
+    return sha256(o) if o.is_file() else None
+
+
+def _stem_for(base: str, name: str, digest: str, work: Path) -> str:
+    """フォルダ・ページの名前 = 元の名前_サーバーの番号(2026-12-23 ユーザー指示: 別のサーバーのフォルダと雑にまとめても混ざらない)。
+    同じ名前で中身の違う PDF がもうある時は _2・_3 … を足して別の図面にする(前は、画像だけ新しくなって解析結果が古いままだった)"""
+    from .paths import ARCHIVE, DONE, TRASH
+    from .server_id import tag
+    roots = [work] + ([DONE, ARCHIVE, TRASH] if work == WORK else [])
+    if (work / base).is_dir() and _digest_of(work / base, name) == digest:
+        return base                                    # 番号を付ける前に取り込んだ物(まだ【2】にある)
+    t = tag(base)
+    n, stem = 2, t
+    while any((r / stem).is_dir() and _digest_of(r / stem, name) not in (digest, None) for r in roots):
+        stem, n = f"{t}_{n}", n + 1
+    return stem
+
+
 def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, stem: Optional[str] = None,
                case: Optional[str] = None) -> list[Path]:
     """case = 【1】の中のサブフォルダ名(案件。例 案件001)。ページの名前の頭に付け、provenance.case_folder に残す。"""
     import fitz  # PyMuPDF
 
+    from .server_id import sid
     digest = sha256(src)
-    stem = stem or src.stem
+    base = stem or src.stem
+    stem = _stem_for(base, src.name, digest, work)
     try:
         from . import archive
         t = archive.was_trashed(digest)
@@ -119,6 +149,7 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
         jp = dest / f"{pid}.json"
         if not jp.exists():
             sk = skeleton(stem, i, src.name, digest, tags, nchar)
+            sk["provenance"].update(base_name=base, server_id=sid())      # 番号を付ける前の名前(同じ図面が重なったかを見る)
             if case:
                 sk.setdefault("provenance", {})["case_folder"] = case
                 sk["category"] = case             # 一覧の「分類」(人が変えてよい。2026-10-23)

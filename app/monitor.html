@@ -681,7 +681,7 @@ async function loadLan(force){
   $("#netLan").textContent = "探しています…";
   try { const j = await (await fetch("/api/servers/lan" + (force ? "?force=1" : ""))).json();
     const v = j.servers || [];
-    $("#netLan").innerHTML = v.length ? v.map(x => `<b>${esc(x.host)}</b>${x.self ? "(この画面のサーバー)" : ""} <a href="${esc(x.url)}/" target="_blank" style="color:var(--accent);margin:0 10px">見積アプリ</a>${x.self ? "" : `<a href="${esc(x.url)}/monitor" target="_blank" style="color:var(--accent);margin-right:10px">常駐モニター</a>`}<span style="color:var(--sub)">${esc(x.url)}${x.base ? " ・ " + esc(x.base) : ""}</span>`).join("<br>") : "見つかりません";
+    $("#netLan").innerHTML = v.length ? v.map(x => `<b>${esc(x.host)}</b>${x.self ? "(この画面のサーバー)" : ""}${x.sid ? ` <span class="muted" title="取り込んだ図面と作った Excel の名前の末尾に付く番号">番号 ${esc(x.sid)}</span>${v.filter(y => y.sid === x.sid).length > 1 ? ' <b style="color:var(--amber)">ほかのサーバーと番号が同じです。フォルダをまとめないでください</b>' : ""}` : ""} <a href="${esc(x.url)}/" target="_blank" style="color:var(--accent);margin:0 10px">見積アプリ</a>${x.self ? "" : `<a href="${esc(x.url)}/monitor" target="_blank" style="color:var(--accent);margin-right:10px">常駐モニター</a>`}<span style="color:var(--sub)">${esc(x.url)}${x.base ? " ・ " + esc(x.base) : ""}</span>`).join("<br>") : "見つかりません";
   } catch (e) { $("#netLan").textContent = "確かめられませんでした"; }
 }
 let netItems = [];

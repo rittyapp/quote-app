@@ -70,6 +70,8 @@ def page_info(page_id: str) -> str:
     if WORK in p.parents:
         _work_dir(p)                        # 事実ファイル・拡大画像を置く所を先に作っておく
     out = [f"# {p.stem}  状態: {ext.get('status')}  場所: {'【3】見積もり済み' if DONE in p.parents else '【2】見積もり中'}\\{p.parent.name}"]
+    if (rec.get("provenance") or {}).get("server_id"):
+        out.append(f"元の名前: {rec['provenance'].get('base_name')}(ページIDの末尾の _{rec['provenance']['server_id']} はアプリが付けた番号。図番・版数ではない)")
     png = p.with_suffix(".png")
     size = ""
     try:

@@ -303,6 +303,7 @@ def export(recs: list, supplier: str, out_dir: Path, company: Optional[dict] = N
             continue
         rows.append(_vars(rec, ch, company))
     out_dir.mkdir(parents=True, exist_ok=True)
+    from .server_id import sid                       # 名前の末尾にサーバーの番号(2026-12-23)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     files = []
     # 材料屋の取り込みは1ファイル50件まで(白銅。2026-10-29)。超える時はファイルを分ける(_1of3 など)
@@ -321,7 +322,7 @@ def export(recs: list, supplier: str, out_dir: Path, company: Optional[dict] = N
                 for v in part:
                     f = _fill(o.get("fill"), v)
                     w.writerow([f.get(c, "") for c in head])
-                p = out_dir / f"{stamp}_{cfg.get('name', supplier)}_材料見積{tag}_{len(part)}件.csv"
+                p = out_dir / f"{stamp}_{cfg.get('name', supplier)}_材料見積{tag}_{len(part)}件_{sid()}.csv"
                 p.write_bytes(buf.getvalue().encode(enc, errors="replace"))
                 files.append(p)
             elif o["type"] == "xlsx":
@@ -335,7 +336,7 @@ def export(recs: list, supplier: str, out_dir: Path, company: Optional[dict] = N
                         if col in f:
                             val = f[col]
                             ws.cell(row=i, column=j, value=int(val) if col.startswith("員数") and str(val).isdigit() else val)
-                p = out_dir / f"{stamp}_{cfg.get('name', supplier)}_材料見積{tag}_{len(part)}件.xlsx"
+                p = out_dir / f"{stamp}_{cfg.get('name', supplier)}_材料見積{tag}_{len(part)}件_{sid()}.xlsx"
                 wb.save(p)
                 files.append(p)
     return {"files": [str(x) for x in files], "rows": len(rows), "skipped": skipped}

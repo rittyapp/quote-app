@@ -2512,7 +2512,8 @@ def main(open_browser: bool = True) -> None:
     _pi.start()                                      # 図面の控え(一覧をすぐ出す。NAS は変わった所だけ見る。2026-12-22)
     if lan:                                          # LAN のほかの PC の「見積サーバーはどこ?」に答える(2026-12-20)
         from quote import netcheck as _nc
-        _nc.start_responder({"host": _host, "url": url, "base": str(BASE), "pid": os.getpid()})
+        from quote.server_id import sid as _sid
+        _nc.start_responder({"host": _host, "sid": _sid(), "url": url, "base": str(BASE), "pid": os.getpid()})
     try:
         from quote import access_control as _acm
         _n = _acm.migrate_from_history(_ips)            # 接続の許可を初めて使う時: これまでの接続PCを全部 許可にしておく(2026-12-21)

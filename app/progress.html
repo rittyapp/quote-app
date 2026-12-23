@@ -157,7 +157,7 @@ const draw = (j) => {
       ${a.running && ai.now_model ? `<div class="small">モデル: ${esc(ai.now_code||"")}</div>` : ""}</div>
     <div><div class="small">次に使うAI</div><div class="big">${esc(nm(ai.selected||"opencode"))}</div>
       <div class="small">${(ai.alts||[]).map(x => `${esc(x.label)}: ${x.found ? "準備OK" : "<b style='color:var(--bad)'>コマンドが見つかりません</b>"} ・ 今日 ${x.today ?? 0} / ${x.limit || "∞"} 回`).join("<br>")}
-        <br>Claude・Gemini はサーバーPCの常駐モニター「解析AI → 今の作業と出力」で押した時だけ使います(上限・枠切れで OpenCode に戻ります) ・ <a href="/accounts" target="_blank">アカウント設定</a></div></div>
+        <br>Claude・Gemini はサーバーPCの常駐モニター「解析AI → 今の作業と出力」で押した時だけ使います(上限・枠切れで OpenCode に戻ります)</div></div>
     <div><div class="small">読み取り待ち</div><div class="big">${a.todo_left ?? "-"} ページ</div></div></div>`;
   if (ai.cost) { const c = ai.cost, yen = v => c.usd_jpy ? `(約${Math.round(v*c.usd_jpy).toLocaleString()}円)` : "", usd = v => `$${(v||0).toFixed(3)}${yen(v||0)}`;
     agentHtml += `<div class="aiSec">Gemini の料金(見込み)</div><p>今日 <b>${usd(c.today_usd)}</b>(${c.today_runs}回・${c.today_pages}ページ) ・ 今月 <b>${usd(c.month_usd)}</b>${c.budget_usd ? ` / 上限 $${c.budget_usd.toFixed(2)}` : ""}${c.runs_left != null ? ` ・ あと約${c.runs_left}回` : ""}${c.avg_run_usd ? ` ・ 1回平均 ${usd(c.avg_run_usd)}` : ""}</p>`;
