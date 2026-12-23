@@ -306,7 +306,7 @@ def status(lite: bool = False) -> dict:
         progress = dict(progress, todo_left=_todo_left())
     quota = None if running else _quota_info(last, content)
     base = {"running": running, "state": state, "last": last, "log_tail": "" if lite else tail, "quota": quota,
-            "todo_left": _todo_left(),
+            "todo_left": _todo_left(), "stopped_by_user": not running and stopped_by_user(last),
             "error_summary": error_summary if state == "error" else None,
             "actions": actions, "latest": latest, "idle_sec": idle, "stall_sec": stall, "progress": progress,
             "model": cfg.get("model") or "(OpenCode の設定のまま)", "command_found": find_command(cfg),
@@ -1263,6 +1263,11 @@ def adopt() -> Optional[dict]:
     return last
 
 
+def stopped_by_user(last: Optional[dict]) -> bool:
+    """人が「止める」で止めたままか。再開するまで、アプリからは始めない"""
+    return str((last or {}).get("stopped") or "").startswith("ボタン")
+
+
 def auto_resume() -> Optional[dict]:
     """【2】に読み取り待ち(TODO)が残っていて解析AIが止まっていれば、ボタンを押さなくても続きを始める(2026-11-04 ユーザー指示)。
     人が「停止」ボタンで止めた時・無料枠切れ(リセット前)・止まって5分たっていない時は始めない"""
@@ -1304,8 +1309,8 @@ def auto_resume() -> Optional[dict]:
                     if not ra else f"トークン切れのため自動では始めません(TODO {len(todo)}ページ)。{q.get('message')}")
                 ask_claude("トークン切れで止まっています" if limit else "無反応で止まっています", quiet=True)
                 return None
-    if str(last.get("stopped") or "").startswith("ボタン"):
-        say(f"停止ボタンで止めたので自動では始めません(TODO {len(todo)}ページ。続ける時は「一覧の更新」)")
+    if stopped_by_user(last):
+        say(f"停止ボタンで止めたので自動では始めません(TODO {len(todo)}ページ。続ける時は、見積画面の上の「解析を再開」)")
         return None
     ended = last.get("ended_at")
     try:

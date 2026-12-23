@@ -34,7 +34,7 @@ a{color:#8fb4ff}
 </style></head>
 <body><main>
 <h1>アカウント設定・更新</h1>
-<div class="sub">解析に使うAIの順番と動作、それぞれのログインの状態です。ログインやAPIキーが無い時は、ここから直します。 <a href="/monitor">常駐モニターへ</a></div>
+<div class="sub">解析に使うAIの順番と動作、それぞれのログインの状態です。ログインやAPIキーが無い時は、ここから直します。 <a id="toMon" href="/monitor" target="_top">常駐モニターへ</a></div>
 <div id="msg"></div>
 <div class="card" id="hk"><h2>白銅ネットサービス <span class="tag" id="hkTag">確認中…</span></h2>
 <div class="sub">材料見積で白銅にログインするアカウントです。入れたらアプリが実際に白銅へログインしてみて、できた時だけ Windows の資格情報マネージャー(このPC・このWindowsユーザーだけが読める場所)に保存します。ファイルやログには残しません。</div>
@@ -291,7 +291,7 @@ upLoad();
 </script>
 <script>
 /* 常駐モニターの中で開く時(?embed=1): 更新は「起動と更新」にあるので出さない(2026-12-19) */
-if (/embed=1/.test(location.search)) { const u = document.getElementById("update"); if (u) u.style.display = "none"; const h = document.querySelector("h1"); if (h) h.style.display = "none"; }
+if (/embed=1/.test(location.search)) { document.getElementById("toMon").hidden = true; const u = document.getElementById("update"); if (u) u.style.display = "none"; const h = document.querySelector("h1"); if (h) h.style.display = "none"; }
 /* 常駐モニター(2026-12-21 分類の見直し): ?part=hk = 白銅だけ(設定 → 連携アカウント)/ ?part=ai = 解析AIだけ(解析AI → AIのアカウント) */
 { const part = new URLSearchParams(location.search).get("part"); const sub = document.querySelector(".sub");
   if (part === "hk") { for (const i of ["list", "order", "ocr"]) document.getElementById(i).style.display = "none"; [...document.querySelectorAll("h2")].filter(h => h.textContent.trim() === "解析AI").forEach(h => h.style.display = "none"); if (sub) sub.style.display = "none"; }

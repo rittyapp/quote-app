@@ -127,6 +127,7 @@ def test_ingest_dedupes_case_insensitive(tmp_path, monkeypatch):
     (inbox / "A.PDF").write_bytes(b"x")
     calls = []
     monkeypatch.setattr(ingest, "ingest_pdf", lambda p, w, move=True, stem=None, case=None: calls.append((p, stem, case)) or [])
+    monkeypatch.setattr(ingest, "_pdf_problem", lambda p: None)      # 中身は見本の1文字
     ingest.ingest_all(inbox, work)
     assert len(calls) == 1
 
@@ -142,5 +143,6 @@ def test_ingest_reads_subfolders(tmp_path, monkeypatch):
     (inbox / "top.pdf").write_bytes(b"x")
     calls = []
     monkeypatch.setattr(ingest, "ingest_pdf", lambda p, w, move=True, stem=None, case=None: calls.append((stem, case)) or [])
+    monkeypatch.setattr(ingest, "_pdf_problem", lambda p: None)      # 中身は見本の1文字
     ingest.ingest_all(inbox, work)
     assert sorted(calls) == [("RFQ1_1.AB12-CD3_01", "RFQ1"), ("RFQ2_1.AB12-CD3_01", "RFQ2"), ("top", None)]

@@ -113,7 +113,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <body>
 <header>
   <h1>仕入れ見積もり</h1><span class="sub" id="sub">【5】仕入れ見積もり の書類と、読み取った明細・OCRの生データ</span>
-  <a class="btn" href="/">← 見積一覧へ</a>
+  <a class="btn" href="/" id="toList" target="_top">← 見積一覧へ</a><script>if(window.top !== window.self) document.getElementById("toList").style.display = "none";      // 設定の中に出している時は要らない</script>
 </header>
 <div class="bar" id="kindBar" title="種類で絞り込み(複数選べます)"></div>
 <div class="bar">

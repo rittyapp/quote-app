@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自動見積もり</title>
+<script>if(window.top !== window.self) try{ window.top.location.replace(location.href); }catch(e){}   // 枠の中で開かれたら、窓全体で開き直す(窓の中に窓を作らない。2026-12-23)</script>
 <style>
 :root{
   --bg:#f6f7f9; --panel:#ffffff; --ink:#1d2330; --sub:#5b6474; --line:#dfe3ea; --accent:#1f5fbf; --accent-ink:#fff;
@@ -24,6 +25,7 @@ h1{font-size:16px;margin:0 12px 0 0;font-weight:700;letter-spacing:.02em}
 /* チェックした時だけ出るボタン: いつも一段下の右端(2026-12-23 ユーザー指示) */
 #selRow{flex-basis:100%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px} #selRow:not(:has(> button:not([hidden]))){display:none}
 #cvSw{display:inline-flex;gap:6px;margin:0 auto 0 clamp(12px,7vw,130px)} #cvSw button{white-space:nowrap} #cvA.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+#bResume{background:#ea580c;color:#fff;border-color:#c2410c;font-weight:700} #bResume:hover{background:#c2410c} #bResume:disabled{opacity:.7}
 #cvB{background:#fde047;color:#422006;border-color:#ca8a04} #cvB:hover{background:#facc15} #cvB.on{background:#facc15;border-color:#854d0e;box-shadow:inset 0 0 0 1px #854d0e;font-weight:700}
 #lanSrv{color:var(--sub);font-size:11px;margin-right:8px}
 button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;cursor:pointer}
@@ -283,9 +285,9 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <header>
   <h1>自動見積もり</h1><span id="lanSrv" hidden title="見積サーバーが2台以上動いています。今この画面がつながっているサーバーPC"></span><span class="ver" id="ver"></span><button id="hkResume" hidden style="margin-left:8px" title="白銅のサーバー側・接続のエラーが3回続いたので自動見積を止めています。押すと再開します">材料見積を再開</button>
   <span id="cvSw"><button id="cvA" title="タイル表示にします。リストに変えた時の列も、見積モードの形になります(この PC だけ)">見積モード</button><button id="cvB" title="リスト表示にして、材料の見積(白銅・シンクス・ミスミ)を見る時の列だけを出します(この PC だけ)">材料モード</button><button id="cvU" hidden title="「見積モード」「材料モード」を押す前の、自分で決めた列に戻します">押す前に戻す</button></span>
-  <button id="bIngest" title="PCの図面PDFを選んで(複数可)【2】見積もり中 に取り込む。【1】見積もり前 に置いたPDFはアプリの起動時に自動で取り込む">図面登録</button><input type="file" id="fIngest" accept=".pdf,.zip,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp" multiple hidden><button id="bIngestDir" title="フォルダを選んで、中のPDFをフォルダの形のまま【1】見積もり前 に入れる(サブフォルダ名が一覧の「分類」になる)。一覧の画面にファイル・フォルダをドラッグ&ドロップしても同じ">フォルダで登録</button><input type="file" id="fIngestDir" webkitdirectory multiple hidden>
+  <button id="bIngest" title="PCの図面PDFを選んで(複数可)【2】見積もり中 に取り込む。【1】見積もり前 のフォルダに直接入れた物も、1〜2分で自動で取り込みます">図面登録</button><input type="file" id="fIngest" accept=".pdf,.zip,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp" multiple hidden><button id="bIngestDir" title="フォルダを選んで、中のPDFをフォルダの形のまま【1】見積もり前 に入れる(サブフォルダ名が一覧の「分類」になる)。一覧の画面にファイル・フォルダをドラッグ&ドロップしても同じ">フォルダで登録</button><input type="file" id="fIngestDir" webkitdirectory multiple hidden>
   <button id="bBuyq" title="仕入先・外注先の見積を、FAX の画像・PDF・Excel・CSV から一括で読み取って入れる。図番が合う図面の原価に使います(別のタブで開きます)">仕入先FAX一括解析</button>
-  <button id="bRefresh" title="ブラウザの再読み込みのように一覧を読み直し、裏で 【1】の図面の取り込み → 必要な図面の再計算 → 読み取り待ちがあれば解析AIを始める(ふだんは押さなくても裏で同じことをしています。連打しても30秒に1回だけ動きます)">一覧の更新</button>
+  <button id="bResume" hidden title="「止める」で止めた解析AIを、残りのページから続けます">▶ 解析を再開</button>
   <button id="bCorr" title="補正値 / 実績集計 / 解析 / 自動入力">設定</button>
   <div id="selRow">
   <button id="bPrio" hidden disabled title="チェックした TODO の図面を優先して解析する(今の解析は止めず、次のページから)。全部が優先済みなら外す">優先</button>
@@ -1635,12 +1637,9 @@ for(const id of ["#fStatus","#fCust","#fTarget"]) $(id).addEventListener("change
 $("#fText").addEventListener("input", render);
 $("#fScope").addEventListener("change", ()=>{ sel.clear(); active=null; load(); });
 $("#bBuyq").onclick = ()=>window.open("/buyq", "_blank");
-$("#bRefresh").onclick = async()=>{ const b = $("#bRefresh"); if(b.disabled) return;   // ブラウザの再読み込みのように画面を読み直し、裏で 取り込み・再計算・解析AI(2026-11-11)
-  b.disabled = true; b.textContent = "一覧の更新中…";
-  try{ const j = await api("/api/refresh", {}); toast(j.message); }catch(e){ toast("更新できませんでした: " + e.message) }
-  await load(); pollAgent(); try{ hkAutoPoll(); }catch(e){}
-  setTimeout(()=>{ load(); pollAgent(); }, 8000);            // 裏の処理が終わった頃にもう一度読み直す
-  setTimeout(()=>{ b.disabled = false; b.textContent = "一覧の更新"; }, 3000); };   // 3秒は押せない(連打しても1回分)
+$("#bResume").onclick = async()=>{ const b = $("#bResume"); if(b.disabled) return; b.disabled = true; b.textContent = "再開しています…";      // 止めた解析AIを続ける(2026-12-23。「一覧の更新」の代わり。止めている間だけ出る)
+  try{ const j = await api("/api/agent/run", {reason: "再開ボタン"}); toast(j.message || "解析AIを再開しました"); }catch(e){ toast("再開できませんでした: " + e.message) }
+  b.disabled = false; await pollAgent(); };
 $("#bIngest").onclick = ()=> $("#fIngest").click();       // エクスプローラー(ファイルを選ぶ画面)を開く
 // 図面の登録: list = [{file, rel}](rel = 【1】見積もり前 の下のフォルダ。ファイルだけの時は "")。2026-11-06 フォルダで登録・ドラッグ&ドロップ
 async function uploadPdfs(list){
@@ -1688,18 +1687,21 @@ document.addEventListener("drop", async ev=>{
   uploadPdfs(list);
 });
 // 解析AIを止めるのは、下の作業中の表示の「止める」から(2026-11-11 「図面解析」ボタンは「更新」にまとめた)
-window.agentStop = async()=>{ if(!confirm("図面解析を止めますか?(読み終えたページは残ります。止めた後は「一覧の更新」を押すまで自動では始めません)")) return false;
+window.agentStop = async()=>{ if(!confirm("図面解析を止めますか?(読み終えたページは残ります。続ける時は、画面の上に出る「解析を再開」を押します)")) return false;
   try{ const j = await api("/api/agent/stop", {by: "ボタン"}); toast(j.message || "止めました"); }catch(e){ toast(e.message) } pollAgent(); return false; };
 let agentTimer = null, agentWas = false;
 async function pollAgent(){
   try{ const s = await api("/api/agent/status?lite=1");
     const pg = s.progress || {};          // 見積一覧には最新のログ1行だけ(詳しくは進捗ページ)
     { const n = s.todo_left, e = $("#todoN"); if(e){ e.style.display = n > 0 ? "inline-block" : "none"; e.textContent = n > 0 ? n : ""; e.title = n > 0 ? `解析待ち ${n} ページ` : ""; } }   // 2026-12-21 ユーザー指示
+    const off = !!s.stopped_by_user && !s.running && !s.prep && s.todo_left > 0, br = $("#bResume");
+    if(br && !br.disabled){ br.hidden = !off; br.textContent = `▶ 解析を再開(残り ${s.todo_left})`; }
     const pp = s.prep;                    // 解析AIを起動する前の準備中(【2】を数えている。2026-11-19)
     $("#agentState").innerHTML = pp
       ? `<span style="color:inherit"><b>● 解析の準備中</b> ${esc(pp.step||"")}${pp.total?` ${pp.done}/${pp.total}件`:""}</span>`
       : s.running
       ? `<span style="color:inherit">${s.state==="stalled"?"<b style='color:#b26b00'>● 読み取りAI(動きが止まっています)</b>":`<b>● 読み取りAI作業中${s.ai&&s.ai.now?"("+({gemini:"gm",claude:"cl",opencode:"oc"}[s.ai.now]||s.ai.now)+")":""}</b>`} ${pg.total?`今回 ${pg.done}/${pg.total}ページ`:""}${pg.todo_left!=null?` ・ TODO残り ${pg.todo_left}`:""} ・ ${s.idle_sec??"-"}秒前: ${esc(s.latest||"")}</span> <a href="#" onclick="return agentStop()" title="図面解析を止める(読み終えたページは残る)" style="color:#b42318">■止める</a>`
+      : off ? `<span><b>■ 解析AIは止めています</b>(解析待ち ${s.todo_left} ページ)。画面の上の「解析を再開」で続けます</span>`
       : (s.quota ? `<span style="color:#b42318" title="${esc(s.error_summary||"")}">× ${esc(s.quota.message)}</span>`
       : s.state==="error" ? `<span style="color:#b42318">× 読み取りAIはエラーで終了: ${esc(s.error_summary||"")}</span>` : (s.command_found ? "" : "※解析AI(oc)が見つかりません"));
     const mn = s.model_notice || {};      // モデルの一覧の変化・今のモデルが使えない時は、設定の「解析AI・進捗」に印(2026-11-19)

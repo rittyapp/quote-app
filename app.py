@@ -270,7 +270,7 @@ def _progress(with_agent: bool = True) -> dict:
 
 
 ONCE_PATHS = {"/api/ai_adopt", "/api/bulk", "/api/reanalyze", "/api/techs/export", "/api/agent/run", "/api/agent/restart", "/api/agent/stop", "/api/ingest",
-              "/api/move_done", "/api/priority", "/api/recalc", "/api/refresh", "/api/corrections", "/api/material_fit", "/api/pricing/save", "/api/techs/pick", "/api/techs/run", "/api/process_times"}
+              "/api/move_done", "/api/priority", "/api/recalc", "/api/corrections", "/api/material_fit", "/api/pricing/save", "/api/techs/pick", "/api/techs/run", "/api/process_times"}
 # テックス入力済みの図面で、人の訂正として数える操作(実績の入力は数えない)。2026-10-29
 TECHS_WATCH = {"/api/material_source", "/api/record", "/api/list_edit", "/api/list_reset", "/api/pricing/save", "/api/facts", "/api/material_pick", "/api/bulk"}
 
@@ -1898,8 +1898,8 @@ class H(BaseHTTPRequestHandler):
                     infl = (yaml.safe_load((ROOT / "calibration" / "settings.yaml").read_text(encoding="utf-8")) or {}).get("inflation", {})
                     out = actuals.export_for_ai(est(), recs, infl, ROOT / "calibration")
                     return self._send(200, {"path": str(out.relative_to(ROOT))})
-                if u.path == "/api/refresh":              # 「更新」ボタン(2026-11-11): 画面の読み直し + 裏で 取り込み・再計算・解析AI(図面解析・再計算のボタンをまとめた)
-                    return self._send(200, _refresh_kick())     # 重い処理は裏で1本だけ。連打しても重ならない(すぐ返す)
+                if u.path == "/api/refresh":              # 「一覧の更新」ボタンは 2026-12-23 に廃止(全部自動)。開いたままの古い画面から押された時だけ来る
+                    return self._send(200, {"started": False, "message": "一覧の更新は自動になりました。画面を再読み込み(F5)すると新しい画面になります"})
                 if u.path == "/api/recalc":
                     from quote import archive
                     return self._send(200, {"recalculated": store.recalc_all(est()), "archive": archive.recalc(est(), force=True, limit=10**9)})
@@ -2224,14 +2224,14 @@ def _save_upload(h) -> dict:
 
 
 
-def ingest_and_start(reason: str) -> dict:
+def ingest_and_start(reason: str, skip=frozenset(), start: bool = True) -> dict:
     """【1】見積もり前 のPDFを【2】へ取り込み、読み取り待ちのページがあれば図面解析(OpenCode)を起動する。"""
     from quote import agent_runner
     from quote.ingest import ingest_all
-    made = ingest_all()
+    made = ingest_all(skip=skip)
     todo = [p.stem for p, r in store.load_many(made) if (r.get("extraction") or {}).get("status") == "TODO"]
     agent = None
-    if todo and agent_runner.config().get("auto_after_ingest"):
+    if todo and start and agent_runner.config().get("auto_after_ingest"):
         agent = agent_runner.start(f"{reason} {len(todo)}ページ", todo)
     return {"pages": len(made), "todo": len(todo), "agent": agent}
 
@@ -2267,6 +2267,18 @@ def _cmd_log(day: str) -> dict:
     return {"day": day, "days": days, "lines": lines}
 
 
+def _auto_ingest_tick() -> None:
+    """【1】に直接入れたファイルの取り込み(2026-12-23)。人が解析AIを止めている間は、取り込むだけで始めない"""
+    from quote import agent_runner, auto_ingest
+
+    def go(skip):
+        with LOCK:
+            return ingest_and_start("自動の取り込み", skip, start=not agent_runner.status(lite=True).get("stopped_by_user"))
+    r = auto_ingest.tick(go)
+    if r and r["pages"]:
+        print(f"【1】見積もり前 に入ったファイルを自動で取り込みました: {r['pages']} ページ" + (f" → {r['agent'].get('message')}" if r.get("agent") else ""))
+
+
 def _sweep_loop() -> None:
     """30秒ごとに【2】を見回り、TODO でなくなったページを【3】へ、【3】から戻されたページを TODO に(2026-10-23)"""
     n = 0
@@ -2285,6 +2297,11 @@ def _sweep_loop() -> None:
             except Exception as ex:  # noqa: BLE001
                 print(f"解析済み索引を作れませんでした: {ex}")
 
+        if n % 2 == 1:                                   # 1分ごとに: 【1】に直接入れたファイルを取り込む(2026-12-23)
+            try:
+                _auto_ingest_tick()
+            except Exception as ex:  # noqa: BLE001
+                print(f"【1】見積もり前 の自動の取り込みでエラー(アプリの修正が必要): {type(ex).__name__}: {ex}")
         if n % 4 == 2:                                   # 2分ごとに: TODOが残っていて解析AIが止まっていれば、ボタン無しで続ける(2026-11-04)
             try:
                 from quote import agent_runner as _ar
@@ -2414,50 +2431,6 @@ def _who_is_on(port: int) -> Optional[dict]:
             return json.loads(r.read().decode("utf-8"))
     except Exception:  # noqa: BLE001  古い版(ping が無い)・別のアプリ
         return {}
-
-
-_REFRESH = {"running": False, "last": 0.0, "message": ""}
-
-
-def _refresh_kick() -> dict:
-    """「更新」: 裏の処理を1本だけ走らせる。走っている間・終わって30秒以内は何もしない(連打してもアプリ・解析AIに負担をかけない)"""
-    now = time.time()
-    if _REFRESH["running"]:
-        return {"started": False, "message": "更新中です(画面だけ読み直しました)"}
-    if now - _REFRESH["last"] < 30:
-        return {"started": False, "message": "さっき更新したばかりです(画面だけ読み直しました)" + (f"。前回: {_REFRESH['message']}" if _REFRESH["message"] else "")}
-    _REFRESH.update(running=True, last=now)
-    threading.Thread(target=_refresh_job, daemon=True).start()
-    return {"started": True, "message": "更新しています(取り込み・再計算・解析AIの確認)。数秒後に一覧も読み直します"}
-
-
-def _refresh_job() -> None:
-    from quote import agent_runner
-    from quote.ingest import ingest_all
-    try:
-        made = ingest_all()                          # 【1】の図面の取り込み
-        with LOCK:
-            mr = store.maintain(est())               # 必要な図面だけ再計算(設定を変えた後も、変わった分は全部ここで計算し直す)
-            sw = store.sweep()
-        st = agent_runner.status(lite=True)
-        todo = store.todo_pages()
-        q = st.get("quota") or {}
-        if st.get("running") or st.get("preparing"):
-            ag = "解析AIは作業中"
-        elif not todo:
-            ag = "読み取り待ちなし"
-        elif q and agent_runner.next_ai() in (None, "opencode") and (not q.get("reset_at") or q["reset_at"] > datetime.now().isoformat(timespec="seconds")):
-            ag = "トークン切れのため解析AIは始めません"
-        else:                                        # 解析AIは「動いていない時だけ」始める(二重に起動しない)
-            r0 = agent_runner.start("更新ボタン", todo)
-            ag = "解析AIを始めました" if r0.get("started") else (r0.get("message") or "解析AIを始められませんでした")
-        msg = (f"取り込み {len(made)} ページ / " if made else "") + f"再計算 {mr.get('recalculated', 0)} 図面" \
-            + (f" / 【3】へ {len(sw['moved'])} ページ" if sw.get("moved") else "") + f" / {ag}(TODO {len(todo)})"
-        print(f"更新ボタン: {msg}")
-    except Exception as ex:  # noqa: BLE001
-        msg = f"更新の途中で失敗: {ex}"
-        print(msg)
-    _REFRESH.update(running=False, last=time.time(), message=msg)
 
 
 def _quick(rows: list, lim: int, per_group=None) -> list:

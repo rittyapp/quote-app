@@ -182,11 +182,12 @@ def remove_empty_dirs(inbox: Path = INBOX) -> list[str]:
     return gone
 
 
-def ingest_all(inbox: Path = INBOX, work: Path = WORK, move: bool = True) -> list[Path]:
+def ingest_all(inbox: Path = INBOX, work: Path = WORK, move: bool = True, skip=frozenset()) -> list[Path]:
+    """skip = 今回は触らないファイル(自動の取り込みで、使用中・前に取り込めなかった物。2026-12-23)"""
     global BATCH_AT
     BATCH_AT = datetime.now().isoformat(timespec="seconds")
     try:
-        made = _ingest_all(inbox, work, move)
+        made = _ingest_all(inbox, work, move, skip)
     finally:
         BATCH_AT = None
     if made:
@@ -222,13 +223,27 @@ def _zip_name(info) -> str:
         return info.filename
 
 
-def expand_inbox(inbox: Path) -> list[str]:
+def _pdf_problem(p: Path) -> Optional[str]:
+    """取り込めない PDF の理由(開く前に【2】へ移すと、図面の無いフォルダだけが残るため、先に確かめる。2026-12-23)"""
+    import fitz  # PyMuPDF
+    try:
+        with fitz.open(str(p)) as doc:
+            return "パスワード付きの PDF です" if doc.needs_pass else None if doc.page_count else "ページがありません"
+    except PermissionError:
+        raise
+    except Exception:  # noqa: BLE001
+        with open(p, "rb"):                        # 使用中で開けない時は PermissionError にする
+            pass
+        return "PDF として読めません(壊れているか、書きかけです)"
+
+
+def expand_inbox(inbox: Path, skip=frozenset()) -> list[str]:
     """【1】の ZIP を解凍し、画像を PDF に変える(2026-11-11 ユーザー指示)。
     ZIP: 中の PDF・画像だけを取り出し、「PDF が入っていた一番内側のフォルダ名」(フォルダが無ければ ZIP 名)のフォルダに置く → 一覧の分類になる。CAD・Excel などは無視。
     画像: PDF に変えられた物だけ(変えられない物は【1】に残す)。元の ZIP・画像は 【6】DATA/取り込み済みの元ファイル に移す"""
     import zipfile
     msgs = []
-    for z in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() == ".zip"):
+    for z in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() == ".zip" and x not in skip):
         try:
             n = 0
             with zipfile.ZipFile(z) as zf:
@@ -258,7 +273,7 @@ def expand_inbox(inbox: Path) -> list[str]:
             msgs.append(f"ZIP を解凍: {z.name} … {n} ファイル")
         except (zipfile.BadZipFile, OSError) as ex:
             msgs.append(f"ZIP を解凍できませんでした: {z.name} … {ex}")
-    for im in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() in IMAGE_EXT):
+    for im in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() in IMAGE_EXT and x not in skip):
         try:
             import fitz  # PyMuPDF
             with fitz.open(str(im)) as doc:
@@ -277,18 +292,18 @@ def expand_inbox(inbox: Path) -> list[str]:
     return msgs
 
 
-def _ingest_all(inbox: Path, work: Path, move: bool) -> list[Path]:
+def _ingest_all(inbox: Path, work: Path, move: bool, skip=frozenset()) -> list[Path]:
     work.mkdir(parents=True, exist_ok=True)
     made: list[Path] = []
     try:
-        expand_inbox(inbox)                        # ZIP の解凍・画像の PDF 化(2026-11-11)
+        expand_inbox(inbox, skip)                  # ZIP の解凍・画像の PDF 化(2026-11-11)
     except Exception as ex:  # noqa: BLE001
         print(f"ZIP・画像の取り込みで失敗: {ex}")
     remove_empty_dirs(inbox)
     # Windows/NAS は大文字小文字を区別しないので *.pdf と *.PDF で同じファイルが2回出る → 1回だけにする
     seen: set = set()
     # サブフォルダ(案件フォルダ)の中のPDFも取り込む(ユーザー 2026-10-23「フォルダ毎入れたら認識しない」)
-    for p in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() == ".pdf"):
+    for p in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() == ".pdf" and x not in skip):
         k = str(p.relative_to(inbox)).lower()
         if k in seen or not p.exists():
             continue
@@ -297,6 +312,10 @@ def _ingest_all(inbox: Path, work: Path, move: bool) -> list[Path]:
         case = "_".join(clean_stem(x) for x in rel.parts) if rel.parts else None
         stem = f"{case}_{clean_stem(p.stem)}" if case else (clean_stem(p.stem) if "utf-8'" in p.stem.lower() else p.stem)
         try:
+            ng = _pdf_problem(p)
+            if ng:
+                print(f"取り込みできませんでした: {p.relative_to(inbox)} は{ng}。【1】見積もり前 に残しました。ファイルを確かめて入れ直してください")
+                continue
             made += ingest_pdf(p, work, move=move, stem=stem, case=case)
         except PermissionError as ex:          # 開いている(Acrobat 等)・NASのロック → そのファイルだけ飛ばす
             print(f"取り込みできませんでした(使用中?): {p.name} … {ex}")
