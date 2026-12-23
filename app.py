@@ -1963,6 +1963,13 @@ class H(BaseHTTPRequestHandler):
                         from quote import access_log
                         access_log.action(self.client_address[0], f"自動入力(テックス)完了 {b.get('pc') or ''}", [])
                     return self._send(404 if r.get("error") else 200, r)
+                if u.path == "/api/dim_ok":               # 一覧のサイズの「寸法確認」をダブルクリック → 確かめた(2026-12-23)
+                    from quote import access_log, dimcheck
+                    p = store.find(b["id"])
+                    rec = store.load(p)                   # ここはもう LOCK の中
+                    dimcheck.set_ok(rec, bool(b.get("ok", True)), access_log.who(self._ip()))
+                    store.save(p, rec)
+                    return self._send(200, {"row": store.summary(rec, p)})
                 if u.path == "/api/material_source":      # 一覧の「白」アイコン: この図面の材料費を 白銅の見積 ⇔ 前からの値(人の値、無ければ解析結果) で切り替え
                     row = store.set_material_source(b["id"], b.get("source"), est(), supplier=b.get("supplier"), clear_user=bool(b.get("clear_user")))
                     return self._send(200, {"row": row})

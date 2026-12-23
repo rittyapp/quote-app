@@ -208,7 +208,7 @@ OPS = {
     "/api/upload": "図面を取り込み(ファイルを送った)", "/api/ingest": "取り込みボタン", "/api/refresh": "一覧の更新",
     "/api/recalc": "再計算", "/api/record": "図面詳細で編集", "/api/list_edit": "一覧で編集", "/api/list_reset": "一覧の値を戻した",
     "/api/facts": "読み取り内容を訂正", "/api/material_pick": "材料を選んだ", "/api/material_fit": "材料の大きさを合わせた",
-    "/api/material_source": "材料費の見積元を切り替え", "/api/purchase/fetch": "購入品の価格を取得", "/api/hakudo/quote": "白銅の見積を取得",
+    "/api/dim_ok": "寸法確認の印を消した・戻した", "/api/material_source": "材料費の見積元を切り替え", "/api/purchase/fetch": "購入品の価格を取得", "/api/hakudo/quote": "白銅の見積を取得",
     "/api/hakudo/auto_resume": "白銅の自動見積を再開", "/api/pricing/save": "単価表を保存", "/api/corrections": "補正値を保存",
     "/api/actual": "実績を入力", "/api/actuals/export": "実績を書き出し", "/api/market/edit": "仕入れ実績を編集",
     "/api/techs/config": "テックスの設定を保存", "/api/techs/export": "テックス用に書き出し", "/api/techs/clear": "テックス入力済みを解除",

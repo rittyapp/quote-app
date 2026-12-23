@@ -174,10 +174,26 @@ def _by_hand(rec: dict) -> bool:
     return any(re.search(r"dimensions|size|diameter_mm|length_mm|寸法|サイズ", str(x.get("path") or x.get("field") or x.get("key") or "")) for x in rec.get("fact_edits") or [])
 
 
+def confirmed(rec: dict) -> bool:
+    """人が「寸法確認」をダブルクリックで消した図面で、その後 外形寸法が変わっていないか(2026-12-23 ユーザー指示)"""
+    ok = (rec.get("dimcheck") or {}).get("ok")
+    return bool(ok) and ok.get("dims") == _dims(rec)
+
+
+def set_ok(rec: dict, ok: bool, by: str = "") -> None:
+    """確かめた印を付ける / 外す。値(寸法・見積)は変えない"""
+    c = rec.setdefault("dimcheck", {})
+    c.pop("ok", None)
+    if ok:
+        c["ok"] = {"dims": _dims(rec), "at": datetime.now().isoformat(timespec="seconds"), "by": by}
+
+
 def view(rec: dict) -> Optional[dict]:
     """図面の数字に見つからない外形寸法があれば {"miss": [...], "src"}。無ければ None"""
     c = rec.get("dimcheck") or {}
     if c.get("src") != "two":                        # 1つ目の読み方で見つからない物は、2つ目(文字の塊を1つずつ)でも確かめてから印を付ける(loop)
+        return None
+    if confirmed(rec):
         return None
     miss = _miss(rec, MIN_NUMS)
     return {"miss": miss, "src": c.get("src")} if miss else None
@@ -231,11 +247,12 @@ def loop(lock) -> None:
                         rec = store.load(p)
                     except FileNotFoundError:
                         continue
-                    rec["dimcheck"] = res
+                    keep = (rec.get("dimcheck") or {}).get("ok")
+                    rec["dimcheck"] = {**{k: v for k, v in res.items() if k != "ok"}, **({"ok": keep} if keep else {})}   # 読み直しても、人が確かめた印は残す
                     store.save(p, rec)
                 m = view(rec)
                 if m:
-                    print(f"寸法の照合 {p.stem}: 図面の数字に見つからない寸法 {'・'.join(f'{x:g}' for x in m['miss'])}(一覧のサイズに「要確認」)")
+                    print(f"寸法の照合 {p.stem}: 図面の数字に見つからない寸法 {'・'.join(f'{x:g}' for x in m['miss'])}(一覧のサイズに「寸法確認」)")
                 time.sleep(max(1.0, min(60.0, time.time() - t0)))
         except Exception as ex:  # noqa: BLE001
             print(f"寸法の照合で失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
