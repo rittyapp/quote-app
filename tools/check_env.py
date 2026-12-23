@@ -27,6 +27,7 @@ PACKAGES = [
     ("fitz", "pymupdf>=1.23", "PDFのページ分割・画像化・サムネイル", True),
     ("PIL", "pillow>=9", "画像", True),
     ("pystray", "pystray>=0.19", "タスクトレイに常駐", True),
+    ("nacl", "pynacl>=1.5", "ほかの PC から入れたパスワードの暗号化(常駐モニター)", False),
     ("numpy", "numpy", "OCR の計算", False),
     ("cv2", "opencv-python-headless", "下読み(表題欄の枠)・画像処理", False),
     ("rapidocr_onnxruntime", "rapidocr_onnxruntime", "下読み(図番・材質のOCR)", False),

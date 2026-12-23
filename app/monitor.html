@@ -6,6 +6,7 @@
 <title>常駐モニター — 見積アプリ</title>
 <!-- 常駐モニター(2026-11-16): 見積アプリのターミナルの文字・接続して来たPC・操作ログ(1週間分)を見る。/monitor -->
 <style>
+[hidden]{display:none!important}
 :root{--bg:#111318;--side:#0b0d11;--card:#1a1d24;--card2:#20242d;--line:#2a2f3a;--text:#e6e8ee;--sub:#9aa3b2;
   --accent:#4f8cff;--green:#22c55e;--red:#ef4444;--amber:#f59e0b;--cyan:#22d3ee;--violet:#a78bfa}
 *{box-sizing:border-box}
@@ -101,7 +102,7 @@ label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
     <div class="foot" id="foot"></div>
   </nav>
   <main>
-    <header><h1 id="ttl">概要</h1><span id="gMsg"></span><a class="btn pri" href="/" target="_blank">見積アプリを開く</a><button class="btn" id="bRestart" title="十数秒止まります。解析AIが作業中ならそのまま続けます">再起動</button><button class="btn danger" id="bQuit" title="ほかの PC からも使えなくなります">終了</button></header>
+    <header><h1 id="ttl">概要</h1><span id="rmt" hidden style="background:var(--amber);color:#1b1b1b;font-weight:700;font-size:13px;padding:3px 10px;border-radius:8px"></span><button class="btn" id="rmtOut" hidden title="保守用の鍵をもう一度入れるまで、この PC では開けなくします">鍵を閉じる</button><span id="gMsg"></span><a class="btn pri" href="/" target="_blank">見積アプリを開く</a><button class="btn" id="bRestart" title="十数秒止まります。解析AIが作業中ならそのまま続けます">再起動</button><button class="btn danger" id="bQuit" title="ほかの PC からも使えなくなります">終了</button></header>
 
     <section class="page on" id="p-home">
       <div class="cards">
@@ -229,10 +230,20 @@ label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
           <div style="font-weight:700;margin:10px 0 4px">時間のかかっている要求</div>
           <div class="scroll" style="max-height:260px"><table id="tPerf"></table></div>
           <div class="s">サーバーの NAS の速さは起動の少しあとに1回測ります。2秒を超えた要求は「アプリの記録」にも「遅い応答(調査用)」と出ます。</div></div>
-        <div class="card" style="min-height:0"><div class="t">LAN で動いている見積サーバー(クリックでそのサーバーを開く)</div>
+        <div class="card" style="min-height:0"><div class="t">LAN で動いている見積サーバー</div>
           <div class="s" style="font-size:14px;color:var(--text);margin-top:6px" id="netLan">確認中…</div>
           <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="netFind">探し直す</button></div>
           <div class="s">同じ社内LANの見積アプリが答えます(UDP 8765)。2台以上ある時は、使う方をみんなで決めてください(データは別々です)。</div></div>
+        <div class="card" style="min-height:0"><div class="t">保守用の鍵(任意。ほかの PC から常駐モニターを開く時)</div>
+          <div class="v" id="mkState" style="font-size:17px;white-space:normal;overflow:visible">確認中…</div>
+          <div class="s" id="mkInfo"></div>
+          <div class="toolbar" id="mkForm" style="margin:10px 0 0">
+            <input type="password" id="mk1" placeholder="鍵(12文字以上)" autocomplete="new-password" maxlength="128" style="width:200px">
+            <input type="password" id="mk2" placeholder="もう一度" autocomplete="new-password" maxlength="128" style="width:200px">
+            <button class="btn pri" id="mkSave">保存</button><button class="btn danger" id="mkClear" hidden>鍵を消す</button>
+            <span id="mkMsg" style="font-weight:700;font-size:13px"></span></div>
+          <div class="s" id="mkRemote" hidden>鍵を決める・消すのは、サーバーPCの画面からだけできます。</div>
+          <div class="s" style="margin-top:6px">鍵を入れた PC は 8時間 開けます。鍵は元に戻せない形でこのサーバーにだけ残し、画面には出しません。サーバーごとに別の鍵にしてください。</div></div>
         <div class="card" style="min-height:0"><div class="t">ほかの PC からつながらない時の確認(この PC = サーバーPC)</div>
           <div id="netChk" style="margin-top:8px">確認中…</div>
           <div id="netAsk" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--amber);border-radius:8px"></div>
@@ -256,6 +267,7 @@ label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
     </section>
   </main>
 </div>
+<script src="/nacl.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -299,10 +311,15 @@ async function loadNames(){
 }
 // ── 状態 ──
 async function loadStatus(){
-  try { status = await (await fetch("/api/server/status")).json(); status.ok = true; }
+  try { const r = await fetch("/api/server/status"); if (r.status === 403) { location.reload(); return; }      // 鍵の時間切れ → 鍵を入れる画面へ
+    status = await r.json(); status.ok = true; }
   catch (e) { status = {ok:false}; }
-  $("#inRow").style.display = status.local ? "" : "none";
-  $("#bQuit").disabled = $("#bRestart").disabled = !(status.ok && status.local);
+  $("#inRow").style.display = status.admin ? "" : "none";
+  $("#bRestart").disabled = !(status.ok && status.admin);
+  if (status.ok) {      // ほかの PC から見ている時: どのサーバーかを大きく出す。終了・フォルダの窓・鍵の設定はサーバーPCだけ(2026-12-23)
+    $("#rmt").hidden = !!status.local; $("#rmt").textContent = `サーバーPC ${status.host} の常駐モニターを開いています`;
+    $("#bQuit").hidden = $("#bLogs").hidden = !status.local; $("#mkForm").hidden = !status.local; $("#mkRemote").hidden = !!status.local;
+  }
   renderHome();
 }
 // 待ち数(2026-12-22 ユーザー指示): 解析AI・白銅・シンクス
@@ -545,7 +562,7 @@ function pcDetail(ip, pc, r){
     kv("PC名", esc(pc)) + kv("IPアドレス", esc(ip)) + kv("今", r.live ? `<span style="color:#4ade80">つないでいる</span>` : "つないでいない") +
     kv("最初につないだ", esc((r.first || "").replace("T", " ").slice(0, 16))) + kv("最後に使った", esc((r.last || "").replace("T", " ").slice(0, 16))) +
     kv("接続回数 / 操作数", `${r.conn || 0} 回 / ${r.ops || 0} 件`) + `</div>`;
-  if (mine) h += `<div class="muted" style="font-size:13px;padding:0 4px 8px">この PC(サーバーPC)はいつでもつなげます。</div>`;
+  if (mine) h += `<div class="muted" style="font-size:13px;padding:0 4px 8px">サーバーPCはいつでもつなげます。</div>`;
   else {
     h += `<div style="font-size:13px;font-weight:700;padding:6px 4px 2px">許可(ブラウザごと。チェック = パスワードなしでつなげる)</div>`;
     h += devs.length || pre.length ? `<table style="font-size:13px"><tr><th>許可</th><th>許可の方法</th><th>いつ・だれが</th><th>このブラウザの最初 / 最後</th><th>パスワードの間違い</th><th>最後に入れた文字(間違い)</th></tr>` +
@@ -582,17 +599,18 @@ $("#oFind").oninput = renderOps;
 let auth = null;
 const LOCALS = ["127.0.0.1", "::1"];
 function pcAllow(ip, st){
-  if (LOCALS.includes(ip) || (status.self_ips || []).includes(ip)) return `<span class="muted">この PC</span>`;
+  if (LOCALS.includes(ip) || (status.self_ips || []).includes(ip)) return `<span class="muted">${status.local ? "この PC" : "サーバーPC"}</span>`;
   const x = st[ip] || {};
   return `<label style="color:var(--text)"><input type="checkbox" data-ip="${esc(ip)}" ${x.allowed ? "checked" : ""}>${x.pending ? "次の接続" : ""}${!x.allowed && x.tries ? ` <span style="color:#f87171">誤${x.tries}</span>` : ""}</label>`;
 }
 async function loadAuth(){
   try { auth = await (await fetch("/api/auth/admin", {cache: "no-store"})).json(); } catch (e) { return; }
-  const pw = auth.password || {};
+  if (!auth.devices) return;
+  const pw = auth.password || {}; mkDraw(auth.maint);
   $("#aMin").textContent = auth.min_len || 8;
   $("#aOpenRow").style.display = pw.set ? "none" : ""; $("#aOpen").checked = !!auth.open_no_password;
   $("#aPwState").innerHTML = !pw.set && !auth.open_no_password ? `<span style="color:var(--amber)">未設定</span><div style="color:var(--amber);font-size:13px;font-weight:700;white-space:normal;margin-top:4px">ほかの PC からはつなげません(許可のチェックを付けた PC だけつなげます)。下でパスワードを決めてください。</div>`
-    : !pw.set ? `<span style="color:#f87171">未設定</span><div style="color:#f87171;font-size:13px;font-weight:700;white-space:normal;margin-top:4px">パスワードなしで、社内LANのどの PC からでもつなげる状態です。図面や見積の情報を見られる・変えられるおそれがあり、セキュリティ上の危険があります。下でパスワードを設定してください(設定すると、チェックした PC とパスワードを入れた PC だけになります)。</div>`
+    : !pw.set ? `<span style="color:#f87171">未設定</span><div style="color:#f87171;font-size:13px;font-weight:700;white-space:normal;margin-top:4px">パスワードなしで、社内LANのどの PC からでもつなげる状態です。図面や見積の情報を見られる・変えられるおそれがあり(保守用の鍵が無い時は、この常駐モニターもだれでも開けます)、セキュリティ上の危険があります。下でパスワードを設定してください(設定すると、チェックした PC とパスワードを入れた PC だけになります)。</div>`
     : pw.usable === false ? `<span style="color:#f87171">設定し直しが必要</span><span class="muted" style="font-size:13px">(鍵がこの PC にありません。サーバーPCを替えた時など)</span>`
     : `<span style="color:var(--green)">設定済み</span>`;
   $("#aPwInfo").textContent = pw.set ? `最終変更: ${(pw.changed_at || "").replace("T", " ")}  ${pw.changed_by || ""}(${pw.how || ""}) ・ 保存の方式: ${pw.algo || ""}` : "";
@@ -608,6 +626,28 @@ async function loadAuth(){
   $("#authBadge").style.display = !pw.set || dv.some(d => !d.allowed && (d.last || "") > since.slice(0, 19)) ? "" : "none";
   if (page === "pc") renderPc();
 }
+function mkDraw(m){
+  m = m || {}; $("#mkClear").hidden = !m.set;
+  $("#mkState").innerHTML = !m.set ? "鍵なし<span class='muted' style='font-size:13px'>(つなぐ事を許可した PC なら、だれでも開いて変更できます)</span>"
+    : m.usable === false ? "<span style='color:#f87171'>設定し直しが必要</span><span class='muted' style='font-size:13px'>(サーバーPCを替えた時など。直すまで ほかの PC からは開けません)</span>"
+    : "<span style='color:var(--green)'>鍵あり</span><span class='muted' style='font-size:13px'>(鍵を入れた PC だけ開けます)</span>";
+  $("#mkInfo").textContent = m.set ? `最終変更: ${(m.changed_at || "").replace("T", " ")}  ${m.changed_by || ""}` : "";
+  $("#rmtOut").hidden = !!status.local || !m.set || !status.ok;
+}
+const mkMsg = (t, bad) => { $("#mkMsg").textContent = t || ""; $("#mkMsg").style.color = bad ? "#f87171" : "#4ade80"; };
+$("#mkSave").onclick = async () => {
+  const a = $("#mk1").value, b = $("#mk2").value;
+  if (!a || a !== b) { mkMsg(a ? "2回の入力が違います" : "2つとも入れてください", true); return; }
+  mkMsg("保存しています…");
+  try { const r = await post("/api/maint/key", {new: a, confirm: b}); mkMsg(r.ok ? "保存しました" : (r.error || "保存できませんでした"), !r.ok); if (r.ok) $("#mk1").value = $("#mk2").value = ""; } catch (e) { mkMsg("保存できませんでした", true); }
+  loadAuth();
+};
+let mkArm = 0;
+$("#mkClear").onclick = async () => {
+  if (Date.now() - mkArm > 5000) { mkArm = Date.now(); mkMsg("もう一度押すと消えます(5秒以内)。消すと、許可した PC ならだれでも開けます", true); return; }
+  mkArm = 0; const r = await post("/api/maint/key_clear"); mkMsg(r.ok ? "消しました" : (r.error || "消せませんでした"), !r.ok); loadAuth();
+};
+$("#rmtOut").onclick = async () => { try { await post("/api/maint/leave"); } catch (e) {} location.reload(); };
 const aMsg = (t, bad) => { $("#aPwMsg").textContent = t || ""; $("#aPwMsg").style.color = bad ? "#f87171" : "#4ade80"; };
 $("#aOpen").onchange = async () => { try { await post("/api/auth/open", {on: $("#aOpen").checked}); } catch (e) { aMsg("変えられませんでした", true); } loadAuth(); };
 $("#aPwSave").onclick = async () => {
@@ -615,7 +655,7 @@ $("#aPwSave").onclick = async () => {
   if (!a || !b) { aMsg("2つとも入れてください", true); return; }
   if (a !== b) { aMsg("2回の入力が違います", true); return; }
   $("#aPwSave").disabled = true; aMsg("保存しています…");
-  try { const r = await post("/api/auth/password", {new: a, confirm: b});
+  try { const r = await postSecret("/api/auth/password", {new: a, confirm: b});
     if (r.ok) { aMsg("保存しました"); $("#aPw1").value = $("#aPw2").value = ""; } else aMsg(r.error || "保存できませんでした", true);
   } catch (e) { aMsg("保存できませんでした", true); }
   $("#aPwSave").disabled = false; loadAuth();
@@ -641,7 +681,7 @@ async function loadLan(force){
   $("#netLan").textContent = "探しています…";
   try { const j = await (await fetch("/api/servers/lan" + (force ? "?force=1" : ""))).json();
     const v = j.servers || [];
-    $("#netLan").innerHTML = v.length ? v.map(x => `<a href="${esc(x.url)}/" target="_blank" style="color:var(--accent);margin-right:14px"><b>${esc(x.host)}</b></a>${x.self ? "(この PC)" : ""} <span style="color:var(--sub)">${esc(x.url)}${x.base ? " ・ " + esc(x.base) : ""}</span>`).join("<br>") : "見つかりません";
+    $("#netLan").innerHTML = v.length ? v.map(x => `<b>${esc(x.host)}</b>${x.self ? "(この画面のサーバー)" : ""} <a href="${esc(x.url)}/" target="_blank" style="color:var(--accent);margin:0 10px">見積アプリ</a>${x.self ? "" : `<a href="${esc(x.url)}/monitor" target="_blank" style="color:var(--accent);margin-right:10px">常駐モニター</a>`}<span style="color:var(--sub)">${esc(x.url)}${x.base ? " ・ " + esc(x.base) : ""}</span>`).join("<br>") : "見つかりません";
   } catch (e) { $("#netLan").textContent = "確かめられませんでした"; }
 }
 let netItems = [];

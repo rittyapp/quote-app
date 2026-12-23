@@ -11,4 +11,5 @@ opencv-python-headless # title block frames, supplier quote images
 rapidocr>=3            # OCR for supplier quotes (downloads models on first use)
 onnxruntime
 rapidocr_onnxruntime   # OCR for the pre-read (drawing no. / material), models included
+pynacl>=1.5            # encrypts passwords typed on other PCs (monitor)
 pytest>=8              # tests (development only)

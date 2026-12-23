@@ -368,12 +368,12 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <li><b>サーバーPCは起動したままに</b>: サーバーPCが電源オフ・スリープ・サインアウト中は、どの PC からも開けません。サーバーPCはスリープしない設定にしておく。</li>
     <li><b>開けない時</b>: サーバーPCで見積アプリが動いているか(タスクトレイの「見」)→ ブラウザの更新 → それでもダメなら、ブラウザやセキュリティソフトのプロキシ設定で「ローカル アドレスにはプロキシを使わない」になっているか確かめる。</li>
     <li><b>データはサーバーPCに保存</b>: どの PC で直しても同じデータです。同じ図面を2台で同時に直すと、後から保存した方が残ります。</li>
-    <li><b>サーバーPCでしかできない事</b>: 常駐モニター(再起動・終了・ログ・更新)、連携アカウント(白銅・シンクス)の登録、解析AIの順番と切り替え。クライアントの画面には出ません。</li>
+    <li><b>常駐モニター</b>(再起動・ログ・更新・連携アカウントの登録・解析AIの順番): 左上の「接続先」から、ほかの PC でも開けます。サーバーPCで「保守用の鍵」を決めてある時は、鍵を入れた PC だけです。アプリの終了・AIのログインの窓・鍵の設定は、サーバーPCの画面からだけです。</li>
     <li><b>テックス自動入力</b>: 使う PC ごとに1回、「テックス見積入力」タブの「登録用の bat をダウンロード」を実行する(サーバーPCから exe を受け取ります)。テックス入力が新しくなった時も同じ bat で入れ替わります。</li>
     <li><b>ブラウザ</b>: Edge か Chrome。お気に入りに登録しておくと楽です。</li>
   </ul></div>
   <div class="box"><h3>サーバーPC(見積アプリを動かす PC。今は <span id="suHost">-</span>)</h3>
-    <p class="small" style="margin:0">入れ方・起動・連携アカウント・更新・<b>ほかの PC からつながらない時の確認と自動設定(ポートの許可など)</b>は、サーバーPCの <a href="/monitor" target="_blank">常駐モニター</a> →「接続とサーバー」にまとめました(常駐モニターはサーバーPCの画面からだけ開けます)。</p>
+    <p class="small" style="margin:0">入れ方・起動・連携アカウント・更新・<b>ほかの PC からつながらない時の確認と自動設定(ポートの許可など)</b>は、サーバーPCの <a href="/monitor" target="_blank">常駐モニター</a> →「接続とサーバー」にまとめました。</p>
     <p class="small" style="margin:4px 0 0">LAN で見積アプリ(サーバー)が動いている PC: <span id="suLan">確認中…</span></p></div>
   </div>
   <div data-pane="techs" hidden>
@@ -1678,24 +1678,25 @@ let lanList = [];
 function lanServers(l){
   lanList = (l && l.servers || []).filter(v => /^https?:\/\//.test(v.url || ""));
   const me = lanList.find(v => v.self), el = $("#lanSrv");
-  el.hidden = !me || lanList.length < 2;
+  el.hidden = !me;
   if(el.hidden){ lanMenu(false); return; }
   $("#lanBtn").textContent = `接続先: ${me.host} ▾`;
   if(!$("#lanMenu").hidden) lanDraw();
 }
 function lanDraw(){
   const m = $("#lanMenu");
-  m.innerHTML = `<div class="small">つなぐサーバーPCを選ぶ</div>` + lanList.map((v,i)=>`<button type="button" data-lan="${i}" ${v.self?"disabled":""}><b>${v.self?"✔ ":""}${esc(v.host)}</b>${v.self?" 接続中":""}<span class="small">${esc(v.base ? "見積もりのフォルダ: " + v.base : v.url)}</span></button>`).join("");
-  m.querySelectorAll("[data-lan]").forEach(b=>b.onclick = ()=>lanGo(lanList[Number(b.dataset.lan)], b));
+  m.innerHTML = `<div class="small">つなぐサーバーPCを選ぶ。「常駐モニター」は再起動・更新・連携アカウントなどの画面です</div>` + lanList.map((v,i)=>`<button type="button" data-lan="${i}" ${v.self?"disabled":""}><b>${v.self?"✔ ":""}${esc(v.host)}</b>${v.self?" 接続中":""}<span class="small">${esc(v.base ? "見積もりのフォルダ: " + v.base : v.url)}</span></button><button type="button" data-lanmon="${i}" style="margin-left:16px;width:calc(100% - 16px)">${esc(v.host)} の常駐モニターを開く<span class="small"></span></button>`).join("");
+  m.querySelectorAll("[data-lan]").forEach(b=>b.onclick = ()=>lanGo(lanList[Number(b.dataset.lan)], b, "/"));
+  m.querySelectorAll("[data-lanmon]").forEach(b=>b.onclick = ()=>lanGo(lanList[Number(b.dataset.lanmon)], b, "/monitor"));
 }
 function lanMenu(on){ $("#lanMenu").hidden = !on; $("#lanBtn").setAttribute("aria-expanded", String(on)); if(on) lanDraw(); }
-async function lanGo(v, b){            // つながるか確かめてから移る(PC名で引けない時は IP アドレスで)
+async function lanGo(v, b, path){            // つながるか確かめてから移る(PC名で引けない時は IP アドレスで)
   b.disabled = true; b.querySelector(".small").textContent = "つないでいます…";
   const urls = [v.url.replace(/\/+$/, "")];
   if(v.ip) try{ const u = new URL(v.url); u.hostname = v.ip; urls.push(u.origin); }catch(e){}
   for(const u of [...new Set(urls)]){
     const c = new AbortController(), t = setTimeout(()=>c.abort(), 4000);
-    try{ await fetch(u + "/api/ping", {mode: "no-cors", cache: "no-store", signal: c.signal}); clearTimeout(t); location.href = u + "/"; return; }catch(e){ clearTimeout(t); }
+    try{ await fetch(u + "/api/ping", {mode: "no-cors", cache: "no-store", signal: c.signal}); clearTimeout(t); location.href = u + path; return; }catch(e){ clearTimeout(t); }
   }
   lanDraw(); warnToast(`${v.host} につながりませんでした。${v.host} の電源と、見積アプリが動いているかを確かめてください`);
 }

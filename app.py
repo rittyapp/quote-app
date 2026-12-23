@@ -387,15 +387,9 @@ def _update_busy():
     return None
 
 # 常駐モニター・アカウント設定は、サーバーPC(見積アプリが動いている PC)の画面からだけ(2026-12-19 ユーザー指示)
-_SERVER_ONLY_GET = {"/api/server/waiting", "/monitor", "/monitor.html", "/accounts", "/accounts.html", "/api/server/status", "/api/server/log",
+_ADMIN_GET = {"/api/server/waiting", "/monitor", "/monitor.html", "/accounts", "/accounts.html", "/api/server/status", "/api/server/log",
                     "/api/server/cmdlog", "/api/server/access", "/api/ai/accounts", "/api/ai/order", "/api/ai/names", "/api/server/autostart", "/api/server/netcheck",
                     "/api/auth/admin", "/api/server/perf"}
-_SERVER_ONLY_HTML = """<!doctype html><meta charset="utf-8"><title>常駐モニター</title>
-<body style="font:16px/1.7 'Yu Gothic UI',sans-serif;padding:40px;color:#333">
-<h2>常駐モニターは、サーバーPCの画面からだけ開けます</h2>
-<p>常駐モニター(ログ・接続PC・アカウント設定・再起動など)は、見積アプリが動いている PC で開いてください。<br>
-サーバーPCのタスクトレイのアイコン → 「常駐モニター」 で開けます。</p>
-<p><a href="/">見積アプリへ戻る</a></p></body>"""
 
 class H(BaseHTTPRequestHandler):
     def parse_request(self):
@@ -453,6 +447,15 @@ class H(BaseHTTPRequestHandler):
         b = json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
         self._last_body = b                     # 操作ログ用(2026-11-12)
         return b
+
+    def _secret_body(self) -> dict:
+        """パスワードなどが入る本文。サーバーPC以外からは、暗号化した物だけ受け取る(2026-12-23)。操作ログには中身を残さない"""
+        b = self._body()
+        self._last_body = {}
+        if self._local():
+            return b
+        from quote import maint
+        return maint.unseal(self._dev or "", urllib.parse.urlparse(self.path).path, b)
 
     def _ai_mask(self, d: dict, always: bool = False) -> dict:
         """解析AIの様子を返す時、サーバーPC(常駐モニター)以外にはAIの名前を略称で(2026-12-22 ユーザー指示)"""
@@ -738,10 +741,19 @@ class H(BaseHTTPRequestHandler):
                 from quote import access_control as _ac
                 return self._send(200, dict(_ac.state_for(getattr(self, "_dev", None), self._ip()), pc=access_log.who(self._ip())))
             if u.path == "/api/auth/admin":               # 常駐モニター「接続の許可」(サーバーPCだけ)
-                if not self._local():
-                    return self._send(403, {"error": "常駐モニターは、見積アプリが動いているPC(サーバーPC)の画面からだけ使えます"})
-                from quote import access_control as _ac
-                return self._send(200, dict(_ac.admin(), ip_states=_ac.ip_states()))
+                if not self._admin():
+                    return self._no_admin()
+                from quote import access_control as _ac, maint as _mt
+                d = dict(_ac.admin(), ip_states=_ac.ip_states(), maint=_mt.state())
+                if not self._local():                      # 打ち間違えた文字は本物に近い事があるので、サーバーPCの画面にだけ出す
+                    for x in d["devices"]:
+                        x["last_wrong"] = None
+                return self._send(200, d)
+            if u.path == "/api/maint/offer":              # 秘密の入力を包むための公開鍵(2026-12-23)
+                from quote import maint as _mt
+                return self._send(200, {"local": True} if self._local() else _mt.offer(self._dev or ""))
+            if u.path == "/nacl.js":
+                return self._send(200, (ROOT / "app" / "nacl.js").read_bytes(), "text/javascript; charset=utf-8")
             _hh = (self.headers.get("Host") or "").split(":")[0].lower()
             if (_RUN.get("lan") and _RUN.get("host") not in (None, "localhost") and _hh in ("localhost", "127.0.0.1", "[::1]")
                     and not u.path.startswith("/api/") and "text/html" in (self.headers.get("Accept") or "")):
@@ -753,10 +765,10 @@ class H(BaseHTTPRequestHandler):
                 return
             if u.path in ("/", "/index.html"):
                 return self._send(200, (ROOT / "app" / "index.html").read_bytes(), "text/html; charset=utf-8")
-            if u.path in _SERVER_ONLY_GET and not self._local():   # 常駐モニター・アカウント設定はサーバーPCの画面からだけ(2026-12-19 ユーザー指示)
+            if u.path in _ADMIN_GET and not self._admin():   # 常駐モニター・アカウント設定。保守用の鍵を決めてある時は鍵が要る(2026-12-23 ユーザー指示)
                 if u.path.startswith("/api/"):
-                    return self._send(403, {"error": "常駐モニターは、見積アプリが動いているPC(サーバーPC)の画面からだけ使えます"})
-                return self._send(403, _SERVER_ONLY_HTML.encode("utf-8"), "text/html; charset=utf-8")
+                    return self._no_admin()
+                return self._send(403, (ROOT / "app" / "maint.html").read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/server/autostart":
                 from quote import tray
                 return self._send(200, {"on": tray.autostart_on()})
@@ -813,7 +825,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/ai/accounts":
                 from quote import agent_runner
                 return self._send(200, {"accounts": agent_runner.accounts(), "order": agent_runner.order_view(),
-                                        "local": self._local()})
+                                        "local": self._local(), "admin": True})
             if u.path == "/api/ai/names":              # AIの略称の一覧表(サーバーPCだけ。2026-12-22)
                 from collections import Counter
                 from quote import agent_runner, ai_names, archive, page_index
@@ -831,7 +843,7 @@ class H(BaseHTTPRequestHandler):
                 from quote import tray
                 return self._send(200, {"pid": os.getpid(), "started_at": tray.STATE["started_at"], "url": _RUN.get("url"), "host": __import__("socket").gethostname(),
                                         "python": sys.version.split()[0], "tray": tray.STATE["tray"], "autostart": tray.autostart_on(),
-                                        "data": str(ROOT), "clients": access_log.current(), "local": self._local(),
+                                        "data": str(ROOT), "clients": access_log.current(), "local": self._local(), "admin": True,
                                         "self_ips": sorted(_RUN.get("self_ips") or ()), "user_tasks": _user_tasks()})
             if u.path == "/api/server/waiting":          # 概要の待ち数: 解析AI(ページ)・白銅・シンクス(図面の枚数。2026-12-22 ユーザー指示)
                 from quote import hakudo_auto, shinx_auto, shinx_web, agent_runner
@@ -1245,9 +1257,15 @@ class H(BaseHTTPRequestHandler):
             if self._local():
                 return self._send(200, {"ok": True})
             return self._send(200, ac.login(getattr(self, "_dev", None) or ac.new_token(), ip, al.name_of(ip), b.get("password"), by))
-        if not self._local():
-            return self._send(403, {"ok": False, "error": "この操作は、サーバーPCの常駐モニターからだけできます"})
+        if not self._admin():
+            return self._no_admin()
         if sp == "/api/auth/password":
+            if not self._local():
+                from quote import maint
+                try:
+                    b = maint.unseal(self._dev or "", sp, b)
+                except ValueError as ex:
+                    return self._send(200, {"ok": False, "error": str(ex)})
             return self._send(200, ac.set_password(b.get("new"), b.get("confirm"), by))
         if sp == "/api/auth/password_clear":
             return self._send(200, ac.clear_password(by))
@@ -1258,6 +1276,40 @@ class H(BaseHTTPRequestHandler):
         if sp == "/api/auth/ip":
             return self._send(200, ac.set_ip(str(b.get("ip") or ""), bool(b.get("allowed")), by))
         return self._send(404, {"ok": False, "error": "not found"})
+
+    def _maint_post(self, sp: str):
+        from quote import access_log as al, maint
+        by = al.who(self._ip())
+        if sp in ("/api/maint/key", "/api/maint/key_clear") and not self._local():      # 鍵を決める・消すのはサーバーPCの画面からだけ
+            return self._send(403, {"ok": False, "error": "保守用の鍵は、サーバーPCの画面からだけ決められます"})
+        try:
+            b = self._secret_body() if sp in ("/api/maint/unlock", "/api/maint/key") else {}
+        except ValueError as ex:
+            return self._send(200, {"ok": False, "error": str(ex)})
+        if sp == "/api/maint/unlock":
+            return self._send(200, {"ok": True} if self._local() else maint.unlock(self._dev or "", self._ip(), b.get("key"), by))
+        if sp == "/api/maint/leave":
+            return self._send(200, maint.leave(getattr(self, "_dev", None), by))
+        if sp == "/api/maint/key":
+            return self._send(200, maint.set_key(b.get("new"), b.get("confirm"), by))
+        if sp == "/api/maint/key_clear":
+            return self._send(200, maint.clear_key(by))
+        return self._send(404, {"ok": False, "error": "not found"})
+
+    def _admin(self) -> bool:
+        """常駐モニターの操作をしてよいか(2026-12-23 ユーザー指示)。サーバーPC、または つなぐ事を許可した PC。
+        サーバーPCで保守用の鍵を決めてある時は、鍵を入れた PC だけ"""
+        if self._local():
+            return True
+        o = self.headers.get("Origin")                    # ほかのサイトの画面から勝手に操作されないように
+        if o and urllib.parse.urlparse(o).netloc.lower() != (self.headers.get("Host") or "").lower():
+            return False
+        from quote import maint
+        return maint.may_open(getattr(self, "_dev", None), self._ip())
+
+    def _no_admin(self):
+        return self._send(403, {"ok": False, "auth": "maint", "message": "保守用の鍵が必要です(常駐モニターを開き直して入れてください)",
+                                "error": "この操作には、保守用の鍵が必要です。常駐モニターを開き直して、鍵を入れてください"})
 
     def _local(self) -> bool:
         """サーバーPC(このPC)からのアクセスか。localhost でも、このPCの LAN のアドレスで開いても同じ扱い(2026-12-19)"""
@@ -1275,6 +1327,8 @@ class H(BaseHTTPRequestHandler):
         _RUN["last_post"] = time.time()                 # 自動更新は、最後の操作から数分たってから(2026-12-19)
         if _sp.startswith("/api/auth/"):
             return self._auth_post(_sp)
+        if _sp.startswith("/api/maint/"):                  # 保守用の鍵(2026-12-23)
+            return self._maint_post(_sp)
         if _sp == "/api/speed/report":                     # PC ごとの速さの結果(1日1回、何もしていない時に自動で。2026-12-21)
             from quote import perf
             try:
@@ -1295,8 +1349,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, r)
         if _sp in ("/api/server/autostart", "/api/server/restart", "/api/server/open_logs", "/api/server/ai_run"):
             # トレイのメニューと同じ操作を常駐モニターから(2026-12-19 ユーザー指示)。サーバーPCの画面からだけ
-            if not self._local():
-                return self._send(403, {"error": "この操作は、見積アプリが動いているPC(サーバーPC)の画面からだけできます"})
+            if not (self._local() if _sp.endswith("open_logs") else self._admin()):   # フォルダを開く窓はサーバーPCの画面に出るので、サーバーPCからだけ
+                return self._no_admin()
             from quote import tray as _tray
             if _sp == "/api/server/autostart":
                 on = bool(self._body().get("on"))
@@ -1341,16 +1395,16 @@ class H(BaseHTTPRequestHandler):
             return
         _pp = urllib.parse.urlparse(self.path).path
         if _pp in ("/api/update/check", "/api/update/apply"):   # GitHub からの更新。常駐モニター(サーバーPC)からだけ(2026-12-19 ユーザー指示: クライアントには出さない)
-            if not self._local():
-                return self._send(403, {"error": "更新は、見積アプリが動いているPC(サーバーPC)の常駐モニターからだけできます"})
+            if not self._admin():
+                return self._no_admin()
             from quote import updater as _up
             if _pp == "/api/update/check":
                 return self._send(200, _up.check())
             print(f"更新する が押されました({self.client_address[0]})")
             return self._send(200, _up.apply())
         if _pp in ("/api/accounts/basic", "/api/accounts/reset", "/api/server/pc_user"):      # 連携アカウントの基本情報・だれの PC か(サーバーPCからだけ。2026-12-22)
-            if not self._local():
-                return self._send(403, {"error": "見積アプリが動いているPC(サーバーPC)の画面からだけ変えられます"})
+            if not self._admin():
+                return self._no_admin()
             b = self._body()
             try:
                 if _pp.endswith("pc_user"):
@@ -1370,23 +1424,29 @@ class H(BaseHTTPRequestHandler):
                 return self._send(400, {"error": str(ex)})
             return self._send(200, shinx_auto.view())
         if _pp in ("/api/shinx/account", "/api/shinx/account/delete"):     # シンクスのアカウント(2026-12-22)。白銅と同じくサーバーPCからだけ
-            if not self._local():
-                return self._send(403, {"error": "シンクスのアカウントは、見積アプリが動いているPC(サーバーPC)の画面からだけ登録できます(パスワードを社内LANに流さないため)"})
+            if not self._admin():
+                return self._no_admin()
             from quote import shinx_web
             if _pp.endswith("/delete"):
                 return self._send(200, shinx_web.delete_account())
-            b = self._body()
+            try:
+                b = self._secret_body()
+            except ValueError as ex:
+                return self._send(200, {"ok": False, "message": str(ex)})
             self._last_body = {"user": "(伏せ字)"}
             return self._send(200, shinx_web.save_account(str(b.get("user") or ""), str(b.get("password") or "")))
         if _pp in ("/api/hakudo/account", "/api/hakudo/account/delete"):   # 白銅のアカウント入力画面(2026-12-19)。パスワードが通るのでサーバーPCからだけ
-            if not self._local():
-                return self._send(403, {"error": "白銅のアカウントは、見積アプリが動いているPC(サーバーPC)の画面からだけ登録できます(パスワードを社内LANに流さないため)"})
+            if not self._admin():
+                return self._no_admin()
             from quote import material_quote as mq
             hw = _hakudo_mod()
             cfg = mq.config().get("hakudo") or {}
             if _pp.endswith("/delete"):
                 return self._send(200, hw.delete_account(cfg))
-            b = self._body()
+            try:
+                b = self._secret_body()
+            except ValueError as ex:
+                return self._send(200, {"ok": False, "message": str(ex)})
             self._last_body = {"user": "(伏せ字)"}          # 操作ログにパスワードを残さない
             return self._send(200, hw.save_account(str(b.get("user") or ""), str(b.get("password") or ""), cfg))
         if urllib.parse.urlparse(self.path).path == "/api/ai/login":   # ログイン用のターミナルを開く(サーバーPCからだけ。2026-12-09)
@@ -1395,8 +1455,8 @@ class H(BaseHTTPRequestHandler):
             from quote import agent_runner as _ar
             return self._send(200, _ar.open_login(str(self._body().get("key") or "")))
         if urllib.parse.urlparse(self.path).path == "/api/ai/order":   # 解析AIの優先順位と動作(サーバーPCからだけ。2026-12-22)
-            if not self._local():
-                return self._send(403, {"error": "解析AIの順番は、見積アプリが動いているPC(サーバーPC)からだけ変えられます"})
+            if not self._admin():
+                return self._no_admin()
             from quote import agent_runner as _ar, ai_order as _ao
             b = self._body()
             try:
@@ -1413,15 +1473,15 @@ class H(BaseHTTPRequestHandler):
                 _ar.wake(b["wake"])
             return self._send(200, {"order": _ar.order_view()})
         if urllib.parse.urlparse(self.path).path == "/api/ai/run":   # 「今すぐ解析」(サーバーPCからだけ。2026-12-22)
-            if not self._local():
-                return self._send(403, {"error": "この操作は、見積アプリが動いているPC(サーバーPC)からだけできます"})
+            if not self._admin():
+                return self._no_admin()
             from quote import agent_runner as _ar
             b = self._body()
             r = _ar.run_now(str(b.get("key") or ""), "medium" if b.get("level") == "medium" else "low")
             return self._send(200, r)
         if urllib.parse.urlparse(self.path).path == "/api/agent/engine":   # 使うAIの切り替え(常駐モニター。このPCからだけ。2026-11-26)
-            if not self._local():
-                return self._send(403, {"error": "使うAIの切り替えは、見積アプリが動いているPCからだけできます"})
+            if not self._admin():
+                return self._no_admin()
             from quote import agent_runner as _ar
             if str(self._body().get("use") or "") == "alt":
                 print(f"常駐モニター: {_ar._alt_label()} で解析する が押されました")
@@ -1433,8 +1493,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "message": f"{_ar._alt_label()} で解析を始めます(準備に数十秒かかります)"})
             return self._send(200, _ar.use_opencode("常駐モニター"))
         if urllib.parse.urlparse(self.path).path == "/api/server/input":   # 常駐モニターからターミナルへの入力(このPCからだけ。2026-11-16)
-            if not self._local():
-                return self._send(403, {"error": "ターミナルへの入力は、見積アプリが動いているPCからだけできます"})
+            if not self._admin():
+                return self._no_admin()
             from quote import agent_runner as _ar
             text = str(self._body().get("text") or "").strip()[:200]
             if text:

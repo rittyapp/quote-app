@@ -81,13 +81,14 @@ a{color:#8fb4ff}
 <label style="display:inline-flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ocrOn"> 使う</label><div class="sub" id="ocrSt"></div></div>
 <div id="list">読み込み中…</div>
 </main>
+<script src="/nacl.js"></script>
 <script>
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
-let LOCAL = false;
+let LOCAL = false, ATPC = false;      // LOCAL = 変えてよい(サーバーPC・保守で開いた PC)/ ATPC = サーバーPCの画面
 async function load(){
   try{
     const r = await (await fetch("/api/ai/accounts")).json();
-    LOCAL = r.local; ordShow(r.order); if (typeof hkLoad === "function") hkLoad(); if (typeof sxLoad === "function") sxLoad(); if (typeof bsLoad === "function" && !/part=ai/.test(location.search)) bsLoad();
+    if (r.auth === "maint") { location.reload(); return; } LOCAL = !!r.admin; ATPC = r.local; ordShow(r.order); if (typeof hkLoad === "function") hkLoad(); if (typeof sxLoad === "function") sxLoad(); if (typeof bsLoad === "function" && !/part=ai/.test(location.search)) bsLoad();
     document.getElementById("list").innerHTML = (r.accounts||[]).map(a => {
       const cmd = a.found ? `<span class="ok">○ あり</span> <code>${esc(a.command)}</code>` : `<span class="bad">× 見つかりません</span>(インストールするか、config/agent.yaml の command に場所を書く)`;
       const lg = a.login === true ? `<span class="ok">○</span> ${esc(a.login_note)}` : a.login === false ? `<span class="bad">×</span> ${esc(a.login_note)}` : `<span class="warn">?</span> ${esc(a.login_note)}`;
@@ -96,8 +97,8 @@ async function load(){
         <tr><td>コマンド</td><td>${cmd}</td></tr>
         <tr><td>アカウント連携</td><td>${lg}</td></tr>
         <tr><td>直し方</td><td>${esc(a.how)}</td></tr></table>
-        <button class="btn" ${(!LOCAL || !a.found) ? "disabled" : ""} onclick="openLogin('${a.key}')">ログイン用のターミナルを開く</button>
-        ${LOCAL ? "" : '<span class="sub"> (窓はサーバーPCでだけ開けます)</span>'}</div>`;
+        <button class="btn" ${(!ATPC || !a.found) ? "disabled" : ""} onclick="openLogin('${a.key}')">ログイン用のターミナルを開く</button>
+        ${ATPC ? "" : '<span class="sub"> (窓はサーバーPCでだけ開けます)</span>'}</div>`;
     }).join("") + `<div class="sub">○ でも、最終的に動くかは実際に解析した時のログで確かめてください(常駐モニター)。ログインした後は、見積アプリを再起動すると確実です。</div>`;
   }catch(e){ document.getElementById("list").textContent = "読み込めませんでした: " + e; }
 }
@@ -180,7 +181,7 @@ async function hkLoad(){
 $("hkSave").onclick = async () => {
   const m = $("hkMsg"); m.className = ""; m.textContent = "白銅にログインしています…(10〜30秒)"; $("hkSave").disabled = true;
   try{
-    const r = await (await fetch("/api/hakudo/account", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({user: $("hkUser").value, password: $("hkPw").value})})).json();
+    const r = await postSecret("/api/hakudo/account", {user: $("hkUser").value, password: $("hkPw").value});
     m.className = r.ok ? "ok" : "bad"; m.textContent = r.message || r.error || "";
     if (r.ok) $("hkPw").value = "";
   }catch(e){ m.className = "bad"; m.textContent = "送れませんでした: " + e; }
@@ -203,7 +204,7 @@ async function sxLoad(){
 $("sxSave").onclick = async () => {
   const m = $("sxMsg"); m.className = ""; m.textContent = "シンクスにログインしています…(10〜30秒)"; $("sxSave").disabled = true;
   try{
-    const r = await (await fetch("/api/shinx/account", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({user: $("sxUser").value, password: $("sxPw").value})})).json();
+    const r = await postSecret("/api/shinx/account", {user: $("sxUser").value, password: $("sxPw").value});
     m.className = r.ok ? "ok" : "bad"; m.textContent = r.message || r.error || "";
     if (r.ok) $("sxPw").value = "";
   }catch(e){ m.className = "bad"; m.textContent = "送れませんでした: " + e; }
