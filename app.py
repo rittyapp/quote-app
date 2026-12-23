@@ -774,7 +774,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"on": tray.autostart_on()})
             if u.path == "/api/servers/lan":              # LAN で動いている見積サーバー(見積一覧・常駐モニター。2026-12-20)
                 from quote import netcheck
-                return self._send(200, {"servers": netcheck.discover(force=q.get("force") == "1"), "self": _RUN.get("url")})
+                return self._send(200, {"servers": netcheck.discover(force=q.get("force") == "1"), "self": _RUN.get("url"), "local": self._local()})
             if u.path == "/api/server/netcheck":          # ほかの PC からつながらない時の確認(常駐モニター。サーバーPCだけ)
                 from quote import netcheck
                 return self._send(200, netcheck.check(bool(_RUN.get("lan")), str(_RUN.get("url") or "")))
@@ -859,6 +859,10 @@ class H(BaseHTTPRequestHandler):
                 if q.get("check"):
                     perf.speed_check()
                 return self._send(200, dict(perf.stats(), clients=perf.reports()))
+            if u.path == "/api/speed/due":               # この PC が今 測ってよいか(1日1回・だれも使っていない時だけ。2026-12-23)
+                from quote import perf
+                done = perf.client_done(self._ip())
+                return self._send(200, {"done": done, "go": not done and _quiet()})
             if u.path == "/api/speed/blob":              # PC ごとの速さ: 回線(NAS を通さない 1MB。2026-12-21)
                 from quote import perf
                 return self._send(200, perf.blob(int(q.get("kb") or 1024)), "application/octet-stream")
@@ -961,7 +965,12 @@ class H(BaseHTTPRequestHandler):
                     from quote import shinx_auto
                     return self._send(200, shinx_auto.merge(hakudo_auto.status(q.get("force") == "1")))
                 if u.path == "/api/hakudo/deliveries":
-                    return self._send(200, hw.deliveries(hc))
+                    try:
+                        return self._send(200, hw.deliveries(hc))
+                    except OSError as ex:               # 白銅の返事が 500・つながらない等(HTTPError・URLError・時間切れ)。長いエラーの代わりに何をすればよいかを1行で
+                        msg = hw.net_message(ex)
+                        print("お届け先の一覧: " + msg)
+                        return self._send(200, {"logged_in": False, "items": [], "default": "", "error": msg})
                 if u.path == "/api/hakudo/auto":         # 解析値(AIの1番目の候補)を白銅の一覧に当てはめ直す
                     rec = store.load(store.find(q["id"]))
                     cands = sorted([c for c in rec.get("material_candidates") or [] if c.get("supplier") == "hakudo" and c.get("status", "ok") == "ok"],
@@ -2271,6 +2280,12 @@ def _sweep_loop() -> None:
         time.sleep(30)
 
 
+def _quiet(sec: int = 300) -> bool:
+    """5分以上だれも操作しておらず、裏の作業も動いていない(起動してすぐも除く)"""
+    t = max(_RUN.get("last_post") or 0, _RUN.get("last_req") or 0, _RUN.get("boot") or 0)
+    return time.time() - t > sec and not _update_busy()
+
+
 def _review_loop() -> None:
     """見積もりの定期見直しの点検表(calibration/見積もり見直し.md)を月に1回作り直す(2026-12-22 ユーザー指示)"""
     from quote import page_index, review
@@ -2476,7 +2491,7 @@ def main(open_browser: bool = True) -> None:
     import socket as _so
     _host = str(scfg.get("public_host") or "").strip() or (_so.gethostname().lower() if lan else "localhost")
     url = f"http://{_host}:{port}"
-    _RUN.update({"url": url, "host": _host, "port": port, "self_ips": set(_ips), "lan": lan})
+    _RUN.update({"url": url, "host": _host, "port": port, "self_ips": set(_ips), "lan": lan, "boot": time.time()})
     print(f"見積アプリ起動: {url}  " + ("(タスクトレイに常駐。終了はトレイの「見」アイコンを右クリック →「終了」)" if tray_mode else "(終了は Ctrl+C か この窓を閉じる)"))
     server_info.start(port, lan)
     from quote import page_index as _pi
@@ -2497,7 +2512,7 @@ def main(open_browser: bool = True) -> None:
         from quote import quote_sheet as _qs0
         threading.Timer(20, _qs0.resume_ai_requests).start()   # 頼んだままの見積書フォーマットの解析を自動で(2026-12-21)
         from quote import perf as _pf0
-        threading.Timer(45, _pf0.speed_check).start()           # NAS とこの PC のディスクの速さを1回だけ測る(2026-12-21)
+        threading.Thread(target=_pf0.daily_loop, args=(_quiet,), daemon=True).start()   # NAS とこの PC のディスクの速さ: 1日1回、だれも使っていない時だけ(2026-12-23 ユーザー指示)
     except Exception as ex:  # noqa: BLE001
         print(f"見積書フォーマットの解析を頼み直せませんでした: {ex}")
     from quote import tray as _tray_af

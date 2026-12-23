@@ -1,7 +1,7 @@
 """速さの記録(2026-12-21 ユーザー指示「重くなっていないか・NAS が遅いだけではないか見て」)
 
-- 画面からの要求ごとにかかった時間を数える(パスごとの回数・平均・最大)。SLOW_SEC を超えた要求はターミナルに1行出す
-- 起動の少しあとに、NAS とこの PC のディスクの速さを1回だけ測ってターミナルに出す(どこが遅いかを比べるため)
+- 画面からの要求ごとにかかった時間を数える(パスごとの回数・平均・最大)。SLOW_SEC を超えた物も画面の表にだけ残す(記録には出さない。2026-12-23)
+- NAS とこの PC のディスクの速さは、1日1回、だれも操作していない時だけ測る(起動し直しても同じ日には測らない。2026-12-23 ユーザー指示)
 常駐モニター「サーバーとネットワーク」の「速さ」に出す(/api/server/perf)。
 """
 from __future__ import annotations
@@ -36,8 +36,6 @@ def note(method: str, path: str, sec: float) -> None:
         if sec >= SLOW_SEC:
             _SLOW.insert(0, {"at": now, "what": k, "sec": round(sec, 2)})
             del _SLOW[30:]
-    if sec >= SLOW_SEC:
-        print(f"遅い応答(調査用): {k} {sec:.1f}秒")
 
 
 def stats() -> dict:
@@ -53,6 +51,49 @@ def _t(fn):
     t = time.perf_counter()
     r = fn()
     return time.perf_counter() - t, r
+
+
+def _speed_file():
+    import socket
+    from .paths import CACHE
+    return CACHE / f"speed_check_{socket.gethostname()}.json"          # NAS を2台で共有していても別々に
+
+
+def _save_speed() -> None:
+    import json
+    try:
+        f = _speed_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(SPEED, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass                                      # 残せなくても、起動している間は SPEED で1日1回になる
+
+
+def _load_speed() -> None:
+    import json
+    try:
+        d = json.loads(_speed_file().read_text(encoding="utf-8"))
+        if isinstance(d, dict) and d.get("at"):
+            SPEED.update(d)
+    except (OSError, ValueError):
+        pass
+
+
+def checked_today() -> bool:
+    return str(SPEED.get("at") or "")[:10] == datetime.now().date().isoformat()
+
+
+def daily_loop(idle, wait: float = 60) -> None:
+    """1日1回、だれも操作していない時だけ測る。idle() は今が何もしていない時か"""
+    _load_speed()
+    while True:
+        time.sleep(wait)
+        try:
+            if not checked_today() and idle():
+                speed_check()
+        except Exception as ex:  # noqa: BLE001
+            print(f"速さの確認で失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
+            time.sleep(3600)
 
 
 def speed_check() -> dict:
@@ -84,6 +125,7 @@ def speed_check() -> dict:
         out["error"] = str(ex)
     SPEED.clear()
     SPEED.update(out)
+    _save_speed()
     if out.get("error"):
         print(f"速さの確認ができませんでした(データの場所を確認): {out['error']}")
     else:
@@ -115,6 +157,12 @@ def nas_probe() -> dict:
         return {"nas_read_sec": round(time.perf_counter() - t, 3), "nas_files": len(files), "nas_kb": round(kb)}
     except Exception as ex:  # noqa: BLE001
         return {"nas_error": str(ex)}
+
+
+def client_done(ip: str) -> bool:
+    """この PC は今日もう測ったか(ブラウザを替えても1日1回)"""
+    today = datetime.now().date().isoformat()
+    return any(r.get("ip") == ip and r["at"][:10] == today for r in reports(2))
 
 
 def report(ip: str, pc: str, b: dict) -> dict:

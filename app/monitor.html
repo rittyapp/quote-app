@@ -225,11 +225,11 @@ label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
         <div class="card" style="min-height:0;flex-shrink:0"><div class="t">速さ(NAS とこの PC のディスク・時間のかかっている画面の要求)</div>
           <div class="s" style="font-size:14px;color:var(--text);margin-top:6px" id="pfSpeed">確認中…</div>
           <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="pfCheck">測り直す</button></div>
-          <div style="font-weight:700;margin:10px 0 4px">PC ごとの速さ <span class="muted" style="font-weight:normal;font-size:12px">(各 PC の見積アプリが、その日に初めて開いて全部読み終わり、1分以上操作が無い時に1回だけ自動で測ります)</span></div>
+          <div style="font-weight:700;margin:10px 0 4px">PC ごとの速さ <span class="muted" style="font-weight:normal;font-size:12px">(各 PC の見積アプリが、1日1回、5分以上だれも使っていない時だけ自動で測ります)</span></div>
           <div class="scroll" style="max-height:260px"><table id="tSpeedPc"></table></div>
           <div style="font-weight:700;margin:10px 0 4px">時間のかかっている要求</div>
           <div class="scroll" style="max-height:260px"><table id="tPerf"></table></div>
-          <div class="s">サーバーの NAS の速さは起動の少しあとに1回測ります。2秒を超えた要求は「アプリの記録」にも「遅い応答(調査用)」と出ます。</div></div>
+          <div class="s">サーバーの NAS の速さは、1日1回、だれも使っていない時だけ測ります。</div></div>
         <div class="card" style="min-height:0"><div class="t">LAN で動いている見積サーバー</div>
           <div class="s" style="font-size:14px;color:var(--text);margin-top:6px" id="netLan">確認中…</div>
           <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="netFind">探し直す</button></div>
@@ -454,7 +454,7 @@ async function loadPerf(check){
         `<td>${r.img_sec != null ? `${r.img_sec}秒(${r.img_kb}KB・${mbs(r)}MB/秒)${cmp(r.img_sec / Math.max(r.img_kb, 1), base && base.img_sec != null ? base.img_sec / Math.max(base.img_kb, 1) : null, true)}` : ""}</td>` +
         `<td>${r.nas_read_sec != null ? `${r.nas_read_sec}秒(JSON ${r.nas_files}件)` : esc(r.nas_error || "")}</td>` +
         `<td>${r.page_load_sec != null ? r.page_load_sec + "秒" : ""}${cmp(r.page_load_sec, base && base.page_load_sec, true)}</td></tr>`; }).join("")
-      : `<tr><td colspan="7" class="empty">まだありません(各 PC で見積アプリを開いて、1分以上そのままにすると測ります)</td></tr>`);
+      : `<tr><td colspan="7" class="empty">まだありません(各 PC で見積アプリを開いたまま、5分以上だれも使っていない時に1日1回だけ測ります)</td></tr>`);
   const t = j.top || [];
   $("#tPerf").innerHTML = `<tr><th>要求(画面がサーバーに頼んだ物)</th><th>回数</th><th>平均</th><th>最大</th><th>最大の時刻</th></tr>` +
     (t.length ? t.map(r => `<tr><td>${esc(r.what)}</td><td>${r.n}</td><td style="${r.avg >= 2 ? "color:#f87171;font-weight:700" : ""}">${r.avg}秒</td><td style="${r.max >= j.slow_sec ? "color:#fbbf24" : ""}">${r.max}秒</td><td class="muted">${esc(fmt(r.max_at))}</td></tr>`).join("")

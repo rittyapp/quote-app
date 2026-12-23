@@ -659,6 +659,14 @@ def size_items(code: str, pc: str, cfg: Optional[dict] = None) -> dict:
     return _cached_call("sizes", f"{code}|{pc}", fn, cfg=cfg) or {"ok": False}
 
 
+def net_message(ex: Exception) -> str:
+    """白銅との通信の失敗を、何をすればよいかが分かる1行に"""
+    code = getattr(ex, "code", None)
+    if code:
+        return f"白銅のサーバーが今は答えません(白銅の返事 {code})。時間をおいて開き直してください。このPCで直す所はありません"
+    return f"白銅につながりませんでした。設定・通信の確認: サーバーPCがインターネットにつながっているか確かめてください({type(ex).__name__})"
+
+
 def deliveries(cfg: Optional[dict] = None) -> dict:
     """お届け先 → {logged_in, items:[{code, name}], default}"""
     v = _cache_get("deliveries", 3600)
@@ -666,12 +674,16 @@ def deliveries(cfg: Optional[dict] = None) -> dict:
     if not v:
         with _lock:
             op, logged, _ = _session(cfg)
-            d = _jpost(op, "/api/N2001Api/Search", {"NonyusmKana": "", "Nonyusm": ""})
+            if not logged:                                   # お届け先はログインした人だけの一覧。ゲストで聞くと白銅が 500 を返す(2026-12-23)
+                return {"logged_in": False, "items": [{"code": "000", "name": "お試し(ゲスト)"}], "default": "000"}
+            try:
+                d = _jpost(op, "/api/N2001Api/Search", {"NonyusmKana": "", "Nonyusm": ""})
+            except OSError:
+                reset_session()                              # 次に開いた時は、ログインからやり直す
+                raise
         v = [{"code": str(x.get("RiyoNonyusCd") or ""), "name": str(x.get("Nonyusm") or "")} for x in (d.get("Details") or [])]
-        if logged and v:
+        if v:
             _cache_put("deliveries", v)
-        if not logged:
-            return {"logged_in": False, "items": [{"code": "000", "name": "お試し(ゲスト)"}], "default": "000"}
     return {"logged_in": True, "items": v, "default": want if any(x["code"] == want for x in v) else (v[0]["code"] if v else "")}
 
 

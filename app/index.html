@@ -21,10 +21,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 "Yu Gothic UI
 header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 h1{font-size:16px;margin:0 12px 0 0;font-weight:700;letter-spacing:.02em}
 .ver{color:var(--sub);font-size:11px;margin-right:auto}
-#lanSrv{position:relative} #lanBtn{font-weight:700;color:var(--accent);padding:3px 10px;font-size:13px}
-#lanMenu{position:absolute;left:0;top:calc(100% + 4px);z-index:60;min-width:260px;max-width:min(480px,90vw);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
-#lanMenu button{display:block;width:100%;text-align:left;margin-top:4px;white-space:normal} #lanMenu button:disabled{opacity:1;cursor:default;background:var(--sel)}
-#lanMenu button .small{display:block;font-weight:400;overflow-wrap:anywhere}
+#lanSrv{font-weight:700;color:var(--accent);font-size:13px}
 button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;cursor:pointer}
 button:hover{border-color:var(--accent)}
 button:active:not(:disabled){transform:translateY(1px);filter:brightness(.92)}
@@ -223,7 +220,7 @@ body.dropping::after{content:"ここに落とすと図面を登録します(フ�
 .preread{border-bottom:1px dashed currentColor;font-style:italic;opacity:.8}
 .prediff{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:#ffedd5;color:#9a3412;font-size:11px;font-style:normal}
 </style>
-<script>/* PC ごとの速さ(2026-12-21 ユーザー指示): その日の最初に開いて、全部読み終わり、1分以上操作が無い時に1回だけ自動で測ってサーバーへ送る。
+<script>/* PC ごとの速さ(2026-12-21 ユーザー指示): 1日1回、だれも操作していない時(5分以上)だけ自動で測ってサーバーへ送る。
    測る物: サーバーとの往復の時間・回線(NAS を通さない 2MB)・図面の画像(NAS → サーバー → この PC)・その時のサーバーの NAS の読み込み。結果は常駐モニター「サーバーとネットワーク」 */
 (function(){
   const f0 = window.fetch.bind(window); let pending = 0, lastAct = Date.now(), loadSec = null, busy = false;
@@ -250,8 +247,11 @@ body.dropping::after{content:"ここに落とすと図面を登録します(フ�
     busy = false;
   }
   const lt = setInterval(()=>{ try{ if(typeof fullLoaded !== "undefined" && fullLoaded && pending === 0){ loadSec = Math.round(performance.now()) / 1000; clearInterval(lt); } }catch(e){} }, 300);   // 一覧を全部読み終わるまでの秒数
-  setInterval(()=>{
-    if(busy || done() || loadSec == null || pending > 0 || Date.now() - lastAct < 60000 || document.visibilityState !== "visible") return;
+  let next = 0;
+  setInterval(async ()=>{
+    if(busy || Date.now() < next || done() || loadSec == null || pending > 0 || Date.now() - lastAct < 300000 || document.visibilityState !== "visible") return;
+    next = Date.now() + 60000;
+    try{ const d = await (await f0("/api/speed/due", {cache:"no-store"})).json(); if(d.done) localStorage.setItem("speedDay", day()); if(!d.go) return; }catch(e){ return; }
     run();
   }, 10000);
 })();</script>
@@ -261,7 +261,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 </head>
 <body>
 <header>
-  <h1>自動見積もり</h1><span id="lanSrv" hidden><button type="button" id="lanBtn" aria-haspopup="true" aria-expanded="false" title="今つないでいるサーバーPC。押すと、ほかのサーバーPCに切り替えられます"></button><div id="lanMenu" hidden></div></span><span class="ver" id="ver"></span><button id="hkResume" hidden style="margin-left:8px" title="白銅のサーバー側・接続のエラーが3回続いたので自動見積を止めています。押すと再開します">材料見積を再開</button>
+  <h1>自動見積もり</h1><span id="lanSrv" hidden title="見積サーバーが2台以上動いています。今この画面がつながっているサーバーPC"></span><span class="ver" id="ver"></span><button id="hkResume" hidden style="margin-left:8px" title="白銅のサーバー側・接続のエラーが3回続いたので自動見積を止めています。押すと再開します">材料見積を再開</button>
   <button id="bIngest" title="PCの図面PDFを選んで(複数可)【2】見積もり中 に取り込む。【1】見積もり前 に置いたPDFはアプリの起動時に自動で取り込む">図面登録</button><input type="file" id="fIngest" accept=".pdf,.zip,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp" multiple hidden><button id="bIngestDir" title="フォルダを選んで、中のPDFをフォルダの形のまま【1】見積もり前 に入れる(サブフォルダ名が一覧の「分類」になる)。一覧の画面にファイル・フォルダをドラッグ&ドロップしても同じ">フォルダで登録</button><input type="file" id="fIngestDir" webkitdirectory multiple hidden>
   <button id="bBuyq" title="仕入れ見積もり(仕入先・外注先の見積)を Excel・CSV・PDF・FAX の画像から一括で入れる。図番が合う図面の原価に使います(別のタブで開きます)">仕入れ見積もり一括入力</button>
   <button id="bRefresh" title="ブラウザの再読み込みのように一覧を読み直し、裏で 【1】の図面の取り込み → 必要な図面の再計算 → 読み取り待ちがあれば解析AIを始める(ふだんは押さなくても裏で同じことをしています。連打しても30秒に1回だけ動きます)">一覧の更新</button>
@@ -368,12 +368,12 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <li><b>サーバーPCは起動したままに</b>: サーバーPCが電源オフ・スリープ・サインアウト中は、どの PC からも開けません。サーバーPCはスリープしない設定にしておく。</li>
     <li><b>開けない時</b>: サーバーPCで見積アプリが動いているか(タスクトレイの「見」)→ ブラウザの更新 → それでもダメなら、ブラウザやセキュリティソフトのプロキシ設定で「ローカル アドレスにはプロキシを使わない」になっているか確かめる。</li>
     <li><b>データはサーバーPCに保存</b>: どの PC で直しても同じデータです。同じ図面を2台で同時に直すと、後から保存した方が残ります。</li>
-    <li><b>常駐モニター</b>(再起動・ログ・更新・連携アカウントの登録・解析AIの順番): 左上の「接続先」から、ほかの PC でも開けます。サーバーPCで「保守用の鍵」を決めてある時は、鍵を入れた PC だけです。アプリの終了・AIのログインの窓・鍵の設定は、サーバーPCの画面からだけです。</li>
+    <li><b>サーバーの管理(再起動・更新・連携アカウントの登録など)</b>: サーバーPCの担当の人が常駐モニターで行います。</li>
     <li><b>テックス自動入力</b>: 使う PC ごとに1回、「テックス見積入力」タブの「登録用の bat をダウンロード」を実行する(サーバーPCから exe を受け取ります)。テックス入力が新しくなった時も同じ bat で入れ替わります。</li>
     <li><b>ブラウザ</b>: Edge か Chrome。お気に入りに登録しておくと楽です。</li>
   </ul></div>
   <div class="box"><h3>サーバーPC(見積アプリを動かす PC。今は <span id="suHost">-</span>)</h3>
-    <p class="small" style="margin:0">入れ方・起動・連携アカウント・更新・<b>ほかの PC からつながらない時の確認と自動設定(ポートの許可など)</b>は、サーバーPCの <a href="/monitor" target="_blank">常駐モニター</a> →「接続とサーバー」にまとめました。</p>
+    <p class="small" style="margin:0">入れ方・起動・連携アカウント・更新・<b>ほかの PC からつながらない時の確認と自動設定(ポートの許可など)</b>は、サーバーPCの <span id="suMon">常駐モニター</span> →「接続とサーバー」にまとめました。</p>
     <p class="small" style="margin:4px 0 0">LAN で見積アプリ(サーバー)が動いている PC: <span id="suLan">確認中…</span></p></div>
   </div>
   <div data-pane="techs" hidden>
@@ -1673,37 +1673,13 @@ async function setupStatus(){         // 初期設定タブ: いまの状態(202
   try{ const l = await api("/api/servers/lan?force=1"); $("#suLan").innerHTML = (l.servers||[]).map(v=>`<a href="${esc(v.url)}/">${esc(v.host)}</a>${v.self?"(この画面)":""}`).join(" ・ ") || "見つかりません"; lanServers(l); }catch(e){ $("#suLan").textContent = "確かめられませんでした"; }
   try{ const c = await api("/api/company"); ok("#suStaff", !!(c && c.staff_name), c && c.staff_name ? `「${c.staff_name}」` : "空です"); }catch(e){ $("#suStaff").textContent = ""; }
 }
-// LAN で見積サーバーが2台以上動いている時だけ、見出しの横に今つないでいるサーバーPCの名前を出し、押すと切り替え先を選べる(2026-12-22 ユーザー指示)
-let lanList = [];
+// LAN で見積サーバーが2台以上動いている時だけ、今つないでいるサーバーPCの名前を見出しの横に出す。表示だけ(2026-12-23 ユーザー指示: 切り替え・常駐モニターへの入口は置かない)
 function lanServers(l){
-  lanList = (l && l.servers || []).filter(v => /^https?:\/\//.test(v.url || ""));
-  const me = lanList.find(v => v.self), el = $("#lanSrv");
-  el.hidden = !me;
-  if(el.hidden){ lanMenu(false); return; }
-  $("#lanBtn").textContent = `接続先: ${me.host} ▾`;
-  if(!$("#lanMenu").hidden) lanDraw();
+  const v = l && l.servers || [], me = v.find(x => x.self), el = $("#lanSrv");
+  el.hidden = !me || v.length < 2;
+  el.textContent = el.hidden ? "" : `接続先: ${me.host}`;
+  if(l) $("#suMon").innerHTML = l.local ? '<a href="/monitor" target="_blank">常駐モニター</a>' : "常駐モニター";
 }
-function lanDraw(){
-  const m = $("#lanMenu");
-  m.innerHTML = `<div class="small">つなぐサーバーPCを選ぶ。「常駐モニター」は再起動・更新・連携アカウントなどの画面です</div>` + lanList.map((v,i)=>`<button type="button" data-lan="${i}" ${v.self?"disabled":""}><b>${v.self?"✔ ":""}${esc(v.host)}</b>${v.self?" 接続中":""}<span class="small">${esc(v.base ? "見積もりのフォルダ: " + v.base : v.url)}</span></button><button type="button" data-lanmon="${i}" style="margin-left:16px;width:calc(100% - 16px)">${esc(v.host)} の常駐モニターを開く<span class="small"></span></button>`).join("");
-  m.querySelectorAll("[data-lan]").forEach(b=>b.onclick = ()=>lanGo(lanList[Number(b.dataset.lan)], b, "/"));
-  m.querySelectorAll("[data-lanmon]").forEach(b=>b.onclick = ()=>lanGo(lanList[Number(b.dataset.lanmon)], b, "/monitor"));
-}
-function lanMenu(on){ $("#lanMenu").hidden = !on; $("#lanBtn").setAttribute("aria-expanded", String(on)); if(on) lanDraw(); }
-async function lanGo(v, b, path){            // つながるか確かめてから移る(PC名で引けない時は IP アドレスで)
-  b.disabled = true; b.querySelector(".small").textContent = "つないでいます…";
-  const urls = [v.url.replace(/\/+$/, "")];
-  if(v.ip) try{ const u = new URL(v.url); u.hostname = v.ip; urls.push(u.origin); }catch(e){}
-  for(const u of [...new Set(urls)]){
-    const c = new AbortController(), t = setTimeout(()=>c.abort(), 4000);
-    try{ await fetch(u + "/api/ping", {mode: "no-cors", cache: "no-store", signal: c.signal}); clearTimeout(t); location.href = u + path; return; }catch(e){ clearTimeout(t); }
-  }
-  lanDraw(); warnToast(`${v.host} につながりませんでした。${v.host} の電源と、見積アプリが動いているかを確かめてください`);
-}
-$("#lanBtn").onclick = async e => { e.stopPropagation(); const on = $("#lanMenu").hidden; lanMenu(on);
-  if(on) try{ lanServers(await api("/api/servers/lan?force=1")); }catch(err){} };
-document.addEventListener("click", e => { if(!$("#lanMenu").hidden && !e.target.closest("#lanSrv")) lanMenu(false); });
-document.addEventListener("keydown", e => { if(e.key === "Escape" && !$("#lanMenu").hidden){ lanMenu(false); $("#lanBtn").focus(); } });
 async function lanLoop(){ try{ lanServers(await api("/api/servers/lan")); }catch(e){} }
 setTimeout(lanLoop, 4000); setInterval(lanLoop, 120000);
 $("#dCorr").addEventListener("close", ()=>{ $("#progFrame").removeAttribute("src"); });   // 仕入れ見積もりは書きかけを消さないよう残す

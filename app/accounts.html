@@ -183,7 +183,7 @@ $("hkSave").onclick = async () => {
   try{
     const r = await postSecret("/api/hakudo/account", {user: $("hkUser").value, password: $("hkPw").value});
     m.className = r.ok ? "ok" : "bad"; m.textContent = r.message || r.error || "";
-    if (r.ok) $("hkPw").value = "";
+    if (r.ok) { $("hkPw").value = ""; bsLoad(); }
   }catch(e){ m.className = "bad"; m.textContent = "送れませんでした: " + e; }
   $("hkSave").disabled = false; hkLoad();
 };
@@ -225,8 +225,8 @@ async function bsLoad(){
   try{ bsShow(await (await fetch("/api/accounts/basic")).json()); }catch(e){ $("sxMatch").textContent = "読み込めませんでした: " + e; return; }
   for (const i of ["hkDeliv","hkQMode","hkQty","hkBSave","sxDeliv","sxQMode","sxQty","sxDays","sxBSave"]) $(i).disabled = !LOCAL;
   const h = $("hkDeliv"), w = h.dataset.want; if (h.options.length > 1) return;
-  try{ const d = await (await fetch("/api/hakudo/deliveries")).json(); const it = d.items || [];
-    h.innerHTML = `<option value="">(白銅の一覧の1番目)</option>` + (w && !it.some(x => x.code === w) ? `<option value="${esc(w)}">${esc(w)}(一覧にありません)</option>` : "") + it.map(x => `<option value="${esc(x.code)}">${esc(x.code)} ${esc(x.name)}</option>`).join("");
+  try{ const d = await (await fetch("/api/hakudo/deliveries")).json(); const it = d.logged_in ? d.items || [] : [];
+    h.innerHTML = `<option value="">${d.error ? "(" + esc(d.error) + ")" : d.logged_in ? "(白銅の一覧の1番目)" : "(白銅のアカウントを登録すると選べます)"}</option>` + (w && !it.some(x => x.code === w) ? `<option value="${esc(w)}">${esc(w)}${d.logged_in ? "(一覧にありません)" : ""}</option>` : "") + it.map(x => `<option value="${esc(x.code)}">${esc(x.code)} ${esc(x.name)}</option>`).join("");
   }catch(e){ h.innerHTML = `<option value="">(白銅の一覧の1番目)</option>` + (w ? `<option value="${esc(w)}">${esc(w)}</option>` : ""); }
   h.value = w; BS0 = bsNow();
 }
