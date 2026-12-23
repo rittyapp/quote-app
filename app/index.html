@@ -21,6 +21,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 "Yu Gothic UI
 header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 h1{font-size:16px;margin:0 12px 0 0;font-weight:700;letter-spacing:.02em}
 .ver{color:var(--sub);font-size:11px}
+/* チェックした時だけ出るボタン: いつも一段下の右端(2026-12-23 ユーザー指示) */
+#selRow{flex-basis:100%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px} #selRow:not(:has(> button:not([hidden]))){display:none}
 #cvSw{display:inline-flex;gap:6px;margin:0 auto 0 clamp(12px,7vw,130px)} #cvSw button{white-space:nowrap} #cvA.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
 #cvB{background:#fde047;color:#422006;border-color:#ca8a04} #cvB:hover{background:#facc15} #cvB.on{background:#facc15;border-color:#854d0e;box-shadow:inset 0 0 0 1px #854d0e;font-weight:700}
 #lanSrv{color:var(--sub);font-size:11px;margin-right:8px}
@@ -269,9 +271,11 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <button id="bBuyq" title="仕入れ見積もり(仕入先・外注先の見積)を Excel・CSV・PDF・FAX の画像から一括で入れる。図番が合う図面の原価に使います(別のタブで開きます)">仕入れ見積もり一括入力</button>
   <button id="bRefresh" title="ブラウザの再読み込みのように一覧を読み直し、裏で 【1】の図面の取り込み → 必要な図面の再計算 → 読み取り待ちがあれば解析AIを始める(ふだんは押さなくても裏で同じことをしています。連打しても30秒に1回だけ動きます)">一覧の更新</button>
   <button id="bCorr" title="補正値 / 実績集計 / 解析 / 自動入力">設定</button>
+  <div id="selRow">
   <button id="bPrio" hidden disabled title="チェックした TODO の図面を優先して解析する(今の解析は止めず、次のページから)。全部が優先済みなら外す">優先</button>
   <button class="primary" id="bQuote" hidden title="チェックした図面から見積書(Excel)を作ってダウンロードします。宛先・条件は客先設定、書式は 設定 → 見積書 のフォーマットを使います">見積書出力</button><button id="bListX" hidden title="チェックした図面を1つのExcelの表にまとめて出します。形は 設定 → 一覧Excel のひな形です">一括Excel出力</button><button id="bBulk" hidden disabled title="チェックした図面をまとめて直す(直せる項目は 設定 → 一括修正 で選ぶ)">一括修正</button>
   <button class="primary" id="bTechs" hidden disabled title="チェックした図面をテックスの見積入力へ自動で入力する(テックスの「見積入力」画面を開いておく)。全行入った時だけ「テックス入力済み」になり、JSON を済フォルダへ残す"><span class="lbl">テックス見積入力</span><span class="lamp" id="techsLamp"></span></button><button id="bTechsAny" hidden title="登録済みなのに印が付かない時は、こちらでそのまま自動入力できます">このまま入力</button>
+  </div>
 </header>
 <div class="bar">
   <span class="viewsw" title="一覧に出す図面。「全て」は 並べ替え・検索・客先・白銅や類似の絞り込みを全部外して最初の一覧に戻す(タイル/リストはそのまま)"><button data-view="" class="on">全て</button><button data-view="DONE" title="解析が済んだ図面(解析待ち・解析不可を除く)">解析済</button><button data-view="TODO">解析待ち<span id="todoN" style="display:none;min-width:1.4em;margin-left:4px;padding:0 6px;border-radius:9px;background:#d92d20;color:#fff;font-size:12px;font-weight:700;line-height:1.5;text-align:center"></span></button><button data-view="SKIP">解析不可</button><button data-view="archive">過去ログ</button></span><span id="filterChip" class="small" style="color:var(--accent);font-weight:600"></span><span id="keepChip" class="small" style="display:none;margin-left:8px;padding:2px 8px;border-radius:10px;background:#fff4e5;color:#b54708;font-weight:700"></span>
@@ -1355,7 +1359,10 @@ $("#tiles").addEventListener("click", ev => {
   document.querySelectorAll(".tile").forEach(x=>x.classList.toggle("active", x===t));
   showDetail(t.dataset.id);
 });
-function updateSel(){
+function updateSel(){                  // ボタンの段が出る・消える分だけ一覧を送り、マウスの下の行がずれないようにする(続けてチェックする時の押し間違い防止)
+  const h = $("header"), w = $(".tablewrap"), h0 = h.offsetHeight; updateSelBtns(); const d = h.offsetHeight - h0;
+  if(d && w){ fitTable(); w.scrollTop += d; } }
+function updateSelBtns(){
   const ids=[...sel]; const sum = rows.filter(r=>sel.has(r.id)).reduce((a,r)=>a+(r.amount||0),0);
   $("#selN").textContent = ids.length; $("#selSum").textContent = yen(sum); const sc = $("#fScope").value, picked = rows.filter(r=>sel.has(r.id)), nTodo = picked.filter(isTodo).length, nDone = picked.filter(r=>!isTodo(r) && r.unit_price!=null).length;
   $("#bPrio").disabled = sc==="done" || !nTodo;                 // 【2】解析待ち: 「優先」だけ / 【3】解析済み: 見積書・自動入力だけ
