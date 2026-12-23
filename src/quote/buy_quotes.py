@@ -133,6 +133,18 @@ def _market_rows() -> list[dict]:
     return out
 
 
+def _fix_ocr(r: dict) -> None:
+    """シンクスの資料は、材質の数字に英字の O が混ざらない(2026-12-23 ユーザー指示)。OCR が読んだ品名・材質・サイズだけ直す。人が入れた欄は変えない。
+    読むたびに直すので、前に取り込んだ行にも効く(保存してある読み取りはそのまま)"""
+    if not r.get("ocr") or "シンクス" not in unicodedata.normalize("NFKC", str(r.get("supplier") or "")):
+        return
+    from .read_profiles import fix_grade, fix_size
+    hf = r.get("human_fields") or []
+    for k in ("name", "grade", "size"):
+        if r.get(k) and k not in hf:
+            r[k] = fix_size(fix_grade(r[k])) if k == "size" else fix_grade(r[k])
+
+
 def all_quotes() -> list[dict]:
     """取り込んだ見積 + 【5】の読み取り済み明細(変わった時だけ読み直す)"""
     sig = tuple(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT))
@@ -147,6 +159,7 @@ def all_quotes() -> list[dict]:
             e = _entry_for(raw, ed)
             r["supplier_raw"] = raw
             r["supplier"] = e["name"] if e else raw
+            _fix_ocr(r)
         _CACHE.update(sig=sig, rows=rows)
     return _CACHE["rows"]
 

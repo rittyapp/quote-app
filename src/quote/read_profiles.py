@@ -196,10 +196,25 @@ def _plain(s) -> str:
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
+def fix_grade(s):
+    """材質の記号の数字の所に混ざった英字の O を 0 に(C11O0P → C1100P、SUS3O3 → SUS303)。質別の -O(焼きなまし)や ほかの英字は変えない"""
+    if not s:
+        return s
+    t = re.sub(r"(?<![A-Za-z0-9])([ACS])(?=[0-9Oo]{0,3}[0-9])([0-9Oo]{4})(?![0-9])", lambda m: m[1] + re.sub("[Oo]", "0", m[2]), str(s))
+    return re.sub(r"(?<![A-Za-z0-9])(SUS\s*)(?=[0-9Oo]{0,2}[0-9])([0-9Oo]{3})(?![0-9])", lambda m: m[1] + re.sub("[Oo]", "0", m[2]), t)
+
+
+def fix_size(s):
+    """「C1100P-1/4H 8.00 X 15.00 X 440.00 2 0.050」のように行の文字がまるごと入ったサイズ → 8x15x440(X が抜けていても読む)。違う形はそのまま"""
+    t = _n(s)
+    m = re.match(r"^[A-Za-z]\S*(?:\s*\([^)]*\))?\s+(\d+\.\d{2})\s*[xX×]?\s*(\d+\.\d{2})(?:\s*[xX×]?\s*(\d+\.\d{2})(?!\d))?(?=\s|$)", t)
+    return "x".join(f"{float(x):g}" for x in m.groups() if x) if m else s
+
+
 def normalize(it: dict, pr: dict) -> dict:
     name = it.get("name_raw") or ""
     name = re.sub(r"^[■□●・\s]+", "", name).strip()
-    name = re.sub(r"\b([ACS])([0-9O]{4})", lambda m: m.group(1) + m.group(2).replace("O", "0"), name)   # C11OOP → C1100P
+    name = fix_grade(name)                             # C11OOP → C1100P
     name = re.sub(r"\*\s*", "", name)
     name = re.sub(r"\b([AC])\s*([0-9O])\s*([0-9O])\s*([0-9O])\s*([0-9O])", lambda m: m.group(1) + "".join(m.groups()[1:]).replace("O", "0"), name)  # A 7 O 7 5 → A7075
     name = re.sub(r"SUS\s*([0-9O])\s*([0-9O])\s*([0-9O])\s*", lambda m: "SUS" + "".join(m.groups()).replace("O", "0"), name)  # SUS 3 O 3 → SUS303
