@@ -279,7 +279,6 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <label><input type="checkbox" id="fTarget" checked> 見積対象の図面だけ</label>
   <input type="text" id="fText" placeholder="図番・品名・材質・客先・分類で検索" style="width:220px">
   <span class="viewsw" title="一覧の表示切り替え"><button id="vList" class="on">リスト</button><button id="vTile">タイル</button></span>
-  <span class="viewsw" title="一覧に出す列の組み合わせ。押した方を次に開いた時も使います(この PC だけ)"><button id="cvA">初期表示</button><button id="cvB">表示B</button></span>
   <span class="small" id="count"></span>
   <span class="pager small" id="pager"></span>
 </div>
@@ -542,19 +541,20 @@ const COLS_BASE = [
 let COLS = [];
 function colDefault(){                 // 最初の順。解析日時は入力日時のすぐ右(出した時に並んで見える)
   const a = COLS_BASE.map(c=>c[1]).filter(k=>k!=="processed_at"); a.splice(a.indexOf("input_at") + 1, 0, "processed_at"); return a; }
-// 表示の切り替え(2026-12-23 ユーザー指示・試し): 初期表示 = いつも同じ列(ここで変えた列は覚えない) / 表示B = 変えた列と順番を覚える。押した方をブラウザを閉じても覚える
-const COL_B_HIDE = ["status","contact","material_yen","machining_yen","outsourcing_yen","cost","unit_price","actual_cost","actual_sell","actual_margin","drawing_factor"];   // 表示B の最初の形(+ COL_OPT)
-const CV = {now: "A", tmp: {}, get(){ try{ return JSON.parse(localStorage.getItem("listColsB") || "null") || {}; }catch(e){ return {}; } },
-  put(d){ try{ localStorage.setItem("listColsB", JSON.stringify(d)); }catch(e){} }};
-try{ CV.now = localStorage.getItem("listColsView") === "B" ? "B" : "A";
-  if(!localStorage.getItem("listColsB")){                          // 前の版で列を変えていた PC は、その形を 表示B に引き継ぐ
-    const h = JSON.parse(localStorage.getItem("listColsHidden") || "null"), o = JSON.parse(localStorage.getItem("listColOrder") || "null"), d = {};
-    if(Array.isArray(h)) d.hidden = h; if(Array.isArray(o)) d.order = o; if(d.hidden || d.order) CV.put(d); } }catch(e){}
-const cvData = ()=> CV.now === "B" ? CV.get() : CV.tmp;
-const cvSave = d => { if(CV.now === "B") CV.put(d); else CV.tmp = d; };
-const cvHideDef = ()=> CV.now === "B" ? [...COL_OPT, ...COL_B_HIDE] : COL_OPT;
-function cvPaint(){ $("#cvA").classList.toggle("on", CV.now === "A"); $("#cvB").classList.toggle("on", CV.now === "B"); }
-function cvSet(v){ CV.now = v; CV.tmp = {}; try{ localStorage.setItem("listColsView", v); }catch(e){} document.querySelectorAll(".colMenu").forEach(x=>x.remove()); cvPaint(); colOrderLoad(); applyColHide(); render(); }
+// 一覧の列(2026-12-23 ユーザー指示): 変えた列・順番はいつも自動で覚える(この PC だけ)。「初期表示」「表示B」は、その形に戻すボタン。押す前の形にも1回戻せる
+const COL_B_HIDE = ["status","contact","material_yen","machining_yen","outsourcing_yen","cost","unit_price","actual_cost","actual_sell","actual_margin","drawing_factor"];   // 表示B で隠す列(+ COL_OPT)
+const cvRead = k => { try{ const d = JSON.parse(localStorage.getItem(k) || "null"); return d && typeof d === "object" && !Array.isArray(d) ? d : null; }catch(e){ return null; } };
+const cvWrite = (k, d) => { try{ d ? localStorage.setItem(k, JSON.stringify(d)) : localStorage.removeItem(k); }catch(e){} };
+let cvNow = cvRead("listCols"), cvPrev = null;
+if(!cvNow){                             // 前の版で変えていた列を引き継ぐ
+  let h = null, o = null, v = null; try{ v = localStorage.getItem("listColsView"); h = JSON.parse(localStorage.getItem("listColsHidden") || "null"); o = JSON.parse(localStorage.getItem("listColOrder") || "null"); }catch(e){}
+  cvNow = cvRead("listColsB") || (Array.isArray(h) || Array.isArray(o) ? {...(Array.isArray(h) ? {hidden: h} : {}), ...(Array.isArray(o) ? {order: o} : {})} : v === "B" ? cvPreset("B") : {});
+  cvWrite("listCols", cvNow); }
+const cvData = ()=> cvNow;
+const cvSave = d => { cvNow = d; cvWrite("listCols", d); };
+function cvPreset(v){ return v === "B" ? {hidden: ["amount","est_margin","processed_at","updated_at","ai_by","remark","id", ...COL_B_HIDE]} : {}; }
+function cvIs(v){ const p = cvPreset(v), a = [...new Set(p.hidden || COL_OPT)].sort().join(), b = [...colHidden()].sort().join(); return a === b && COLS.map(c=>c[1]).join() === ["sel", ...colDefault().filter(k=>k!=="sel")].join(); }
+function cvApply(d){ cvSave(d); colOrderLoad(); applyColHide(); render(); }
 function colOrder(){
   let v = cvData().order;
   const def = colDefault(); if(!Array.isArray(v)) return def;
@@ -572,7 +572,7 @@ colOrderLoad();
 const COL_LABEL = k => { const c = COLS_BASE.find(x=>x[1]===k); const h = c ? c[0] : k;
   return k==="process" ? "加工(種類)" : k==="machining_yen" ? "加工(円/個)" : k==="reset" ? "戻す(入れた調整を消す)" : h; };
 // 表示する列は PC(ブラウザ)ごとに覚える(ほかの PC に影響しない)
-function colHidden(){ const v = cvData().hidden; return new Set(Array.isArray(v) ? v : cvHideDef()); }
+function colHidden(){ const v = cvData().hidden; return new Set(Array.isArray(v) ? v : COL_OPT); }
 function colHiddenSave(set){ cvSave({...cvData(), hidden: [...set]}); applyColHide(); }
 function applyColHide(){
   const hid = colHidden(), css = COLS.map((c,i)=>hid.has(c[1]) && c[1]!=="sel" ? `#tbl tr > :nth-child(${i+1}){display:none}` : "").filter(Boolean).join("\n");
@@ -1320,7 +1320,6 @@ function setViewBtn(v, reset){
 }
 document.querySelectorAll("[data-view]").forEach(b=>b.onclick = ()=> setViewBtn(b.dataset.view, b.dataset.view === ""));
 function setStatusBtn(v){ setViewBtn(v, false); }
-$("#cvA").onclick = ()=> cvSet("A"); $("#cvB").onclick = ()=> cvSet("B"); cvPaint();
 $("#vList").onclick = ()=> setView("list");
 $("#vTile").onclick = ()=> setView("tile");
 $("#tiles").addEventListener("dblclick", ev => { const t = ev.target.closest(".tile"); if(t && !ev.target.closest("input")) openFacts(t.dataset.id); });
@@ -1504,9 +1503,10 @@ function colMenu(th){
   m.innerHTML = `<div style="position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--panel);margin:0 -12px 8px;padding:8px 12px;border-bottom:1px solid var(--line)"><b>一覧の表示</b><button data-close>閉じる</button></div>`
     + (k ? `<div style="font-weight:700;margin-bottom:6px">「${esc(COL_LABEL(k))}」で並べ替え</div>
       <div style="display:flex;gap:6px;margin-bottom:10px"><button data-s="1">▲ 小さい順</button><button data-s="-1">▼ 大きい順</button>${sortKey?`<button data-s="0">並べ替えを外す</button>`:""}</div>` : "")
-    + `<div style="font-weight:700">表示する列と順番 <span class="small muted">(${CV.now === "B" ? "表示B に覚えます。この PC だけ" : "今は「初期表示」なので、変えても覚えません"})</span></div>${CV.now === "B" ? "" : `<div class="small muted">残したい時は、上の「表示B」を押してから変えてください。</div>`}<div class="small muted" style="margin-bottom:4px">上にある列ほど、一覧の左に出ます。▲▼ を押すか、⠿ をつかんで上下に動かします。</div>`
+    + `<div style="font-weight:700">表示する列と順番 <span class="small muted">(変えると自動で覚えます。この PC だけ)</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0"><span class="small">戻す:</span>${["A","B"].map(v=>`<button data-preset="${v}" ${cvIs(v) ? 'class="primary" aria-pressed="true"' : ""} title="列と順番を「${v === "A" ? "初期表示" : "表示B"}」の形にします">${v === "A" ? "初期表示" : "表示B"}</button>`).join("")}${cvPrev ? `<button data-undo title="「初期表示」「表示B」を押す前の、自分で決めた形に戻します">押す前に戻す</button>` : ""}</div><div class="small muted" style="margin-bottom:4px">上にある列ほど、一覧の左に出ます。▲▼ を押すか、⠿ をつかんで上下に動かします。</div>`
     + COLS.filter(c=>c[1]!=="sel").map(c=>`<label class="colRow" data-row="${c[1]}" style="display:flex;gap:6px;align-items:center;padding:2px 0;font-weight:normal"><span class="grip" title="つかんで上下に動かす" aria-hidden="true">⠿</span><input type="checkbox" data-col="${c[1]}" ${hid.has(c[1])?"":"checked"}>${esc(COL_LABEL(c[1]))}<span class="ud"><button type="button" data-ud="-1" aria-label="${esc(COL_LABEL(c[1]))} を上へ(左へ)" title="上へ(一覧では左へ)">▲</button><button type="button" data-ud="1" aria-label="${esc(COL_LABEL(c[1]))} を下へ(右へ)" title="下へ(一覧では右へ)">▼</button></span></label>`).join("")
-    + `<div style="display:flex;gap:6px;margin-top:8px"><button data-all>全部出す</button><button data-def>最初の表示に戻す</button><button data-close>閉じる</button></div>`;
+    + `<div style="display:flex;gap:6px;margin-top:8px"><button data-all>全部出す</button><button data-close>閉じる</button></div>`;
   document.body.appendChild(m);
   const r = th.getBoundingClientRect(); m.style.left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px"; m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + "px";
   m.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{ const d = +b.dataset.s; if(d){ sortKey = k; sortDir = d; } else sortKey = null; m.remove(); render(); });
@@ -1527,7 +1527,8 @@ function colMenu(th){
     document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up); });
   ends();
   m.querySelectorAll(".grip").forEach(g=>g.onclick = e=>e.preventDefault());       // つかむ所を押してもチェックは変えない
-  m.querySelector("[data-def]").onclick = ()=>{ cvSave({}); colOrderLoad(); applyColHide(); render(); again(); };
+  m.querySelectorAll("[data-preset]").forEach(b=>b.onclick = ()=>{ if(!cvIs("A") && !cvIs("B")) cvPrev = cvData(); cvApply(cvPreset(b.dataset.preset)); again(); });      // 自分で決めた形だけ、戻れるように取っておく
+  { const u = m.querySelector("[data-undo]"); if(u) u.onclick = ()=>{ const d = cvPrev; cvPrev = null; cvApply(d); again(); }; }
   m.querySelectorAll("[data-close]").forEach(b=>b.onclick = ()=>m.remove());
   setTimeout(()=>document.addEventListener("mousedown", function off(e){ if(!m.contains(e.target)){ m.remove(); document.removeEventListener("mousedown", off); } }), 0);
 }
