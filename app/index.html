@@ -2532,6 +2532,11 @@ function minSum(e){                // 工程工数の合計(分)。足した工�
   const yn = $("#fpYenSumNote"); if(yn) yn.textContent = `合計(段取り ${yen(Math.round(yLot))} + 1個ごと ${yen(Math.round(yAll - yLot))})` + (((e.cost_corrections||{}).machining ?? 1) !== 1 ? ` ・ 原価には補正 ×${e.cost_corrections.machining} → ${yen(e.machining.yen_per_piece)}/個` : "");
   const el = $("#fpMinSum"); if(el) el.textContent = `加工の合計: 段取り ${r(lot)}分 + 1個 ${r(part)}分 = 1個あたり ${r(part + lot/qty)}分 ・ ${yp!=null?yen(yp):"-"}/個(数量 ${qty}個 全体で ${r(lot + part*qty)}分 ・ ${yp!=null?yen(yp*qty):"-"})`;
 }
+function belowWhy(e){          // 何のせいで原価を割っているか(2026-12-24)
+  const a = (pv||{}).adjust || {}, u = a.override_unit_price;
+  if(u != null && u !== "") return /流用/.test(a.note||"") ? `前の見積の単価 ${yen(u)} を使っているためです(今の計算では ${yen(e.price_raw)})。数量や材料が前と違わないか確かめて、計算の値に戻す時は「単価を手入力」を空にしてください`
+    : `手入力の単価 ${yen(u)} が原価より安いためです(計算では ${yen(e.price_raw)})`;
+  return "売価の係数・値引き・客先補正のどれかが低いためです"; }
 function showResult(e, preview){
   minSum(e);
   const d = (pv.adjust||{}).decided || {};
@@ -2540,7 +2545,7 @@ function showResult(e, preview){
     <div><span class="lblE">見積売価</span> <span class="big">${yen(e.unit_price)}</span><span class="small">/個 ×${e.qty} = ${yen(e.amount)}</span></div>
     <div class="small muted">原価 = 材料 ${yen(e.material.yen_per_piece)} + 加工 ${yen(e.machining.yen_per_piece)}${e.machining.override?`(手入力の上書き。解析ページ ${yen(e.machining.analysis_yen_per_piece)})`:""}${!e.machining.override&&(e.cost_corrections||{}).machining!=null&&e.cost_corrections.machining!==1?`(計算 ${yen(e.machining.calc_yen_per_piece)} × 補正 ${e.cost_corrections.machining})`:""}${((e.subcontract||{}).yen_per_piece||0) ? ` + 外注 ${yen(e.subcontract.yen_per_piece)}` : ""} + 処理 ${yen(e.outsourcing.yen_per_piece)} ・ 見積売価 = 見積原価 ${e.margin_rate!=null?`÷ ${(1-e.margin_rate).toFixed(2)}(粗利率 ${(e.margin_rate*100).toFixed(1)}%)`:`× ${e.sell_factor}`}${((e.sell_corrections||{}).customer??1)!==1?` × 客先 ${e.sell_corrections.customer}`:""}</div></div>
     ${actLine(e)}
-    ${e.below_cost?`<div style="color:#b42318;font-weight:700">⚠ 売価が原価を下回っています(値引き指定か客先補正を確認)</div>`:""}
+    ${e.below_cost?`<div style="color:#b42318;font-weight:700">⚠ 売価が原価を下回っています。${belowWhy(e)}</div>`:""}
     <div class="small">${preview?"<b>(変えた値で計算中。まだ保存していません)</b> ":""}数量別(見積): ${Object.entries(e.tiers||{}).map(([q,t])=>`${q}個 原価${yen(t.cost_per_piece)}/売価${yen(t.unit_price)}`).join(" ・ ")}
     ${d.unit_price!=null?` ・ <b class="tdec">決定: 原価${yen(d.cost)} / 売価${yen(d.unit_price)}</b>`:""}</div>
     ${(e.ai_filled||[]).length?`<div class="small ai">${esc(e.ai_filled.join(" / "))}</div>`:""}`;

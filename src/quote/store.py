@@ -599,7 +599,7 @@ def maintain(est=None, limit: int = 300) -> dict:
     rv = (getattr(est, "rules", None) or {}).get("rule_version")
     calc_n = check_n = 0
     changes = []
-    from . import page_index, price_lock
+    from . import page_index, price_lock, reuse
     for p, rec in load_many(iter_json("all"), cached=True):
         if (rec.get("extraction") or {}).get("status") == "TODO":
             continue
@@ -611,7 +611,7 @@ def maintain(est=None, limit: int = 300) -> dict:
         e = rec.get("estimate") or {}
         ca = str(e.get("computed_at") or "")
         need_calc = (not e or not ca or (cfg_t and ca < cfg_t) or ca < mt or (rv and e.get("rule_version") not in (None, rv))
-                     or (e.get("status") != "SKIP" and e.get("calc_rev") != CALC_REV) or bool(rec.get("reuse") and rec["reuse"].get("from") == rec.get("id")))
+                     or (e.get("status") != "SKIP" and e.get("calc_rev") != CALC_REV) or reuse.broken(rec))
         if need_calc and price_lock.frozen(rec):     # ロック中(見積書を出した図面など)は、全体の値が変わっても計算し直さない(2026-12-22)
             need_calc = False
         ck = (rec.get("check") or {}).get("at") or ""

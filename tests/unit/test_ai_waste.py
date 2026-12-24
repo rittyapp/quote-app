@@ -54,3 +54,14 @@ def test_dup_mark_can_be_hidden_without_losing_the_drawing():
     assert store.summary(r, p)["reuse"]["dup"]
     r["reuse"]["mark_off"] = True
     assert store.summary(r, p)["reuse"] is None
+
+
+def test_quantity_lost_by_self_duplicate_comes_back():
+    from quote.reuse import broken
+    e = {"status": "DONE", "by": "流用", "at": "2026-12-24T13:52:18", "evidence": {"quantity": "表題欄の数量『3』"}}
+    for u in ({"from": "A_p001", "price": "前回の単価", "dup": True}, None):                       # 印を外す版が先に動いた後でも直る
+        r = _rec(extraction=dict(e), reuse=u, header={"quantity": None}, quality={"review_reasons": ["数量は今回の注文書・部品リストで確認(流用しない)", "x"]})
+        assert broken(r) and release_price(r)
+        assert r["header"]["quantity"] == 3 and r["quality"]["review_reasons"] == ["x"] and not broken(r)
+    r = _rec(extraction=dict(e), reuse={"from": "B_p001", "price": "前回の単価"}, header={"quantity": None})      # 本当の流用は、数量を引き継がない決まりのまま
+    assert not broken(r) and not release_price(r) and r["header"]["quantity"] is None and r["adjust"]["override_unit_price"] == 4200

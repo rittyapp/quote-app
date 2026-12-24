@@ -232,11 +232,41 @@ def _copy(dst: dict, src: dict, src_path: Path, tier: int) -> None:
                     "dup": dup, "price": "前回の単価" if fresh and unit is not None else "計算し直し", "at": now.isoformat(timespec="seconds")}
 
 
+def _lost_qty(rec: dict) -> Optional[int]:
+    """自分自身との「重複」で消えた数量(図面から読んだ根拠に残っている数)。無ければ None"""
+    import re
+    u, e = rec.get("reuse") or {}, rec.get("extraction") or {}
+    if e.get("by") != "流用" or (u and u.get("from") != rec.get("id")) or (rec.get("header") or {}).get("quantity"):
+        return None
+    m = re.search(r"[『「]\s*(\d{1,5})\s*[』」]", str((e.get("evidence") or {}).get("quantity") or ""))
+    return int(m[1]) if m and int(m[1]) else None
+
+
+def broken(rec: dict) -> bool:
+    """自分自身との「重複」で壊れた図面か(2026-12-24 の不具合。見回りが直す)"""
+    u = rec.get("reuse") or {}
+    return bool(u.get("from") and u.get("from") == rec.get("id")) or _lost_qty(rec) is not None
+
+
+def _put_qty(rec: dict) -> bool:
+    q = _lost_qty(rec)
+    if q is None:
+        return False
+    h = rec.setdefault("header", {})
+    h["quantity"], h["quantity_source"] = q, str(rec["extraction"]["evidence"]["quantity"])
+    qu = rec.get("quality") or {}
+    if qu.get("review_reasons"):
+        qu["review_reasons"] = [x for x in qu["review_reasons"] if "数量は今回の注文書" not in str(x)]
+    print(f"消えていた数量を戻しました: {rec.get('id')} {q}個({h['quantity_source']})")
+    return True
+
+
 def release_price(rec: dict) -> bool:
     """流用で入れた「前回の単価」を、その後に解析し直した図面から外す(2026-12-24)。
     外さないと、材料や加工が変わっても前の単価のままになり、原価を割る。人が決めた単価(値かメモを変えた・決定した)は残す"""
     u, a, e = rec.get("reuse") or {}, rec.get("adjust") or {}, rec.get("extraction") or {}
     v = a.get("override_unit_price")
+    qty = _put_qty(rec)
     if u.get("from") and u.get("from") == rec.get("id"):         # 自分自身との「重複」(2つ目に送られた同じ物を、後から取り込んだ不具合。2026-12-24)
         if str(a.get("note") or "").startswith("前回と同じ図面(") and not a.get("decided") and not a.get("unit_lock"):
             a["override_unit_price"], a["note"] = None, ""
@@ -244,7 +274,7 @@ def release_price(rec: dict) -> bool:
         print(f"間違って付いた「重複」の印を外しました: {rec.get('id')}")
         return True
     if u.get("price") != "前回の単価" or v is None or a.get("decided") or a.get("unit_lock"):
-        return False
+        return qty
     try:
         auto = str(a.get("note") or "") .startswith("前回と同じ図面(") and f"単価 {v:,} 円を流用" in str(a["note"])
     except (TypeError, ValueError):

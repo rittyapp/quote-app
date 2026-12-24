@@ -1119,7 +1119,7 @@ class Estimator:
         if lk and price_lock.frozen(rec):
             rec["estimate"] = price_lock.kept(rec)
             return rec
-        if rec.get("reuse"):
+        if rec.get("reuse") or (rec.get("extraction") or {}).get("by") == "流用":
             from .reuse import release_price
             release_price(rec)
         est = self.estimate(rec)
