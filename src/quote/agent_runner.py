@@ -114,6 +114,9 @@ def _resolve_cmd(cmd: str) -> Optional[str]:
     return None
 
 
+COLLECT = None            # app.py が入れる: 解析AIの事実ファイルの取り込み(ほかの書き込みと重ならないように)
+
+
 def _write_run(rec: dict) -> None:
     LOGS.mkdir(parents=True, exist_ok=True)
     with RUNS.open("a", encoding="utf-8") as f:
@@ -997,6 +1000,11 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 return
         try:                                       # AIが事実を埋めたら価格を計算し直す(AIが price を忘れても一覧に出るように)
             from . import store
+            if COLLECT:                              # AIが書き終えた事実ファイルを、残りを数える前に取り込む(2分ごとの見回りを待つと「1ページも読めずに終わった」と間違える。2026-12-24)
+                try:
+                    COLLECT()
+                except Exception as ex:  # noqa: BLE001
+                    print(f"解析AIの結果を取り込めませんでした(2分ごとの見回りでもう一度試します): {ex}")
             store.recalc_all()
             store.note_ai_finished([store._page_path(pg) for pg in pages or []])   # 解析が終わった時刻を、読み取りの更新日として残す
             moved = store.sweep()["moved"]           # 解析が終わったページは アプリが【2】→【3】へ移す(AIには移させない。書いた直後の60秒は次の見回りで)

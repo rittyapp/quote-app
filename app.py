@@ -390,6 +390,13 @@ _ADMIN_GET = {"/api/server/waiting", "/monitor", "/monitor.html", "/accounts", "
                     "/api/server/cmdlog", "/api/server/access", "/api/ai/accounts", "/api/ai/order", "/api/ai/names", "/api/server/autostart", "/api/server/netcheck",
                     "/api/auth/admin", "/api/server/perf"}
 
+def _collect_facts():
+    """解析AIが "_done" を付けた事実ファイルを取り込む(2分ごとの見回りと、解析AIが終わった直後)"""
+    from quote import ai_tools
+    with LOCK:
+        return ai_tools.collect_done()
+
+
 class H(BaseHTTPRequestHandler):
     def parse_request(self):
         self._t0 = time.perf_counter()               # 速さの記録: 要求を受け取ってから返し終わるまで(2026-12-21)
@@ -2359,8 +2366,7 @@ def _sweep_loop() -> None:
         if n % 4 == 3:                                   # 2分ごとに: run.py を使えないAIが "_done" を付けた事実ファイルを put --done(2026-11-20)
             try:
                 from quote import ai_tools as _at
-                with LOCK:
-                    _at.collect_done()
+                _collect_facts()
                 if n % 20 == 3:                          # 10分ごとに: page の出力・コード早見表をファイルにしておく(解析待ちの順番は30秒ごとの見回りで書く)
                     from quote import reuse as _ru       # 流用待ち・取りこぼしの流用(2026-11-20)と、流用の指紋の下準備
                     _ru.apply(None, est())
@@ -2631,6 +2637,8 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=quote_no.loop, args=(LOCK,), daemon=True).start()
     from quote import dimcheck as _dimcheck                 # 外形寸法の照合(PDFの文字 → 無ければ OCR。2026-12-22)
     threading.Thread(target=_dimcheck.loop, args=(LOCK,), daemon=True).start()
+    from quote import agent_runner as _ar0
+    _ar0.COLLECT = _collect_facts
     from quote import updater as _updater
     threading.Thread(target=_updater.loop, args=(_update_busy,), daemon=True).start()          # GitHub の新しい版を30分ごとに確かめる(2026-12-19)     # 下読み: AI の前にアプリが OCR で図番・材質を読む(2026-12-18)     # 購入品(ミスミ)の価格を裏で取る(2026-11-02)
     if lan:

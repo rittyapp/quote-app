@@ -228,6 +228,7 @@ def loop(lock) -> None:
     time.sleep(90)
     skip: set = set()
     while True:
+        todo, p = [], None
         try:
             since = (datetime.now() - timedelta(days=30)).isoformat()          # 解析済みフォルダへ移った物も、30日以内の図面は見る。新しい順
             todo = [(at, p) for p, rec in store.load_many(store.iter_json("all"), cached=True) if p not in skip and needs(rec)
@@ -267,5 +268,8 @@ def loop(lock) -> None:
                     print(f"寸法の照合 {p.stem}: 図面の数字に見つからない寸法 {'・'.join(f'{x:g}' for x in m['miss'])}(一覧のサイズに「寸法確認」)")
                 time.sleep(max(1.0, min(60.0, time.time() - t0)))
         except Exception as ex:  # noqa: BLE001
+            if todo and not p.exists():                  # 読んでいる間に、図面が解析済みのフォルダへ移った・消された → 次の回に新しい場所で読む
+                time.sleep(5)
+                continue
             print(f"寸法の照合で失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
             time.sleep(300)
