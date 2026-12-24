@@ -290,7 +290,7 @@ def cost(est, rec: dict, reasons: list) -> Optional[dict]:
         total += (y or 0) * n
         kg += (c.get("stock_kg") or 0) * n
         from .estimate import _sup_label
-        rows.append({"no": i, "name": p.get("name"), "grade": p.get("grade"), "size": size_text(p), "qty": n, "yen": None if y is None else round(y), "source": _sup_label(sup) if sup else "計算",
+        rows.append({"no": i, "name": p.get("name"), "grade": p.get("grade"), "size": size_text(p), "qty": n, "yen": None if y is None else round(y), "source": _sup_label(sup) if sup else "計算", "by": sup,
                      "calc": c.get("yen_per_piece"), "sup": r["sup"]})
     srcs = list(dict.fromkeys(x["source"] for x in rows))
     return {"used": sorted(used), "grade": (rec.get("material") or {}).get("grade"), "supply_code": None, "parts": rows, "yen_per_piece": round(total) if ok else None, "stock_kg": round(kg, 4),

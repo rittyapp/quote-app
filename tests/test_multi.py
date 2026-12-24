@@ -39,7 +39,7 @@ def test_cost_is_the_sum():
     o = material_quote_options(r)[0]
     assert (o["yen"], o["got"], o["of"], o["complete"]) == (1500, 1, 3, False)
     x = Estimator().estimate(r)["material"]
-    assert x["parts"][0]["yen"] == 1500 and x["used"] == ["shinx"] and x["picked"] == "自動"               # 白銅がまだ無い材料は、シンクスを使う
+    assert x["parts"][0]["yen"] == 1500 and x["used"] == ["shinx"] and x["picked"] == "自動" and [p["by"] for p in x["parts"]] == ["shinx", None, None]               # 白銅がまだ無い材料は、シンクスを使う
     r["adjust"] = {"material_supplier": "shinx", "material_source": "quote"}
     assert Estimator().estimate(r)["material"]["parts"][0]["yen"] == 1500
 

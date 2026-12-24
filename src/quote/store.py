@@ -502,11 +502,12 @@ def summary(rec: dict, path: Path) -> dict:
         "material_yen": (e.get("material") or {}).get("yen_per_piece"),
         "mat_quote": (e.get("material") or {}).get("quoted"),     # 材料屋の回答の単価を材料費に使っている時(2026-10-29)
         "mat_quote_avail": (e.get("material") or {}).get("quote_available") or (e.get("material") or {}).get("quoted"),
-        "mat_quote_opts": [{"supplier": o.get("supplier"), "label": o.get("supplier_label"), "yen": o.get("yen")}
+        "mat_quote_opts": [{"supplier": o.get("supplier"), "label": o.get("supplier_label"), "yen": o.get("yen"), **({"got": o["got"], "of": o["of"]} if o.get("of") else {})}
                            for o in ((e.get("material") or {}).get("quote_options") or [])],   # 取れている材料屋・購入品の価格(一覧のアイコン。2026-11-11)   # 材料屋の回答がある(使っていなくても)
         "sup": _sup_prices(rec),                                              # 白銅・シンクス・ミスミの価格の列(2026-12-22)
         "dimq": _dimcheck_view(rec),                                          # 図面の数字に見つからない外形寸法(2026-12-22)
         "mat_used": (e.get("material") or {}).get("used"), "mat_picked": (e.get("material") or {}).get("picked"),      # 材料費に使っている材料屋・自動か人か(一覧の色。2026-12-24)
+        "mat_parts": [{"name": x.get("name"), "by": x.get("by"), "yen": None if x.get("yen") is None else x["yen"] * int(x.get("qty") or 1)} for x in (e.get("material") or {}).get("parts") or []] or None,      # 材料が2つ以上: どの材料がどこの値段か
         "mat_calc": (e.get("material") or {}).get("calc_yen_per_piece"),       # 解析結果(計算)の材料費
         "mat_source": _mat_source(e.get("material") or {}),                   # 今の材料費の元: 人 / 白銅 / 解析
         "mat_detail": {k: (e.get("material") or {}).get(k) for k in ("grade", "supply_code", "stock_dims_mm", "stock_kg", "base_yen_per_kg", "mill_fee", "cut_fee")},

@@ -148,7 +148,7 @@ def blank_equiv(v) -> Optional[list]:
 _THICK = (re.compile(r"(?:板厚|厚[みさ](?:指示)?)[^0-9]{0,4}(\d+(?:\.\d+)?)"), re.compile(r"(?<![A-Za-z0-9])t\s?=?\s?(\d+(?:\.\d+)?)"))
 
 
-CALC_REV = "2026-12-24a"      # 計算の式(この py)を変えて、全部の図面を計算し直したい時に上げる(アプリが見つけて裏で少しずつ計算し直す)
+CALC_REV = "2026-12-24b"      # 計算の式(この py)を変えて、全部の図面を計算し直したい時に上げる(アプリが見つけて裏で少しずつ計算し直す)
 
 
 def guess_blank(rec: dict) -> Optional[tuple]:
