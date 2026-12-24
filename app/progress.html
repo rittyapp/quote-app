@@ -149,15 +149,15 @@ const draw = (j) => {
   const st = {working:"<b style='color:var(--ok)'>● 作業中</b>", stalled:"<b style='color:var(--warn)'>● 作業中(動きが止まっています)</b>", error:"<b style='color:var(--bad)'>× 前回はエラーで終了</b>", idle:"待機中"}[a.state] || "待機中";
   const pp = a.prep, ppTxt = pp ? `<b style='color:var(--ok)'>● 解析の準備中</b>(${esc(pp.step||"")}${pp.total?` ${pp.done}/${pp.total}件`:""}。終わると解析AIが動き始めます)` : "";   // 2026-11-19
   // 今どのAIで動いているか・使うAIの切り替え(2026-11-26 ユーザー指示: 一番上に分かりやすく)
-  const ai = a.ai || {}, nm = k => k === "opencode" ? "OpenCode" : k === "gemini" ? "Gemini(agy)" : k === "claude" ? "Claude(Sonnet)" : (k||"");
+  const ai = a.ai || {}, nm = k => k === "opencode" ? "OpenCode" : k === "gemini" ? "Gemini(agy)" : k === "claude" ? "Claude(Sonnet)" : k === "chatgpt" ? "ChatGPT(Codex)" : (k||"");
   const nowTxt = a.running ? `<span style="color:var(--ok)">● ${esc(nm(ai.now || "opencode"))} で作業中</span>`
                : pp ? `<span style="color:var(--ok)">● 解析の準備中</span>` : `<span style="color:var(--sub)">○ 止まっています</span>`;
   const altSub = ai.alt === "gemini" ? `今日 ${ai.alt_today ?? 0} / ${ai.alt_limit || "∞"} 回${ai.always ? " ・ Gemini が先・止まったら OpenCode と交代" : ""}${ai.alt_rest_until ? ` ・ <b style="color:var(--warn)">Gemini は ${esc(ai.alt_rest_until)} まで休み(OpenCode で続けています)</b>` : ""}` : "トークンを使います";
   let agentHtml = `<div class="aiNow"><div><div class="small">今動いているAI</div><div class="big">${nowTxt}</div>
       ${a.running && ai.now_model ? `<div class="small">モデル: ${esc(ai.now_code||"")}</div>` : ""}</div>
     <div><div class="small">次に使うAI</div><div class="big">${esc(nm(ai.selected||"opencode"))}</div>
-      <div class="small">${(ai.alts||[]).map(x => `${esc(x.label)}: ${x.found ? "準備OK" : "<b style='color:var(--bad)'>コマンドが見つかりません</b>"} ・ 今日 ${x.today ?? 0} / ${x.limit || "∞"} 回`).join("<br>")}
-        <br>Claude・Gemini はサーバーPCの常駐モニター「解析AI → 今の作業と出力」で押した時だけ使います(上限・枠切れで OpenCode に戻ります)</div></div>
+      <div class="small">${(ai.alts||[]).map(x => `${esc(x.label)}: ${!x.found ? "まだ入れていません" : x.login === false ? "<b style='color:var(--warn)'>ログインしていません</b>" : "準備OK"} ・ 今日 ${x.today ?? 0} / ${x.limit || "∞"} 回`).join("<br>")}
+        <br>Claude・Gemini・ChatGPT はサーバーPCの常駐モニター「解析AI → 今の作業と出力」で押した時だけ使います(上限・枠切れで OpenCode に戻ります)</div></div>
     <div><div class="small">読み取り待ち</div><div class="big">${a.todo_left ?? "-"} ページ</div></div></div>`;
   if (ai.cost) { const c = ai.cost, yen = v => c.usd_jpy ? `(約${Math.round(v*c.usd_jpy).toLocaleString()}円)` : "", usd = v => `$${(v||0).toFixed(3)}${yen(v||0)}`;
     agentHtml += `<div class="aiSec">Gemini の料金(見込み)</div><p>今日 <b>${usd(c.today_usd)}</b>(${c.today_runs}回・${c.today_pages}ページ) ・ 今月 <b>${usd(c.month_usd)}</b>${c.budget_usd ? ` / 上限 $${c.budget_usd.toFixed(2)}` : ""}${c.runs_left != null ? ` ・ あと約${c.runs_left}回` : ""}${c.avg_run_usd ? ` ・ 1回平均 ${usd(c.avg_run_usd)}` : ""}</p>`;

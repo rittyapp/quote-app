@@ -84,22 +84,28 @@ a{color:#8fb4ff}
 <script src="/nacl.js"></script>
 <script>
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
-let LOCAL = false, ATPC = false;      // LOCAL = 変えてよい(サーバーPC・保守で開いた PC)/ ATPC = サーバーPCの画面
-async function load(){
+let LGT = 0, LOCAL = false, ATPC = false;      // LOCAL = 変えてよい(サーバーPC・保守で開いた PC)/ ATPC = サーバーPCの画面
+async function load(only){
   try{
     const r = await (await fetch("/api/ai/accounts")).json();
-    if (r.auth === "maint") { location.reload(); return; } LOCAL = !!r.admin; ATPC = r.local; ordShow(r.order); if (typeof hkLoad === "function") hkLoad(); if (typeof sxLoad === "function") sxLoad(); if (typeof bsLoad === "function" && !/part=ai/.test(location.search)) bsLoad();
+    if (r.auth === "maint") { location.reload(); return; } LOCAL = !!r.admin; ATPC = r.local; if (!only || !/INPUT|SELECT/.test((document.activeElement || {}).tagName)) ordShow(r.order); if (!only && typeof hkLoad === "function") hkLoad(); if (!only && typeof sxLoad === "function") sxLoad(); if (!only && typeof bsLoad === "function" && !/part=ai/.test(location.search)) bsLoad();
     document.getElementById("list").innerHTML = (r.accounts||[]).map(a => {
-      const cmd = a.found ? `<span class="ok">○ あり</span> <code>${esc(a.command)}</code>` : `<span class="bad">× 見つかりません</span>(インストールするか、config/agent.yaml の command に場所を書く)`;
+      const u = a.setup || {}, oc = a.key === "opencode", ready = a.found && a.login !== false, off = ATPC ? "" : "disabled";
+      const cmd = a.found ? `<span class="ok">○ 入っています</span> <code>${esc(a.command)}</code>` : `<span class="bad">× まだ入っていません</span>`;
       const lg = a.login === true ? `<span class="ok">○</span> ${esc(a.login_note)}` : a.login === false ? `<span class="bad">×</span> ${esc(a.login_note)}` : `<span class="warn">?</span> ${esc(a.login_note)}`;
-      const tag = (a.found && a.login !== false) ? `<span class="tag ok">使えそう</span>` : `<span class="tag bad">要設定</span>`;
+      const tag = ready ? `<span class="tag ok">使えそう</span>` : `<span class="tag bad">${a.found ? "ログインが必要" : "入れてください"}</span>`;
+      const b = (act, t, grey) => `<button class="btn" ${off} ${grey ? 'style="background:#555"' : ""} onclick="openLogin('${a.key}','${act}')">${esc(t)}</button> `;
+      const btn = oc ? (a.found ? b("login", "OpenCode にキーを入れる(ふつうは不要)", true) + (a.keys ? b("logout", "OpenCode のキーを消す", true) : "") : "")
+        : !a.found ? b("setup", `${u.name} を入れてログインする`) : b("login", `${u.name} にログイン${a.login === true ? "し直す" : "する"}`, a.login === true);
       return `<div class="card"><h2>${esc(a.label)} ${tag}</h2><table>
-        <tr><td>コマンド</td><td>${cmd}</td></tr>
-        <tr><td>アカウント連携</td><td>${lg}</td></tr>
-        <tr><td>直し方</td><td>${esc(a.how)}</td></tr></table>
-        <button class="btn" ${(!ATPC || !a.found) ? "disabled" : ""} onclick="openLogin('${a.key}')">ログイン用のターミナルを開く</button>
-        ${ATPC ? "" : '<span class="sub"> (窓はサーバーPCでだけ開けます)</span>'}</div>`;
-    }).join("") + `<div class="sub">○ でも、最終的に動くかは実際に解析した時のログで確かめてください(常駐モニター)。ログインした後は、見積アプリを再起動すると確実です。</div>`;
+        <tr><td>プログラム</td><td>${cmd}</td></tr>
+        ${a.found ? `<tr><td>ログイン</td><td>${lg}</td></tr>` : ""}
+        <tr><td>要る物</td><td>${esc(u.need)}</td></tr>
+        <tr><td>やり方</td><td>${esc(a.found || oc ? a.how : "ボタンを押すと、サーバーPCのターミナルで下のコマンドを実行し、続けてログインまで進みます")}</td></tr>
+        ${!a.found && u.install ? `<tr><td>コマンド</td><td><code>${esc(u.install)}</code><div class="sub">自分で入れる時は、サーバーPCの PowerShell に貼り付けて実行します。</div></td></tr>` : ""}
+        <tr><td>困った時</td><td>${(u.links || []).map(([t, h]) => `<a href="${esc(h)}" target="_blank" rel="noopener">${esc(t)}</a>`).join(" ・ ")}</td></tr></table>
+        ${btn}${ATPC || !btn ? "" : '<span class="sub">(ボタンはサーバーPCの画面でだけ押せます)</span>'}</div>`;
+    }).join("") + `<div class="sub">○ でも、最終的に動くかは実際に解析した時のログで確かめてください(常駐モニター)。ログインが終わると、この画面の状態も変わります。</div>`;
   }catch(e){ document.getElementById("list").textContent = "読み込めませんでした: " + e; }
 }
 let ORD = null;
@@ -155,13 +161,13 @@ async function ordPoll(){                       // 入力中は書き換えな�
   try{ const r = await fetch("/api/ai/order"); if(r.ok) ordShow((await r.json()).order); }catch(e){}
 }
 setInterval(ordPoll, 10000);
-async function openLogin(key){
+async function openLogin(key, act){
   const m = document.getElementById("msg");
   try{
-    const r = await (await fetch("/api/ai/login", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key})})).json();
+    const r = await (await fetch("/api/ai/login", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key, act})})).json();
     m.className = r.ok ? "ok" : "bad"; m.textContent = r.message || r.error || "";
   }catch(e){ m.className = "bad"; m.textContent = "開けませんでした: " + e; }
-  setTimeout(load, 3000);
+  clearInterval(LGT); let n = 0; LGT = setInterval(() => { if (++n > 60) clearInterval(LGT); else if (!document.hidden) load(true); }, 5000);   // ログインが終わるまで、5分だけ様子を見る
 }
 load();
 </script>

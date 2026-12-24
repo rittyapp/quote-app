@@ -27,6 +27,11 @@ claude:                       # Claude Code(Sonnet)。サーバーPCのトレイ
   model: sonnet
   allowed_tools: "Read,Write,Edit,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*)"   # 読む・書く・python だけ許可
   daily_runs: 3               # 1日に Claude を起動する回数の上限(1回3ページ)。超えたら今日の残りは OpenCode。0 = 上限なし(2026-12-09)
+chatgpt:                      # ChatGPT(Codex CLI)。ボタンを押した時だけ使う(2026-12-24 ユーザー指示で追加。実際の図面での試験はまだ)
+  command: codex
+  model: ""                   # 空 = Codex の既定のモデル
+  args: ["--sandbox", "workspace-write", "--skip-git-repo-check"]   # 作業フォルダの中だけ書き込みを許可
+  daily_runs: 3               # 1日に起動する回数の上限(0 = 上限なし)
 command: opencode             # PATH 上のコマンド名。見つからない時はフルパス(例: C:\Users\…\opencode.cmd)
 args: [run]                   # opencode run --model <model> "<依頼>"  (非対話で1回作業して終わる)
 model: opencode/deepseek-v4.1-flash-free   # 初期モデル: DeepSeek V4.1 Flash 1214 の無料版(学習に使わない・保存しない・画像○)。考える深さは下の variant: medium(2026-12-20 ユーザー指示)

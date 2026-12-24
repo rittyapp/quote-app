@@ -18,13 +18,13 @@ def fresh(tmp_path, monkeypatch):
 
 def test_default_is_as_before():
     s = ao.load()
-    assert s["order"][0] == "opencode" and s["mode"] == {"opencode": "auto", "claude": "manual", "gemini": "manual"} and s["preread"]
+    assert s["order"][0] == "opencode" and s["mode"] == {"opencode": "auto", "claude": "manual", "gemini": "manual", "chatgpt": "manual"} and s["preread"]
     ao.rest("opencode", time.time() + 600, "x")
     assert ao.pick(lambda k: True) is None                         # Claude・Gemini は、決めるまで自動では使わない
 
 
 def test_order_falls_to_next_and_comes_back(monkeypatch):
-    ao.save(["opencode", "gemini", "claude"], {"claude": "auto", "gemini": "auto"})
+    ao.save(["opencode", "gemini", "claude", "chatgpt"], {"claude": "auto", "gemini": "auto"})
     up = {"opencode", "claude", "gemini"}
     assert ao.pick(up.__contains__) == "opencode"
     ao.rest("opencode", time.time() + 600, "トークン切れ")

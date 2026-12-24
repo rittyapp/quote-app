@@ -23,7 +23,7 @@ from typing import Optional
 
 import yaml
 
-from . import ai_names, ai_order
+from . import ai_names, ai_order, ai_setup
 from .paths import BASE, CONFIG, DATA, LOGS, WORK
 
 CFG = CONFIG / "agent.yaml"
@@ -107,7 +107,7 @@ def _resolve_cmd(cmd: str) -> Optional[str]:
     if sys.platform == "win32":
         home, la, ad = Path.home(), Path(os.environ.get("LOCALAPPDATA", "")), Path(os.environ.get("APPDATA", ""))
         from .paths import BASE as _B, DATA as _D
-        for c in (_D / "runtime" / cmd / f"{cmd}.exe", _B / "runtime" / cmd / f"{cmd}.exe", la / "agy" / "bin" / f"{cmd}.exe", ad / "npm" / f"{cmd}.cmd", home / ".local" / "bin" / f"{cmd}.exe",
+        for c in (_D / "runtime" / cmd / f"{cmd}.exe", _B / "runtime" / cmd / f"{cmd}.exe", la / "agy" / "bin" / f"{cmd}.exe", la / "Programs" / "OpenAI" / "Codex" / "bin" / f"{cmd}.exe", ad / "npm" / f"{cmd}.cmd", home / ".local" / "bin" / f"{cmd}.exe",
                   home / ".opencode" / "bin" / f"{cmd}.exe"):
             if str(c) and c.exists():
                 return str(c)
@@ -244,16 +244,16 @@ def ai_info(cfg: Optional[dict] = None, running_run: Optional[dict] = None) -> d
     return {"now": (running_run or {}).get("engine") if running_run else None,
             "now_model": (running_run or {}).get("model") if running_run else None, "now_code": ai_names.code((running_run or {}).get("model")) if running_run else None,
             "selected": alt if _STATE.get("engine") else (next_ai(cfg) or "opencode"), "always": False,
-            "alt": alt, "alt_label": "Gemini(agy)" if alt == "gemini" else "Claude(Sonnet)",
+            "alt": alt, "alt_label": ai_order.LABEL[alt],
             "alt_found": bool(find_claude(cfg)), "alt_today": gemini_used_today() if alt == "gemini" else None,
             "alt_limit": int(gc.get("daily_runs") or 0) if alt == "gemini" else None,
             "opencode_model": cfg.get("model") or "",
             "alt_rest_until": (datetime.fromtimestamp(_gem_off_until()).strftime("%m/%d %H:%M")
                                if _gem_off_until() > time.time() else None),
             "cost": gem_cost_summary() if (cfg.get("gemini") or {}).get("command") else None,
-            "alts": [{"key": k, "label": lb, "found": bool(find_claude(cfg, k)), "today": alt_used_today(k),
+            "alts": [{"key": k, "label": lb, "found": bool(find_claude(cfg, k)), "login": _logged_in(k), "today": alt_used_today(k),
                       "limit": int((cfg.get(k) or {}).get("daily_runs") or 0), "running": bool(running_run and running_run.get("engine") == k)}
-                     for k, lb in (("claude", "Claude(Sonnet)"), ("gemini", "Gemini(agy)"))]}
+                     for k, lb in ai_order.LABEL.items() if k != "opencode"]}
 
 
 def use_opencode(why: str = "") -> dict:
@@ -419,7 +419,7 @@ def _oc_evidence(since) -> str:
 def _quota_hit(text: str) -> Optional[str]:
     """無料枠・使用量の上限に当たったら、その行を返す"""
     import re as _re
-    m = _re.search(r"[^\n]*(?:usage exceeded|subscribe to go|rate limit exceeded|quota exceeded|quota reached|too many requests|resource_exhausted|exhausted your capacity|usage limit reached|limit reached|hit your limit|credit balance is too low)[^\n]*", text or "", _re.I)
+    m = _re.search(r"[^\n]*(?:usage exceeded|subscribe to go|rate limit exceeded|quota exceeded|quota reached|too many requests|resource_exhausted|exhausted your capacity|usage limit reached|limit reached|hit your limit|hit your usage limit|credit balance is too low)[^\n]*", text or "", _re.I)
     return m.group(0).strip()[:400] if m else None
 
 
@@ -837,7 +837,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                    "OPENCODE_CONFIG_CONTENT": json.dumps({"permission": perm})}
         import os as _os                           # AIが動かす python の出力を UTF-8 に(ログ・進捗の文字化け対策。2026-10-30)
         env = {**(env or _os.environ), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
-               "QUOTE_AI_MODEL": ((f"gemini-{(cfg.get('gemini') or {}).get('model') or 'auto'}" if _alt(cfg) == "gemini" else f"claude-{(cfg.get('claude') or {}).get('model') or 'sonnet'}({engine})") if engine
+               "QUOTE_AI_MODEL": ((f"gemini-{(cfg.get('gemini') or {}).get('model') or 'auto'}" if _alt(cfg) == "gemini" else _gpt_name(cfg) if _alt(cfg) == "chatgpt" else f"claude-{(cfg.get('claude') or {}).get('model') or 'sonnet'}({engine})") if engine
                                   else str(cfg.get("model") or "opencode"))}    # run.py put --done が extraction.by に入れる(2026-11-19)
         if engine and _alt(cfg) == "gemini" and not env.get("GEMINI_API_KEY"):
             k = _user_env("GEMINI_API_KEY")      # setx した後にアプリを起動し直していないと見えないので、ユーザー環境変数(レジストリ)から読む(2026-11-26)
@@ -858,6 +858,9 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             if _alt(cfg) == "gemini":              # Gemini CLI: gemini [-m モデル] --yolo -p "<依頼>"(--yolo = ファイル操作・コマンドを確認なしで実行)
                 gc = cfg.get("gemini") or {}
                 args = [exe] + ([str(gc.get("model_flag") or "-m"), str(gc["model"])] if gc.get("model") else []) + [str(a) for a in (gc.get("args") or ["--yolo"])] + ["-p", message]
+            elif _alt(cfg) == "chatgpt":           # Codex CLI: codex exec [設定] [--model モデル] "<依頼>"(2026-12-24 追加)
+                gc = cfg.get("chatgpt") or {}
+                args = [exe, "exec"] + [str(a) for a in (gc.get("args") or ["--sandbox", "workspace-write", "--skip-git-repo-check"])] + (["--model", str(gc["model"])] if gc.get("model") else []) + [message]
             else:
               args = [exe, "--model", str(cc.get("model") or "sonnet"), "--effort", engine, "--permission-mode", "acceptEdits",
                     "--allowedTools", str(cc.get("allowed_tools") or "Read,Write,Edit,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*)"),
@@ -881,7 +884,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             return {"started": False, "message": f"起動できませんでした: {ex}"}
         run = {"started_at": now.isoformat(timespec="seconds"), "reason": reason, "pages": pages or [],
                "command": (" ".join(args[:-1]) + " <依頼>") if isinstance(args, list) else ("chcp 65001 & " + (_alt(cfg) if engine else "opencode") + " … <依頼>"),
-               "model": ((f"Gemini {(cfg.get('gemini') or {}).get('model') or '(既定)'}(今日 {gemini_used_today()}回目)" if _alt(cfg) == "gemini" else f"Claude {(cfg.get('claude') or {}).get('model') or 'sonnet'}(考える深さ {engine}・今日 {alt_used_today('claude')}回目)") if engine else (cfg.get("model") or "(OpenCode の設定のまま)")), "engine": _alt(cfg) if engine else "opencode", "gem_model": ((cfg.get("gemini") or {}).get("model") or "(既定)") if engine and _alt(cfg) == "gemini" else None, "prompt_file": prompt_file.relative_to(DATA).as_posix(),
+               "model": ((f"Gemini {(cfg.get('gemini') or {}).get('model') or '(既定)'}(今日 {gemini_used_today()}回目)" if _alt(cfg) == "gemini" else f"ChatGPT {(cfg.get('chatgpt') or {}).get('model') or '(既定)'}(今日 {alt_used_today('chatgpt')}回目)" if _alt(cfg) == "chatgpt" else f"Claude {(cfg.get('claude') or {}).get('model') or 'sonnet'}(考える深さ {engine}・今日 {alt_used_today('claude')}回目)") if engine else (cfg.get("model") or "(OpenCode の設定のまま)")), "engine": _alt(cfg) if engine else "opencode", "gem_model": ((cfg.get("gemini") or {}).get("model") or "(既定)") if engine and _alt(cfg) == "gemini" else None, "prompt_file": prompt_file.relative_to(DATA).as_posix(),
                "log": log.relative_to(DATA).as_posix(), "pid": proc.pid}
         _STATE.update(proc=proc, run=run)
     _write_run({**run, "event": "start"})
@@ -1010,7 +1013,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             gem_q = None
             if run.get("engine") == "gemini":
                 _gem_cost_add(run, len(done_now))
-            eng_nm = {"gemini": "Gemini", "claude": "Claude"}.get(run.get("engine"))
+            eng_nm = {"gemini": "Gemini", "claude": "Claude", "chatgpt": "ChatGPT"}.get(run.get("engine"))
             if eng_nm:                              # 終わった時のログに枠切れ・上限の文言があれば、読めたページがあってもすぐ OpenCode へ(2026-11-26。Claude も 2026-12-09)
                 gem_q = _log_quota(run.get("log")) or run.get("quota_text")
             if eng_nm and (gem_q or (not done_now and pages)) \
@@ -1334,15 +1337,22 @@ def _alt(cfg: Optional[dict] = None) -> str:
     """今使う(または次にトレイから使う)代わりのAI: "claude" / "gemini"。
     2026-12-09: Claude と Gemini の両方をトレイから個別に起動できるように。トレイで選んだ方(_STATE["alt"])が優先。無ければ agent.yaml の fallback_engine"""
     a = _STATE.get("alt")
-    if a in ("claude", "gemini"):
+    if a in ("claude", "gemini", "chatgpt"):
         return a
-    return "gemini" if str((cfg or config()).get("fallback_engine") or "claude").lower() == "gemini" else "claude"
+    f = str((cfg or config()).get("fallback_engine") or "claude").lower()
+    return f if f in ("gemini", "chatgpt") else "claude"
+
+
+def _gpt_name(cfg: dict) -> str:
+    return "chatgpt-" + str((cfg.get("chatgpt") or {}).get("model") or "codex")
 
 
 def _logged_in(key: str) -> bool:
     """ログインの記録・キーが無いと分かっている時だけ False(分からない時は使ってみる)"""
     if key == "claude":
         return bool((Path.home() / ".claude" / ".credentials.json").exists() or os.environ.get("ANTHROPIC_API_KEY") or _user_env("ANTHROPIC_API_KEY"))
+    if key == "chatgpt":
+        return (Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "auth.json").exists()
     return True
 
 
@@ -1413,13 +1423,13 @@ def _log_quota(rel: Optional[str]) -> Optional[str]:
 
 
 def _alt_label(cfg: Optional[dict] = None) -> str:
-    return "Gemini" if _alt(cfg) == "gemini" else "Claude(Sonnet)"
+    return {"gemini": "Gemini", "chatgpt": "ChatGPT"}.get(_alt(cfg), "Claude(Sonnet)")
 
 
 _GEM_USE = LOGS / "gemini_usage.json"           # 1日に何回 Gemini を起動したか {"日付": 回数}
 
 
-_ALT_USE = {"gemini": _GEM_USE, "claude": LOGS / "claude_usage.json"}   # 1日に何回起動したか(Claude も。2026-12-09)
+_ALT_USE = {"gemini": _GEM_USE, "claude": LOGS / "claude_usage.json", "chatgpt": LOGS / "chatgpt_usage.json"}   # 1日に何回起動したか(Claude も。2026-12-09)
 
 
 def alt_used_today(name: str) -> int:
@@ -1571,7 +1581,7 @@ def find_claude(cfg: Optional[dict] = None, name: Optional[str] = None) -> Optio
     """代わりのAI(Claude または Gemini)のコマンドの場所。無ければ None"""
     cfg = cfg or config()
     key = name or _alt(cfg)
-    return _resolve_cmd(str((cfg.get(key) or {}).get("command") or ("agy" if key == "gemini" else key)))
+    return _resolve_cmd(str((cfg.get(key) or {}).get("command") or {"gemini": "agy", "chatgpt": "codex"}.get(key, key)))
 
 
 def ask_claude(reason: str, quiet: bool = False) -> None:
@@ -1644,19 +1654,21 @@ def use_claude(level: str, why: str, which: Optional[str] = None) -> dict:
     from . import store
     if status(lite=True).get("running"):
         return {"ok": False, "message": "今、解析AIが動いています。終わってから(または止めてから)にしてください"}
-    w = which if which in ("claude", "gemini") else _alt()
+    w = which if which in ("claude", "gemini", "chatgpt") else _alt()
     if ai_order.load()["mode"][w] == "off":
         return {"ok": False, "message": f"{ai_order.LABEL[w]} は「使わない」にしてあります(常駐モニターの「解析AI → AIの優先順位とアカウント」で変えられます)"}
-    if which in ("claude", "gemini"):
+    if which in ("claude", "gemini", "chatgpt"):
         _STATE["alt"] = which
     if not find_claude():
         nm, key = _alt_label(), _alt()                 # 押した方の名前(消す前に。2026-12-11 「Claude を押したのに Gemini と出る」不具合修正)
         _STATE["alt"] = None
         msg = (f"{nm} のコマンドが見つからないので解析できませんでした"
-               + ("(Claude Code が入っていないか、入れた後にアプリを起動し直していません。常駐モニターの「解析AI → AIのアカウント」で確かめられます)"
-                  if key == "claude" else f"(config/agent.yaml の {key}.command に場所を書けば使えます)"))
+               + "(常駐モニターの「解析AI → AIの優先順位とアカウント」の「入れてログインする」から入れられます)")
         print(f"解析AI: {msg}")
         return {"ok": False, "message": msg}
+    if not _logged_in(w):                          # 入っているだけでは動かない(2026-12-24)
+        _STATE["alt"] = None
+        return {"ok": False, "message": f"{ai_order.LABEL[w]} にログインしていません。サーバーPCの常駐モニター「解析AI → AIの優先順位とアカウント」の「ログインする」からログインしてください"}
     if status(lite=True).get("running"):
         return {"ok": False, "message": "今、解析AIが動いています。終わってから(または止めてから)にしてください"}
     todo = store.todo_pages()
@@ -1665,7 +1677,7 @@ def use_claude(level: str, why: str, which: Optional[str] = None) -> dict:
     _ASK["pending"] = False
     _STATE["engine"] = level
     _STATE["stall_retry"] = 0
-    nm = _alt_label() if _alt() == "gemini" else f"Claude Sonnet(考える深さ {'低' if level == 'low' else '中'})"
+    nm = _alt_label() if _alt() != "claude" else f"Claude Sonnet(考える深さ {'低' if level == 'low' else '中'})"
     print(f"解析AI: {nm}で解析します({why}。読み取り待ち {len(todo)} ページ。終わったら優先順位どおりに戻ります)")
     r = start(f"{_alt_label()}で解析({why})")
     print(f"解析AI: {r.get('message')}")
@@ -1683,7 +1695,7 @@ def answer(text: str) -> None:
         _ASK["pending"] = False
         _STATE["engine"] = "low" if t == "1" else "medium"
         _STATE["stall_retry"] = 0
-        nm = _alt_label() if _alt() == "gemini" else f"Claude Sonnet(考える深さ {'低' if t == '1' else '中'})"
+        nm = _alt_label() if _alt() != "claude" else f"Claude Sonnet(考える深さ {'低' if t == '1' else '中'})"
         print(f"解析AI: {nm}で続けます。読み取り待ちが無くなったら OpenCode に戻ります")
         r = start(f"{_alt_label()}で代わりに({_ASK['reason']})")
         print(f"解析AI: {r.get('message')}")
@@ -1734,7 +1746,7 @@ def run_now(key: str, level: str = "low") -> dict:
     if not (find_command(cfg) if key == "opencode" else find_claude(cfg, key)):
         return {"ok": False, "message": f"{nm} のコマンドが見つかりません"}
     if not _logged_in(key):
-        return {"ok": False, "message": f"{nm} にログインしていません。下の「ログイン用のターミナルを開く」でログインしてください"}
+        return {"ok": False, "message": f"{nm} にログインしていません。下の「ログインする」からログインしてください"}
     lim = 0 if key == "opencode" else int((cfg.get(key) or {}).get("daily_runs") or 0)
     if lim and alt_used_today(key) >= lim:
         return {"ok": False, "message": f"{nm} は今日の上限({lim}回)に達しています。1日の回数を増やしてから押してください"}
@@ -1773,9 +1785,9 @@ def order_view() -> dict:
             c = gem_cost_summary()
             if c.get("budget_usd") and c["month_usd"] >= c["budget_usd"]:
                 bad = "今月の目安を超えたので、自動では使いません"
-        rows.append({"key": k, "label": ai_order.LABEL[k], "code": ai_names.code(f"claude-{(cfg.get(k) or {}).get('model') or 'sonnet'}" if k == "claude" else ((cfg.get(k) or {}).get("model") or "gemini") if k == "gemini" else (cfg.get("model") or "opencode")), "mode": o["mode"][k], "today": k in o["today"], "problem": bad, "used": used, "limit": lim,
+        rows.append({"key": k, "label": ai_order.LABEL[k], "code": ai_names.code(f"claude-{(cfg.get(k) or {}).get('model') or 'sonnet'}" if k == "claude" else ((cfg.get(k) or {}).get("model") or "gemini") if k == "gemini" else _gpt_name(cfg) if k == "chatgpt" else (cfg.get("model") or "opencode")), "mode": o["mode"][k], "today": k in o["today"], "problem": bad, "used": used, "limit": lim,
                      "rest": datetime.fromtimestamp(r).strftime("%m/%d %H:%M") if r > time.time() else None,
-                     "model": str(cfg.get("model") or "") if k == "opencode" else str((cfg.get(k) or {}).get("model") or "")})
+                     "model": str(cfg.get("model") or "") if k == "opencode" else str((cfg.get(k) or {}).get("model") or ""既定のモデル")})
     st = status(lite=True)
     run = st.get("last") or {}
     gc = gem_cost_summary() if (cfg.get("gemini") or {}).get("command") else None
@@ -1794,50 +1806,44 @@ def accounts(cfg: Optional[dict] = None) -> list:
     cfg = cfg or config()
     home = Path.home()
     out = []
-    oc = find_command(cfg)
-    oc_auth = home / ".local" / "share" / "opencode" / "auth.json"
-    out.append({"key": "opencode", "label": "OpenCode", "command": oc, "found": bool(oc),
-                "login": True if str(cfg.get("model") or "").endswith("-free") else oc_auth.exists(),
-                "login_note": "無料モデル(…-free)はログイン不要" if str(cfg.get("model") or "").endswith("-free")
-                else ("ログインの記録あり" if oc_auth.exists() else "ログインの記録なし"),
-                "how": "ターミナルで  opencode auth login  を実行し、使うサービスを選んでログイン"})
-    cl = find_claude(cfg, "claude")
+
+    def add(key, cmd, login, note, how):
+        out.append({"key": key, "label": ai_order.LABEL[key], "command": cmd, "found": bool(cmd), "login": login, "login_note": note, "how": how, "setup": ai_setup.view(key)})
+    free = str(cfg.get("model") or "").endswith("-free")
+    svc = ai_setup.opencode_services(home / ".local" / "share" / "opencode" / "auth.json")
+    add("opencode", find_command(cfg), free or bool(svc),
+        ("無料モデル(…-free)を使うので、ログインは要りません" if free else "ログインの記録あり" if svc else "ログインの記録なし") + (f"。登録してあるキー: {'、'.join(svc)}" if svc else ""),
+        "無料モデルの間は、何もしなくて使えます。無料枠が切れた時は、時間がたって戻るのを待つか、下の Claude などを使ってください" if free
+        else "「キーを入れる」から、使うサービスを選んでログインします")
+    if svc:
+        out[-1]["keys"] = svc
     cred = home / ".claude" / ".credentials.json"
     key = os.environ.get("ANTHROPIC_API_KEY") or _user_env("ANTHROPIC_API_KEY")
-    out.append({"key": "claude", "label": "Claude(Sonnet)", "command": cl, "found": bool(cl),
-                "login": bool(cred.exists() or key),
-                "login_note": "ログインの記録あり" if cred.exists() else ("ANTHROPIC_API_KEY あり" if key else "ログインの記録なし"),
-                "how": "ターミナルで  claude  を起動し、 /login と入れて、ブラウザで Claude のアカウントにログイン(有料プランのアカウント)"})
-    gm = find_claude(cfg, "gemini")
+    add("claude", find_claude(cfg, "claude"), bool(cred.exists() or key),
+        "ログインの記録あり" if cred.exists() else "ANTHROPIC_API_KEY あり(使った分だけ料金がかかります)" if key else "ログインの記録なし",
+        "ボタンを押すとターミナルが開き、続けてブラウザーでログインできます")
     gkey = os.environ.get("GEMINI_API_KEY") or _user_env("GEMINI_API_KEY")
     gset = home / ".gemini" / "antigravity-cli" / "settings.json"
     try:
         api_mode = '"modelProvider": "gemini"' in gset.read_text(encoding="utf-8").replace("'", '"').replace('":"', '": "')
     except OSError:
         api_mode = False
-    out.append({"key": "gemini", "label": "Gemini(agy)", "command": gm, "found": bool(gm),
-                "login": bool(gkey) if api_mode else None,
-                "login_note": ("有料APIキー(GEMINI_API_KEY)あり" if gkey else "有料APIキーのモードなのに GEMINI_API_KEY がありません") if api_mode
-                else "Googleアカウントでのログイン(アプリからは確かめられません。agy を起動して確認)",
-                "how": "APIキー: 普通の PowerShell で  setx GEMINI_API_KEY \"キー\"  → 見積アプリを終了して 見積アプリ常駐.bat で起動し直す。"
-                       "Googleログイン: ターミナルで agy を起動してログイン"})
+    add("gemini", find_claude(cfg, "gemini"), bool(gkey) if api_mode else None,
+        ("有料APIキー(GEMINI_API_KEY)あり" if gkey else "有料APIキーのモードなのに GEMINI_API_KEY がありません") if api_mode
+        else "Googleアカウントでのログイン(アプリからは確かめられません。agy を起動して確認)",
+        "ボタンを押すと agy が起動し、Google のアカウントでログインできます。有料の APIキーで使う時は、PowerShell で  setx GEMINI_API_KEY \"キー\"  → 見積アプリを再起動")
+    gpt = _logged_in("chatgpt")
+    add("chatgpt", find_claude(cfg, "chatgpt"), gpt, "ログインの記録あり" if gpt else "ログインの記録なし",
+        "ボタンを押すとターミナルが開き、続けてブラウザーでログインできます")
     return out
 
 
-def open_login(key: str) -> dict:
-    """ログイン用のターミナルを開く(サーバーPCの画面に出る。2026-12-09)"""
+def open_login(key: str, act: str = "login") -> dict:
+    """入れる・ログインする・キーを消す のターミナルを開く(サーバーPCの画面に出る。2026-12-09、2026-12-24 に作り直し)"""
+    if key not in ai_order.KEYS:
+        return {"ok": False, "message": "AIの指定が正しくありません"}
     cfg = config()
-    cmd = {"opencode": (find_command(cfg), "auth login"), "claude": (find_claude(cfg, "claude"), ""),
-           "gemini": (find_claude(cfg, "gemini"), "")}.get(key)
-    if not cmd or not cmd[0]:
-        return {"ok": False, "message": "コマンドが見つかりません(インストールされているか、config/agent.yaml の command を確認)"}
-    if sys.platform != "win32":
-        return {"ok": False, "message": "Windows のサーバーPCでだけ開けます"}
-    title = {"opencode": "OpenCode ログイン", "claude": "Claude ログイン(/login と入れてください)", "gemini": "Gemini(agy) ログイン"}[key]
-    line = f'start "{title}" cmd /k "cd /d %USERPROFILE% && "{cmd[0]}" {cmd[1]}"'
-    subprocess.Popen(line, shell=True)
-    print(f"解析AI: {title} の窓を開きました")
-    return {"ok": True, "message": f"サーバーPCに「{title}」のターミナルを開きました"}
+    return ai_setup.open_window(key, act, find_command(cfg) if key == "opencode" else find_claude(cfg, key))
 
 
 # ───────── 図面以外の作業を解析AIに頼む(見積書フォーマットの解析など。2026-12-21 ユーザー指示「アプリ側で頼んで結果を反映。全自動で」) ─────────

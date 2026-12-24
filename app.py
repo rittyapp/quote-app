@@ -1405,19 +1405,19 @@ class H(BaseHTTPRequestHandler):
                 threading.Timer(0.8, _up.restart).start()
                 return
             b = self._body()                            # /api/server/ai_run: Claude・Gemini で解析(トレイの「Claudeで解析する」と同じ)
-            which = "gemini" if b.get("which") == "gemini" else "claude"
+            which = b.get("which") if b.get("which") in ("gemini", "chatgpt") else "claude"
             level = "medium" if b.get("level") == "medium" else "low"
             from quote import agent_runner as _ar, store as _st
-            if not _ar.find_claude(None, which) or _ar.ai_order.load()["mode"][which] == "off":
+            if not _ar.find_claude(None, which) or not _ar._logged_in(which) or _ar.ai_order.load()["mode"][which] == "off":
                 return self._send(200, _ar.use_claude(level, "常駐モニター", which))
             if _ar.status(lite=True).get("running"):
                 return self._send(200, {"ok": False, "message": "今、解析AIが動いています。終わってから(または止めてから)にしてください"})
             n = len(_st.todo_pages())
             if not n:
                 return self._send(200, {"ok": False, "message": "読み取り待ちのページがありません"})
-            print(f"常駐モニター: {'Gemini' if which == 'gemini' else 'Claude'} で解析する が押されました({n}ページ)")
+            print(f"常駐モニター: {_ar.ai_order.LABEL[which]} で解析する が押されました({n}ページ)")
             threading.Thread(target=_ar.use_claude, args=(level, "常駐モニター", which), daemon=True).start()
-            return self._send(200, {"ok": True, "message": f"読み取り待ち {n} ページを{'Gemini(agy)' if which == 'gemini' else 'Claude Sonnet'}で解析します(準備に数十秒)"})
+            return self._send(200, {"ok": True, "message": f"読み取り待ち {n} ページを{_ar.ai_order.LABEL[which]}で解析します(準備に数十秒)"})
         if urllib.parse.urlparse(self.path).path == "/api/server/quit":    # 常駐モニターの「終了」(このPCからだけ。2026-11-16)
             if not self._local():
                 return self._send(403, {"error": "終了は、見積アプリが動いているPCからだけできます"})
@@ -1488,7 +1488,7 @@ class H(BaseHTTPRequestHandler):
             if not self._local():
                 return self._send(403, {"error": "ログインの窓は、見積アプリが動いているPC(サーバーPC)からだけ開けます"})
             from quote import agent_runner as _ar
-            return self._send(200, _ar.open_login(str(self._body().get("key") or "")))
+            return self._send(200, (lambda b: _ar.open_login(str(b.get("key") or ""), str(b.get("act") or "login")))(self._body()))
         if urllib.parse.urlparse(self.path).path == "/api/ai/order":   # 解析AIの優先順位と動作(サーバーPCからだけ。2026-12-22)
             if not self._admin():
                 return self._no_admin()
