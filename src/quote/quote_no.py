@@ -19,7 +19,7 @@ from .material_quote import config as mcfg
 
 OUT = sx.CACHE / "quote_no"
 KEEP_DAYS = 55                               # シンクスの履歴で日付を選べるのは約2か月前まで
-PEEK_V = 2                                   # 写しの取り方を変えたら上げる(もう一度だけ取る)
+PEEK_V = 3                                   # 写しの取り方を変えたら上げる(もう一度だけ取る)
 
 
 def shinx_history(op, d_from: str, d_to: str, **over) -> str:
@@ -81,7 +81,7 @@ def shinx_match(items: list, rows: list) -> dict:
     want: dict = {}
     for i, (_, it) in enumerate(items):
         nt = [_n(v) for v in (it.get("notes") or [])] + ["", ""]
-        k = (str(it.get("at") or "")[:10], _n(it.get("name")), _size((it.get("cond") or {}).get("size")), _f(it.get("qty")), _f(it.get("unit_price")), (nt[0], nt[1]))
+        k = (str(it.get("at") or "")[:10], _n(it.get("name")), _size((it.get("cond") or {}).get("size") or str(it.get("spec") or "").split(" ")[-1].split("x")), _f(it.get("qty")), _f(it.get("unit_price")), (nt[0], nt[1]))
         want.setdefault(k, []).append(i)
     out = {}
     for k, idx in want.items():
@@ -118,7 +118,7 @@ def _shinx_all(d_from: str, d_to: str) -> list:
 
 def _tries() -> dict:
     try:
-        return json.loads((OUT / "tries.json").read_text(encoding="utf-8"))
+        return json.loads((OUT / "tries2.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -168,7 +168,7 @@ def run_shinx(lock) -> int:
         else:
             tries[f"{p.stem}|{it['at']}"] = tries.get(f"{p.stem}|{it['at']}", 0) + 1
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "tries.json").write_text(json.dumps(dict(list(tries.items())[-3000:]), ensure_ascii=False), encoding="utf-8")
+    (OUT / "tries2.json").write_text(json.dumps(dict(list(tries.items())[-3000:]), ensure_ascii=False), encoding="utf-8")
     print(f"シンクスの見積番号: {n}件を一覧に入れました" + (f"(履歴で見分けられない物 {len(todo) - len(hit)}件)" if len(todo) > len(hit) else ""))
     return n
 
@@ -210,7 +210,10 @@ def hakudo_history(op, d_from: str, d_to: str) -> str:
         v = {"TxTorokubFrom": d_from, "TxTorokubTo": d_to, "TabId": tab[1] if tab else ""}.get(k, v)
         data.append((k, v))
         seen.add(k)
-    _, res = hw._req(op, urllib.parse.urljoin(url, f.action), data=urllib.parse.urlencode(data).encode("utf-8"),
+    go = re.search(r'(?is)<input[^>]*id="BT_SERCH"[^>]*formaction="([^"]+)"', m[0])       # 検索ボタンの送り先(フォームの送り先とは別)
+    if not go:
+        raise sx.PageError("白銅の見積り履歴の検索ボタンが見つかりません")
+    _, res = hw._req(op, urllib.parse.urljoin(url, go[1]), data=urllib.parse.urlencode(data).encode("utf-8"),
                      headers={"Referer": url, "Origin": hw.BASE, "Content-Type": "application/x-www-form-urlencoded"}, timeout=60)
     return res
 

@@ -40,6 +40,8 @@ def test_match():
     assert qn.shinx_match([_item(notes=["AA-1", "部品"])], rows) == {0: "102"}           # 取り直した時は新しい方
     assert qn.shinx_match([_item(unit_price=700)], rows) == {0: "103"}
     assert qn.shinx_match([_item(unit_price=999)], rows) == {}
+    old = _item(spec="4F A5052P 6x12x80", unit_price=700); old[1].pop("cond")
+    assert qn.shinx_match([old], rows) == {0: "103"}                                    # 条件の控えが無い古い見積
     same = qn.shinx_rows(_row(0, "201") + _row(1, "202"))
     assert qn.shinx_match([_item(at="2026-01-02T11:00:00"), _item(at="2026-01-02T10:00:00")], same) == {0: "202", 1: "201"}
     assert qn.shinx_match([_item()], same) == {}                                        # どちらか分からない → 出さない
