@@ -154,11 +154,13 @@ def all_quotes() -> list[dict]:
         mine = _load_store()
         moved = {r.get("src_name") for r in mine if r.get("src_name")}      # 【5】から取り込んだ資料は、前の読み取り(market)を出さない(2重)
         rows = mine + [r for r in _market_rows() if Path(str(r.get("file") or "")).name not in moved]
-        ed = _scope_edits()
+        ed, names = _scope_edits(), {}
         for r in rows:
             r["_key"] = dno_key(r.get("drawing_no"))
             raw = r.get("supplier_raw") or r.get("supplier")
-            e = _entry_for(raw, ed)
+            if raw not in names:                       # 会社名ごとに1回だけ調べる(何千行あっても会社は数十。2026-12-24)
+                names[raw] = _entry_for(raw, ed)
+            e = names[raw]
             r["supplier_raw"] = raw
             r["supplier"] = e["name"] if e else raw
             _fix_ocr(r)
@@ -193,6 +195,13 @@ def edit_rows(items: list) -> list[dict]:
 
 def _edited(base: Optional[dict], qid: str, fields: dict) -> dict:
     """取り込んだ見積の1行を直した行(図番の付け直し・範囲・消す)。【5】の読み取り(m:…)は直さず、直した行を新しく足す"""
+    if not base and qid.startswith("d:"):          # 単価の行が無い図面のページに、人が値を入れた → 新しい行にする(2026-12-24)
+        _, page, rel = qid.split(":", 2)
+        d = next((x for x in _drawing_rows(set()) if x["id"] == qid), None)
+        if not d:
+            raise ValueError("この図面のページが見つかりません")
+        return {"id": f"dq:{page}:{rel}", "origin": "buy5", "drawing_no": "", "qty": 1, "supplier": d["supplier"], "date": d["date"], "file": rel, "page": int(page), **fields,
+                "human_fields": sorted(k for k in fields if k != "ignored")}
     if not base:
         raise ValueError("見積が見つかりません")
     typed = [k for k, v in fields.items() if k not in ("ignored",) and str(v if v is not None else "") != str(base.get(k) if base.get(k) is not None else "")]
@@ -746,7 +755,7 @@ def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", s
                 if any(k in r for k in ("material_included", "machining_included")):
                     sc = {"material": bool(r.get("material_included")), "machining": bool(r.get("machining_included")),
                           "heat": bool(r.get("heat_included")), "surface": bool(r.get("surface_included"))}
-                out.append({"drawing_no": r.get("drawing_no") or "", "name": r.get("name"), "size": r.get("size_text") or None, "qty": r.get("qty") or 1,
+                out.append({"drawing_no": r.get("drawing_no") or "", "name": r.get("name"), "size": r.get("size_text") or None, "grade": r.get("material_raw") or None, "qty": r.get("qty") or 1,
                             "unit_price": r.get("unit_price"), "supplier": canon(sup_name) or None,
                             "date": dd, "scope": sc, "file": rel, "page": pno + 1, "ocr": True, "sha": sha or None, "guess": guess or None})
             if not any(o.get("page") == pno + 1 for o in out):
@@ -818,6 +827,8 @@ def _known_build() -> dict:
                         out.setdefault(dno_key(part), d.name)
         except OSError:
             pass
+    if out != _KNOWN["map"]:
+        _KNOWN["ver"] = _KNOWN.get("ver", 0) + 1
     _KNOWN.update(at=_t.time(), map=out, busy=False)
     return out
 
@@ -841,10 +852,55 @@ def review_rows() -> list[dict]:
     return out
 
 
+_GR: dict = {}
+
+
+def grade_in(text) -> str:
+    """品名・サイズの文字に入っている材質(例「52S 切板」→ 52S、「304(NO1)切板」→ SUS304)。無ければ空(2026-12-24 ユーザー指示)"""
+    t = str(text or "")
+    if t not in _GR:
+        from .market import detect_material
+        raw = detect_material(t)[1]
+        if raw == "304":
+            raw = "SUS304"
+        elif re.search(r"[0-9A-Z]", raw):               # 質別まで取る(A5052 → A5052P-H112)
+            m = re.search(re.escape(raw) + r"[0-9A-Z]*(?:-[0-9A-Z]+(?:/[0-9][0-9A-Z]*)?)?", unicodedata.normalize("NFKC", t).upper())
+            raw = m.group(0) if m else raw
+        if len(_GR) > 50000:
+            _GR.clear()
+        _GR[t] = re.sub(r"\s+", "", raw)
+    return _GR[t]
+
+
+def _drawing_rows(have: set) -> list[dict]:
+    """図面と見分けたページのうち、単価の行が無い物(手書きの単価など、OCR で明細にならなかった図面)。have = 行がある (資料, ページ)"""
+    from . import buy_draw
+    from .market import SupplierBook
+    out, book, names = [], None, {}
+    for k, d in buy_draw.docs().items():
+        ps = [p for p in d.get("d") or [] if (k, p) not in have]
+        if not ps:
+            continue
+        fn = from_filename(Path(k).name)
+        who = fn.get("phone_digits") or fn.get("name_hint") or ""
+        if who and who not in names:                   # ファイル名の頭(電話番号・会社名)ごとに1回だけ調べる
+            book = book or SupplierBook.load()
+            m = book.match_filename(Path(k).name)
+            names[who] = canon(m.name if m and m.name else f"電話 {fn['phone']}" if fn.get("phone") else fn["name_hint"])
+        for p in ps:
+            out.append({"id": f"d:{p}:{k}", "drawing_no": "", "supplier": names.get(who) or None, "date": fn.get("date"), "file": k, "page": p, "bulk": True,
+                        "status": "単価なし", "guess": {"supplier": "ファイル名", "date": "ファイル名の日付(受け取った日)"}})
+    return out
+
+
+_LIST_KEYS = ("id", "status", "supplier", "supplier_raw", "drawing_no", "name", "grade", "size", "qty", "unit_price", "date", "file", "page", "bulk", "guess", "unread", "human_fields", "at", "origin")
+
+
 def list_rows() -> list[dict]:
-    """取り込んだ見積の全部(画面の「全件」)。状態: 一致(図面がある) / 要確認 / 使わない。表示用に全角半角をそろえる"""
+    """取り込んだ見積の全部(画面の「全件」)と、単価の行が無い図面のページ。状態: 一致(図面がある) / 要確認 / 図面なし / 単価なし / 使わない。表示用に全角半角をそろえる"""
+    from . import buy5_batch, buy_draw
     known = known_drawings()
-    out = []
+    out, have = [], set()
     for q in all_quotes():
         if q.get("origin") == "market":
             continue
@@ -855,14 +911,48 @@ def list_rows() -> list[dict]:
             st = "要確認"                                 # 図面はあるが、読んだ値をまだ人が見ていない
         elif st == "要確認" and q.get("bulk") and not q.get("human_fields"):
             st = "図面なし"                               # 【5】をまとめて読んだ物で、今の図面に合う図番が無い(2026-12-23)
-        r = {k: v for k, v in q.items() if not k.startswith("_")}
-        r.update(status=st, doc_url=doc_url(q), supplier=unicodedata.normalize("NFKC", str(q.get("supplier") or "")) or None,
-                 file_label=unicodedata.normalize("NFKC", Path(str(q.get("file") or "")).name), folder=known.get(q.get("_key") or ""))
+        r = {k: q[k] for k in _LIST_KEYS if q.get(k) not in (None, "", [], {})}      # 画面で使う物だけ(空の欄は送らない。2026-12-24)
+        if not r.get("grade") and "grade" not in (q.get("human_fields") or []):
+            g = q.get("material") or grade_in(f"{q.get('name') or ''} {q.get('size') or ''}")
+            if g:
+                r.update(grade=g, guess={**(q.get("guess") or {}), "grade": "品名の文字から"} if not q.get("material") else q.get("guess"))
+        r.update(id=q["id"], status=st, folder=known.get(q.get("_key") or ""))
         sc, src, sure = scope_of(q)
         r.update(scope_label=scope_label(sc), scope_sure=sure)
+        have.add((q.get("file"), q.get("page") or 1))
         out.append(r)
-    out.sort(key=lambda r: (r.get("at") or "", r.get("file") or "", r.get("page") or 0), reverse=True)
+    out += _drawing_rows(have)
+    ds, sent = buy_draw.docs(), buy_draw.sent()
+    days: dict = {}
+    for r in out:
+        f, p = str(r.get("file") or ""), r.get("page") or 1
+        r.update(doc_url=doc_url(r), supplier=unicodedata.normalize("NFKC", str(r.get("supplier") or "")) or None, file_label=unicodedata.normalize("NFKC", Path(f).name),
+                 draw=p in ((ds.get(f) or {}).get("d") or ()) or None)
+        s = sent.get((f, p))
+        if s:
+            r["sent"] = {k: s.get(k) for k in ("at", "by", "id")}
+        if f not in days:                                # 【5】の資料は受け取った日時、画面から入れた物は入れた日時の新しい順
+            days[f] = buy5_batch.stamp(Path(f).name) if r.get("bulk") else None
+        r["_o"] = days[f] or r.get("at") or ""
+    out.sort(key=lambda r: (r.pop("_o"), r.get("file") or "", r.get("page") or 0), reverse=True)
     return out
+
+
+_VIEW: dict = {"sig": None, "v": "", "rows": [], "sup": []}
+_VIEW_LOCK = threading.Lock()
+
+
+def view() -> dict:
+    """画面用の一覧と仕入先。元のファイルが変わっていなければ、前に作った物をそのまま返す(2026-12-24 ユーザー指示)。{"v": 版, "rows", "sup"}"""
+    import hashlib
+    from . import buy_draw
+    with _VIEW_LOCK:
+        known_drawings()
+        sig = (_KNOWN.get("ver"), *(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT, MARKET / "suppliers.csv")), *buy_draw.sig())
+        if _VIEW["sig"] != sig:
+            rows, sup = list_rows(), supplier_table()
+            _VIEW.update(sig=sig, v=hashlib.md5(repr(sig).encode()).hexdigest()[:12], rows=rows, sup=sup)
+        return dict(_VIEW)
 
 
 def edit_many(qids: list, fields: dict) -> list[dict]:

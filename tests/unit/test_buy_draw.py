@@ -1,0 +1,102 @@
+"""仕入先の資料の図面: 見分ける・自動見積もりに入れる・一覧(2026-12-24)。資料は作り物"""
+import json
+import sys
+from pathlib import Path
+
+import fitz
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from quote import buy5_batch as b5, buy_draw as bd, buy_quotes as bq, ingest  # noqa: E402
+
+
+def _pdf(path):
+    d = fitz.open()
+    a = d.new_page(width=842, height=595)                                # 図面: 外枠 + 右下の表題欄
+    a.draw_rect(fitz.Rect(40, 40, 802, 555)); a.draw_rect(fitz.Rect(560, 480, 802, 555)); a.draw_circle((300, 280), 90)
+    b = d.new_page(width=595, height=842)                                # 見積書: 横に長い表
+    for i in range(20):
+        b.draw_line((50, 300 + i * 20), (545, 300 + i * 20))
+    for x in (50, 200, 545):
+        b.draw_line((x, 300), (x, 680))
+    c = d.new_page(width=595, height=842)
+    c.insert_text((60, 60), "notice")
+    e = d.new_page(width=842, height=595)
+    e.draw_rect(fitz.Rect(40, 40, 802, 555))
+    d.save(path)
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    buy, db, work = tmp_path / "buy", tmp_path / "db", tmp_path / "work"
+    for d in (buy, db, work):
+        d.mkdir()
+    _pdf(buy / "0900000000-20260102030405678.pdf")
+    monkeypatch.setattr(bq, "BUY", buy); monkeypatch.setattr(bq, "MARKET", tmp_path)
+    for n, f in (("STORE", "q"), ("PROGRESS", "p"), ("SCOPE_EDIT", "s")):
+        monkeypatch.setattr(bq, n, db / f)
+    monkeypatch.setattr(bd, "PAGES", db / "pages"); monkeypatch.setattr(bd, "SENT", db / "sent"); monkeypatch.setattr(b5, "STATE", db / "st")
+    monkeypatch.setattr(bq, "known_drawings", lambda: {"AB1": "f"})
+    monkeypatch.setitem(bq._CACHE, "sig", None); monkeypatch.setitem(bq._VIEW, "sig", None)
+    b5._RUN["loaded"] = False
+    b5._SCAN.update(at=0.0, full=0.0, v=None)
+    real = ingest.ingest_pdf
+    monkeypatch.setattr(ingest, "ingest_pdf", lambda f: real(f, work))
+    yield buy, work
+    bq._CACHE["sig"] = None
+    b5._SCAN.update(at=0.0, full=0.0, v=None)
+
+
+K = "0900000000-20260102030405678.pdf"
+
+
+def test_find_send_once_and_mark(env):
+    buy, work = env
+    assert bd.look(bd._todo()) == 1 and bd.docs()[K]["d"] == [1, 4] and not bd._todo()
+    rows = bq.list_rows()
+    assert {(r["page"], r["status"], r["draw"], r["date"]) for r in rows} == {(1, "単価なし", True, "2026-01-02"), (4, "単価なし", True, "2026-01-02")}
+    v = bq.view()["v"]
+    assert bq.view()["v"] == v
+    r = bd.to_quote([(K, 1), (K, 1)], "pc")
+    assert len(r["new"]) == 1 and not r["errors"]
+    j = next(work.rglob("*_p001.json"))
+    assert json.loads(j.read_text(encoding="utf-8"))["provenance"]["buy_src"] == {"file": K, "page": 1}
+    with fitz.open(j.with_suffix(".pdf")) as d:
+        assert d.page_count == 1                                          # そのページだけ
+    r = bd.to_quote([(K, 1), (K, 4)], "pc2")
+    assert (len(r["new"]), r["skip"]) == (1, 1)                           # 2回目は入らない
+    assert bq.view()["v"] != v and all(x["sent"]["by"] for x in bq.view()["rows"])
+    assert (buy / K).exists()
+    assert bd.to_quote([("../x.pdf", 1), (K, 9)], "pc")["errors"].__len__() == 2
+    with pytest.raises(ValueError):
+        bd.to_quote([(K, i) for i in range(99)], "pc")
+
+
+def test_type_price_on_drawing_without_row(env):
+    bd.look(bd._todo())
+    bq.edit_rows([(f"d:4:{K}", {"drawing_no": "AB-1", "unit_price": 500})])
+    r = {x["page"]: x for x in bq.list_rows()}
+    assert r[4]["status"] == "一致" and r[4]["draw"] and r[4]["unit_price"] == 500 and r[1]["status"] == "単価なし"
+    assert not bq.candidates("AB1", 1)[0]["unsure"]                      # 人が入れた値なので使う
+    bq.edit_many([f"d:1:{K}"], {"ignored": True})
+    assert {x["page"]: x["status"] for x in bq.list_rows()}[1] == "使わない"
+
+
+def test_folder_is_not_read_when_nothing_changed(env, monkeypatch):
+    buy, _ = env
+    n, real = [0], b5._files
+    monkeypatch.setattr(b5, "_files", lambda *a: n.__setitem__(0, n[0] + 1) or real(*a))
+    b5.scan(); k = n[0]
+    b5._SCAN["at"] = 0
+    b5.scan()
+    assert n[0] == k
+    (buy / "new.pdf").write_bytes(b"%PDF")
+    b5._SCAN["at"] = 0
+    assert b5.scan()["total"] == 2 and n[0] > k
+    d = b5.view()
+    assert b5.view(d["v"]) == {"same": True, "v": d["v"], "state": d["state"]}
+
+
+def test_grade_from_name():
+    f = bq.grade_in
+    assert [f("52S 切板 5x42"), f("304(NO1)切板"), f("アル(A5052P-H112) 10.00 X"), f("C1100P-1/4H 8.00"), f("ガイドPOM帯電"), f("支柱")] == ["52S", "SUS304", "A5052P-H112", "C1100P-1/4H", "POM", ""]

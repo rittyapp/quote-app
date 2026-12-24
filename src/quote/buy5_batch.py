@@ -7,6 +7,7 @@
 - 読んだ記録は db/buy5_progress.jsonl。明細が無い資料・図番の合わない行は「要確認」に出さない(古い資料が何千件もあるため)"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -129,10 +130,35 @@ def _store_info() -> tuple:
     return drop or None, shas
 
 
+def folder_sig() -> tuple:
+    """フォルダと記録の更新時刻。前と同じなら、資料は増えても減ってもいない → 中を読みに行かない(2026-12-24 ユーザー指示)"""
+    ds = [bq.BUY]
+    for top in (bq.BUY / bq.DONE_DIR_NAME, bq.BUY / bq.IMPORT_DIR_NAME):
+        ds.append(top)
+        try:
+            with os.scandir(top) as it:
+                ds += [Path(e.path) for e in it if e.is_dir()]
+        except OSError:
+            pass
+
+    def mt(p):
+        try:
+            st = os.stat(p)
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+    return (*((str(d), (mt(d) or (0,))[0]) for d in sorted(ds)), mt(bq.PROGRESS), mt(bq.STORE), str(_load().get("retry_from") or ""))
+
+
 def scan(fresh: bool = False) -> dict:
-    """フォルダの中身を数える(1分は使い回す)"""
+    """フォルダの中身を数える。1分は使い回し、その後もフォルダと記録が変わっていなければ数え直さない(30分に1回は数える)"""
     with _LOCK:
         if not fresh and _SCAN["v"] and time.time() - _SCAN["at"] < 60:
+            return _SCAN["v"]
+    sig = folder_sig()
+    with _LOCK:
+        if not fresh and _SCAN["v"] and _SCAN.get("sig") == sig and time.time() - _SCAN.get("full", 0) < 1800:
+            _SCAN["at"] = time.time()
             return _SCAN["v"]
     root = [x for x in _files(bq.BUY, False) if x[0].lower().endswith(".pdf")]
     done, drop = _files(bq.BUY / bq.DONE_DIR_NAME, True), _files(bq.BUY / bq.IMPORT_DIR_NAME, True)
@@ -158,12 +184,34 @@ def scan(fresh: bool = False) -> dict:
     v = {"total": len(root) + len(done), "todo": len(root) - sum(n.values()), "read": n[OK] + len(done), "none": n[NONE], "ng": n[NG], "oldest": ts[0] if ts else None, "newest": ts[-1] if ts else None,
          "last": max((str(x.get("at") or "") for x in pg.values()), default="") or None, "drop": {"n": len(drop), "last": drop_last}, "_todo": todo}
     with _LOCK:
-        _SCAN.update(at=time.time(), v=v)
+        _SCAN.update(at=time.time(), full=time.time(), v=v, sig=sig)
     return v
 
 
-def status() -> dict:
-    s, v = dict(_load()), scan()
+def view(ver: str = "") -> dict:
+    """画面用。待たせない(数えるのは裏で1つだけ。それまでは前に数えた値)。画面が持っている物(ver)と同じなら {"same": True} だけ返す"""
+    if not _SCAN["v"] or time.time() - _SCAN["at"] >= 60:
+        with _LOCK:
+            go = not _RUN.get("scan")
+            _RUN["scan"] = True
+        if go:
+            def bg():
+                try:
+                    scan()
+                except Exception as ex:  # noqa: BLE001
+                    print(f"[!] 【5】の資料を数える処理で失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
+                finally:
+                    _RUN["scan"] = False
+            threading.Thread(target=bg, daemon=True).start()
+    if not _SCAN["v"]:
+        return {"counting": True, "state": _load()["state"]}
+    d = status(_SCAN["v"])
+    d["v"] = hashlib.md5(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    return {"same": True, "v": d["v"], "state": d["state"]} if ver == d["v"] else d
+
+
+def status(v: Optional[dict] = None) -> dict:
+    s, v = dict(_load()), v or scan()
     sec = sorted(_RUN["secs"][-30:])
     return {**{k: x for k, x in v.items() if k != "_todo"}, "state": s["state"], "night": s["night"], "at": s["at"], "by": s["by"], "now": _RUN["now"],
             "sec": round(sum(sec) / len(sec), 1) if sec else None, "night_from": NIGHT_FROM, "night_to": NIGHT_TO}
@@ -315,7 +363,7 @@ def _step(recalc: Callable, others_busy: Callable, quiet: Callable) -> float:
     finally:
         _RUN["now"] = None
     if r is None:
-        _SCAN["at"] = 0.0
+        _SCAN.update(at=0.0, full=0.0)
         return 0.5
     _RUN["secs"] = (_RUN["secs"] + [time.time() - t])[-30:]
     with _LOCK:                                                          # 数は、読むたびに直す(フォルダは1分に1回だけ見る)

@@ -810,10 +810,13 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, purchase.similar(q.get("model") or "", q.get("id") or ""))
             if u.path == "/api/buyq/folder5":          # 【5】フォルダの資料の数・日時・まとめて解析の様子(2026-12-23)
                 from quote import buy5_batch
-                return self._send(200, buy5_batch.status())
-            if u.path == "/api/buyq/list":              # 取り込んだ見積の全部(状態つき)。jobs_only=1 は取り込みの状況だけ(軽い)
-                from quote import buy_quotes as bq
-                return self._send(200, {"rows": None if q.get("jobs_only") else bq.list_rows(), "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
+                return self._send(200, buy5_batch.view(q.get("v") or ""))
+            if u.path == "/api/buyq/list":              # 取り込んだ見積の全部と仕入先。v = 画面が持っている版。同じなら中身は送らない / jobs_only=1 は件数と取り込みの状況だけ
+                from quote import buy_draw, buy_quotes as bq
+                w = bq.view()
+                full = not q.get("jobs_only") and q.get("v") != w["v"]
+                return self._send(200, {"v": w["v"], "rows": w["rows"] if full else None, "suppliers": w["sup"] if full else None, "looking": buy_draw.RUN["left"],
+                                        "count": {"rev": sum(r["status"] == "要確認" for r in w["rows"]), "all": len(w["rows"]), "sup": len(w["sup"])}, "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
                                         "queue": {"wait": sum(1 for j in _BUYQ_JOBS if j["status"] == "待ち"), "running": sum(1 for j in _BUYQ_JOBS if j["status"] == "OCR中"),
                                                   "done": sum(1 for j in _BUYQ_JOBS if j["status"] == "済み"), "fail": sum(1 for j in _BUYQ_JOBS if j["status"] == "読めませんでした")}})
             if u.path == "/api/buyq/suppliers.xlsx":    # 仕入先の画面を Excel に(2026-12-23)
@@ -1578,7 +1581,10 @@ class H(BaseHTTPRequestHandler):
                 from quote import access_log as _al5, buy5_batch
                 who = _al5.who(self._ip())
                 buy5_batch.start(who) if self._body().get("do") == "start" else buy5_batch.pause(who)
-                return self._send(200, buy5_batch.status())
+                return self._send(200, buy5_batch.view())
+            if u.path == "/api/buyq/to_quote":         # 仕入先の資料の図面のページを、自動見積もりに入れる(2026-12-24 ユーザー指示)
+                from quote import access_log as _al6
+                return self._send(200, _buyq_to_quote([(x["file"], x["page"]) for x in self._body().get("items") or []], _al6.who(self._ip())))
             if u.path in ("/api/buyq/suppliers_xlsx", "/api/buyq/suppliers_undo"):   # 仕入先の Excel入力(2026-12-23)。X-Apply が無い時は、変わる所を返すだけ
                 from quote import buy_quotes as bq, supplier_excel as sx_
                 self._last_body = {}
@@ -2183,6 +2189,8 @@ def _buyq_import(h) -> dict:
     job = {"file": rel, "name": name, "sha": sha, "sup": sup, "date": date, "status": "待ち", "at": datetime.now().isoformat(timespec="seconds")}
     _BUYQ_JOBS.append(job)
     _BUYQ_Q.put(job)
+    from quote import buy_draw
+    buy_draw.wake()
     _buyq_worker_start()
     waiting = sum(1 for j in _BUYQ_JOBS if j["status"] in ("待ち", "OCR中"))
     return {"ok": True, "ocr": True, "file": rel, "waiting": waiting,
@@ -2277,17 +2285,33 @@ def _save_upload(h) -> dict:
 
 
 
-def ingest_and_start(reason: str, skip=frozenset(), start: bool = True) -> dict:
-    """【1】見積もり前 のPDFを【2】へ取り込み、読み取り待ちのページがあれば図面解析(OpenCode)を起動する。"""
+def _start_new(reason: str, made: list, start: bool = True) -> tuple:
+    """取り込んだ図面のうち読み取り待ちがあれば、解析AIを始める。(待ちの数, 始めた結果)"""
     from quote import agent_runner
-    from quote.ingest import SAME, ingest_all
-    made = ingest_all(skip=skip)
-    same = list(SAME)
     todo = [p.stem for p, r in store.load_many(made) if (r.get("extraction") or {}).get("status") == "TODO"]
     agent = None
     if todo and start and agent_runner.config().get("auto_after_ingest"):
         agent = agent_runner.start(f"{reason} {len(todo)}ページ", todo)
-    return {"pages": len(made), "todo": len(todo), "agent": agent, "same": same}
+    return len(todo), agent
+
+
+def _buyq_to_quote(items: list, who: str) -> dict:
+    from quote import buy_draw
+    r = buy_draw.to_quote(items, who, LOCK)
+    with LOCK:
+        todo, agent = _start_new("仕入図", r["made"])
+    if r["new"]:
+        print(f"仕入先の資料の図面を {len(r['new'])} 枚、自動見積もりに入れました ← {who}")
+    return {"n": len(r["new"]), "skip": r["skip"], "same": r["same"], "errors": r["errors"], "todo": todo, "agent": agent}
+
+
+def ingest_and_start(reason: str, skip=frozenset(), start: bool = True) -> dict:
+    """【1】見積もり前 のPDFを【2】へ取り込み、読み取り待ちのページがあれば図面解析(OpenCode)を起動する。"""
+    from quote.ingest import SAME, ingest_all
+    made = ingest_all(skip=skip)
+    same = list(SAME)
+    todo, agent = _start_new(reason, made, start)
+    return {"pages": len(made), "todo": todo, "agent": agent, "same": same}
 
 
 
@@ -2629,6 +2653,8 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=hakudo_auto.loop, args=(est, LOCK, _hakudo_mod), daemon=True).start()
     from quote import buy5_batch as _b5                   # 【5】の資料をまとめて読む(「解析する」を押した時・夜間の自動再開。2026-12-23)
     threading.Thread(target=_b5.loop, args=(_buyq_recalc, lambda: _BUYQ_Q.unfinished_tasks > 0, lambda: _quiet(600)), daemon=True).start()
+    from quote import buy_draw as _bd                     # 仕入先の資料から図面のページを見分ける(2026-12-24)
+    threading.Thread(target=_bd.loop, daemon=True).start()
     from quote import purchase as _purchase
     threading.Thread(target=_purchase.loop, args=(est, LOCK), daemon=True).start()
     from quote import preread as _preread

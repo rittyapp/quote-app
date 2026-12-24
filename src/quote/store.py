@@ -489,6 +489,7 @@ def summary(rec: dict, path: Path) -> dict:
         "id": rec["id"], "folder": path.parent.name, "same": _same_key(rec, path),
         "category": rec.get("category") if rec.get("category") is not None else (rec.get("provenance") or {}).get("case_folder"), "page_kind": rec.get("page_kind"), "quote_target": rec.get("quote_target"),
         "customer": _canon_customer(h.get("customer"), _user_customer(rec)), "customer_raw": h.get("customer"), "contact": h.get("contact"), "contact_auto": (None if h.get("contact") else _auto_contact(_canon_customer(h.get("customer"), _user_customer(rec)))), "customer_dept": h.get("customer_dept"), "drawing_no": h.get("drawing_no"), "part_name": h.get("part_name"),
+        "buy_src": (rec.get("provenance") or {}).get("buy_src"),             # 仕入先の資料から入れた図面 = 「仕入図」の印(2026-12-24)
         "pre": _preread_view(rec) or None,                                   # 下読み(アプリの OCR)の図番・材質(2026-12-18)
         "reuse": None if (rec.get("reuse") or {}).get("mark_off") or (rec.get("reuse") or {}).get("from") == rec["id"] else rec.get("reuse") or None, "reuse_wait": (rec.get("extraction") or {}).get("reuse_wait"),     # 同じ図面の流用(2026-11-20)
         "ai_by": ai_names.code((rec.get("extraction") or {}).get("by")) or None, "guide_rev": (rec.get("extraction") or {}).get("guide_rev"),   # 検索の裏コマンド by: / rev: 用(2026-11-20)

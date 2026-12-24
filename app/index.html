@@ -645,7 +645,7 @@ function searchHit(r, tx){
       const alias = {sonnet:"cs", opus:"co", claude:"c", deepseek:"ds", muse:"ms", gemini:"gm", opencode:"oc/"}[v];   // 元の名前でも探せる(略称に読み替え)
       const by = String(r.ai_by || "").toLowerCase();
       return /^(rev|手順)$/.test(m[1]) ? String(r.guide_rev || "").toLowerCase().includes(v) : by.includes(v) || (!!alias && by.split("/").some((x,i,a)=>(x + (i < a.length-1 ? "/" : "")).startsWith(alias))); }
-    return [r.drawing_no,r.part_name,r.grade,(r.pre||{}).dno,(r.pre||{}).mat,r.id,r.customer,r.category,r.process,PROC[r.process]||""].join(" ").toLowerCase().includes(w);
+    return [r.drawing_no,r.part_name,r.grade,(r.pre||{}).dno,(r.pre||{}).mat,r.id,r.customer,r.category,r.process,PROC[r.process]||"",r.buy_src?"仕入図":""].join(" ").toLowerCase().includes(w);
   });
 }
 // 同じ名前・同じ中身の PDF が重なった時(別のサーバーのフォルダをまとめた等)は、入力日時の新しい方だけ出す(2026-12-23 ユーザー指示)
@@ -698,7 +698,7 @@ function render(){
       <td class="name" data-col="customer" title="${esc(r.customer)}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
       <td data-col="contact">${doc ? "" : `<input type="text" class="ed" data-f="contact" value="${esc(r.contact||"")}" placeholder="${esc(r.contact_auto||"")}" style="width:7em${!r.contact && r.contact_auto ? ";background:#f3f6ff" : ""}" title="${r.contact ? "客先の担当者(見積書の宛先に入ります。例 石田様)" : r.contact_auto ? "空欄 = この客先で最後に使った担当「"+esc(r.contact_auto)+"」が見積書に入ります。違う人なら入れてください(次からその人になります)" : "客先の担当者(見積書の宛先に入ります。例 石田様)"}">`}</td>
       <td class="name" data-col="category" title="${esc(r.category||"")}${sortKey==="category"?"(ダブルクリックでこの分類を全部チェック)":""}\n※見積書反映可能(見積書出力の「タイトル」に分類を使えます)">${esc(r.category||"")}</td>
-      <td>${preDno(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この印を消せます(図面は消えません)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
+      <td>${preDno(r)}${buySrc(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この印を消せます(図面は消えません)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
       <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}${splitMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
       ${listCells(r)}</tr>`}).join("");
   if(COLS.some((c,i)=>c !== COLS_BASE[i])) $("#tbl tbody").querySelectorAll("tr").forEach(colArrange);     // PC ごとの列の順にする
@@ -788,7 +788,7 @@ function renderTiles(v){
       <input type="checkbox" class="tsel" ${sel.has(r.id)?"checked":""} ${canSel(r)?"":"disabled"} title="TODO は「優先」に、解析済みは見積書・自動入力に使う">
       <span class="badge tbadge ${s}">${esc(s)}</span>
       <div class="tbody">
-        <div class="tno" title="${esc(r.drawing_no||"")}">${r.drawing_no || !(r.pre||{}).dno ? esc(r.drawing_no || (doc ? r.page_kind : "(図番なし)")) : preDno(r)}${r.priority&&r.extraction==="TODO"?'<span class="pr">優先</span>':""}${r.quoted?'<span class="qd">見積済</span>':""}${matIcons(r)}${pencil(r)}</div>
+        <div class="tno" title="${esc(r.drawing_no||"")}">${r.drawing_no || !(r.pre||{}).dno ? esc(r.drawing_no || (doc ? r.page_kind : "(図番なし)")) : preDno(r)}${buySrc(r)}${r.priority&&r.extraction==="TODO"?'<span class="pr">優先</span>':""}${r.quoted?'<span class="qd">見積済</span>':""}${matIcons(r)}${pencil(r)}</div>
         <div class="tname" title="${esc(r.part_name||"")}">${esc(r.part_name||"")}</div>
         <div class="tcust" title="${esc(r.customer||"")}">${esc(r.customer||"")}</div>
         <div class="trow"><span class="small">${r.grade || !(r.pre||{}).mat ? esc([r.grade, r.size].filter(Boolean).join(" ・ ")) : preMat(r)}${dimMark(r)}</span></div>
@@ -939,6 +939,8 @@ function fxAfterAsk(){ if(fxNav){ const n = fxNav; fxNav = null; active = n; ope
     bar.addEventListener("pointermove", mv); bar.addEventListener("pointerup", up); });
   $("#dFacts").addEventListener("close", ()=>{ top.style.removeProperty("--fxL"); top.style.removeProperty("--fxR"); fxNav = null; });
 })();
+function buySrc(r){ const b = r.buy_src; if(!b) return "";       // 仕入先の資料から入れた図面(客先の図面とは別のファイルなので、同じ図番が2つ並ぶことがある。2026-12-24 ユーザー指示)
+  return `<a class="qd" style="background:#fde68a;color:#78350f;text-decoration:none" target="_blank" href="/api/buyq/doc?f=${encodeURIComponent(b.file)}#page=${b.page||1}" onclick="event.stopPropagation()" title="仕入先の資料から入れた図面です。押すと元の資料を開きます&#10;${esc(b.file)} ${b.page||1}ページ">仕入図</a>`; }
 function matIcons(r){              // 材料見積の1文字アイコン(2026-10-29)。材 = 材料見積準備でCSVを作った / 白 = 白銅の回答(見積もり確定)を材料費に反映(材料屋の頭文字)
   let h = "";
   // 「材」アイコン(材料見積準備でCSVを作った)は出さない(2026-10-30 ユーザー指示)
