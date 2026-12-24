@@ -51,6 +51,7 @@ main_rate:
   sheet_flat: SHEET        # 板金板物(曲げなし。均一の板厚・レーザー等の切り抜き)  r8
   sheet_bend: SHEET        # 板金曲げ加工(均一の板厚・内R/外Rの指定なしの曲げ)。曲げは BEND  r8
   sheet_weld: SHEET        # 板金溶接(板金部品を溶接して組む)。溶接は WELD  r8
+  cut_weld: MACHINING      # 切削溶接(削った部品・パイプ・厚板を溶接)。削る分は旋盤・フライス、溶接は WELD
   assembly: ASSEMBLY
   other: MACHINING
 

@@ -50,8 +50,11 @@ def advice(rec: dict) -> list:
         out.append("板金の展開寸法 features.blank_sizes_mm [板厚, 幅, 長さ] が無い(曲げを伸ばした大きさ。概算でよい)")
     if pm == "sheet_bend" and not f.get("bend_count"):
         out.append("曲げの数 features.bend_count が無い")
-    if pm == "sheet_weld" and not (f.get("weld_length_mm") or f.get("weld_count")):
+    if pm in ("sheet_weld", "cut_weld") and not (f.get("weld_length_mm") or f.get("weld_count")):
         out.append("溶接の長さ features.weld_length_mm(か、か所数 weld_count)が無い")
+    if pm == "sheet_weld" and not f.get("bend_count") and (f.get("thread_cut_count") or (rec.get("dimensions") or {}).get("diameter_mm")
+                                                           or any(isinstance(h, dict) and h.get("kind") in ("tap", "reamer", "counterbore") for h in (f.get("holes") if isinstance(f.get("holes"), list) else []))):
+        out.append("板金溶接(sheet_weld)になっているが、丸い素材・ねじ・削りがある。削った部品を溶接する物は 切削溶接(cut_weld)。見積もり依頼.md 3.2d で確かめる")
     if not rec.get("materials") and rec.get("materials_by") != "人" and not pm.startswith("sheet"):      # 溶接は、材料が分かれている目安(2026-12-24 ユーザー指示)
         said = text + " " + " ".join(str(x) for k in ("notes",) for x in (_g(rec, "extraction", k) or []) if isinstance(x, str))
         if f.get("weld_length_mm") or f.get("weld_count") or ("溶接" in said and not re.search("溶接(なし|無し|無い|はない|しない)", said)):

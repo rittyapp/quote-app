@@ -63,6 +63,17 @@ HOLE_LABEL = {"through": "キリ穴", "blind": "止まり穴", "other": "穴", "
               "pin": "ピン穴", "counterbore": "座ぐり"}
 SHEET_PM = ("sheet_flat", "sheet_bend", "sheet_weld")
 
+
+def cut_weld_base(rec: dict) -> str:
+    """切削溶接(cut_weld。2026-12-24 ユーザー指示)の、削る方の種類: 丸い素材があれば旋盤、角の素材や中心以外の穴があればフライス"""
+    from .multi import parts
+    ps, f = parts(rec), rec.get("features") or {}
+    d = rec.get("dimensions") or {}
+    turn = any(p.get("shape") in ("round", "pipe") for p in ps) if ps else bool(d.get("diameter_mm") and d.get("length_mm"))
+    many = any(isinstance(h, dict) and str(h.get("count") or 1).isdigit() and int(h.get("count") or 1) > 1 for h in f.get("holes") or [] if not isinstance(f.get("holes"), dict))
+    flat = any(p.get("shape") == "plate" for p in ps) or many or any(f.get(k) for k in ("pocket_count", "slot_count", "keyway_count", "faces_to_machine"))
+    return ("lathe+mill" if flat else "lathe") if turn else "mill"
+
 # 加工工程の分類(設定 → 補正値 →「加工工程の時間」で使う。2026-12-20 ユーザー指示)
 RULE_CATEGORY = [
     ("段取り・準備", ("prep_", "setup_", "inspection_report")),
@@ -221,7 +232,7 @@ def _deep_hole(d, dep, n, sh, add, reasons, rate) -> None:
 PROCESS_LABEL = {
     "mill": "フライス", "lathe": "旋盤", "lathe+mill": "旋盤+フライス", "machining5": "5軸", "resin": "樹脂切削",
     "grind": "研削", "sheet_cut": "切断", "assembly": "組立", "other": "その他",
-    "sheet_flat": "板金板物", "sheet_bend": "板金曲げ", "sheet_weld": "板金溶接",
+    "sheet_flat": "板金板物", "sheet_bend": "板金曲げ", "sheet_weld": "板金溶接", "cut_weld": "切削溶接",
 }
 
 
@@ -531,7 +542,9 @@ class Estimator:
         sc = {**SETUP_COUNT_DEFAULT, **(self.ptimes.get("setup_count") or {})}
         rates = self.rules["charge_rates"]
         f = rec.get("features", {}) or {}
-        pm = rec.get("process_main") or "other"
+        pm = pm0 = rec.get("process_main") or "other"
+        if pm == "cut_weld":                       # 切削溶接: 削る分は旋盤・フライスと同じに数え、最後に溶接を足す
+            pm = cut_weld_base(rec)
         main = self.rules["main_rate"].get(pm, "MACHINING")
         grade = rec.get("material", {}).get("grade")
         mf0 = T["material_factor"].get(grade, T["material_factor"]["default"])
@@ -624,6 +637,9 @@ class Estimator:
             if pm in ("lathe", "lathe+mill") or (dims.get("diameter_mm") and pm == "resin" and dims.get("length_mm")):
                 D, L = dims.get("diameter_mm") or 0, dims.get("length_mm") or 0
                 vol = math.pi / 4 * D * D * L / 1000.0
+                if pm0 == "cut_weld":                # 組んだ後の外形ではなく、丸い素材それぞれの体積
+                    from .multi import parts, round_volume_cm3
+                    vol = round_volume_cm3(rec) if parts(rec) else vol
                 add("part", "外径・端面加工", pp["turn_base"] + vol * pp["turn_per_cm3"], "LATHE" if pm != "resin" else "RESIN", mf)
             else:
                 faces = f.get("faces_to_machine")
@@ -737,6 +753,17 @@ class Estimator:
                 add("lot", "ウレタンライニング段取り", float(ul["setup_minutes"]), ul.get("rate") or "LINING", 1.0, detail="ロットごと")
             add("part", "ウレタンライニング", float(ul.get("minutes") or 60) * k, ul.get("rate") or "LINING", 1.0,
                 detail=("t10×100×100以内(一律)" if k <= 1 else f"体積 {vol/base:.2f}倍(t10×100×100比)"))
+        if pm0 == "cut_weld":
+            wl, wn = float(_fnum(f.get("weld_length_mm")) or 0), int(_fnum(f.get("weld_count")) or 0)
+            if not (wl or wn):
+                reasons.append("切削溶接なのに溶接量(features.weld_length_mm か weld_count)が未入力 → 2か所で計算")
+                wn = 2
+            add("lot", "溶接段取り", pl["setup_weld"], "WELD")
+            if wl:
+                add("part", f"溶接({wl:.0f}mm)", wl / 10 * pp["weld_per_10mm"], "WELD", sf)
+            else:
+                add("part", "溶接", wn * pp["weld_each"], "WELD", sf, count=wn, unit=pp["weld_each"])
+            pm = pm0
         add("part", "検査", pp["inspection"], "INSPECTION", sf, rule="inspection")
 
         lot_yen = sum(i["minutes"] * rates[i["rate"]] / 60 for i in items if i["kind"] == "lot")
@@ -1123,12 +1150,16 @@ class Estimator:
         pm = rec.get("process_main")
         f = rec.get("features", {}) or {}
         steps = ["材料"]
+        weld = pm == "cut_weld"
+        pm = cut_weld_base(rec) if weld else pm
         steps += {"lathe+mill": ["旋盤", "フライス"], "lathe": ["旋盤"], "mill": ["フライス"], "machining5": ["マシニング"],
                   "resin": ["樹脂切削"], "sheet_cut": ["切断"], "assembly": ["組立"], "grind": ["平面研削"],
                   "sheet_flat": ["レーザー切断"], "sheet_bend": ["レーザー切断", "曲げ"],
                   "sheet_weld": ["レーザー切断"] + (["曲げ"] if (f.get("bend_count") or 0) else []) + ["溶接"]}.get(pm, ["その他"])
         if any(h.get("kind") in ("tap",) for h in f.get("holes", []) or []) and pm in ("lathe",):
             steps.append("タップ")
+        if weld:
+            steps.append("溶接")
         heat = _g(rec, "heat_treatment", "code")
         if heat and heat != "NONE":
             steps.append(self.heat_codes.get(heat, {}).get("label", heat))

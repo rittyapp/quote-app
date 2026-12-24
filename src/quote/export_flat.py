@@ -15,7 +15,7 @@ EXTRA = [
     "材料基準単価(円/kg)", "材料補正1", "材料補正2", "材料補正3", "材料価格状態", "status", "信頼度",
 ]
 PROCESS_LABEL = {
-    "mill": "フライス", "lathe": "旋盤", "lathe+mill": "旋盤+フライス",
+    "mill": "フライス", "lathe": "旋盤", "lathe+mill": "旋盤+フライス", "cut_weld": "切削溶接",
     "resin": "樹脂切削", "fabrication": "製缶・溶接", "other": "その他",
 }
 

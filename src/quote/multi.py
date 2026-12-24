@@ -259,6 +259,24 @@ def cost(est, rec: dict, reasons: list) -> Optional[dict]:
             "source": srcs[0] if len(srcs) == 1 and srcs[0] != "計算" else "解析", "source_label": f"材料{len(rows)}つの合計(" + "・".join(f"{x['name']} {x['source']}" for x in rows) + ")"}
 
 
+def round_volume_cm3(rec: dict) -> float:
+    """丸い素材(丸・パイプ)の体積の合計(旋盤の時間を出すため)"""
+    v = 0.0
+    for p in parts(rec):
+        n, ln = int(p.get("qty") or 1), p.get("len") or 0
+        if p.get("shape") == "round":
+            v += math.pi / 4 * (p.get("dia") or 0) ** 2 * ln / 1000 * n
+        elif p.get("shape") == "pipe":
+            od, w = p.get("od") or 0, p.get("wall") or 0
+            v += math.pi / 4 * (od ** 2 - max(od - 2 * w, 0) ** 2) * ln / 1000 * n
+    return v
+
+
+def is_machined_weld(rec: dict) -> bool:
+    """板金溶接ではなく切削溶接か: 丸・パイプの素材、または板金より厚い(6mm超)板が入っている"""
+    return any(p.get("shape") in ("round", "pipe") or (p.get("shape") == "plate" and p.get("sizes") and p["sizes"][0] > 6) for p in parts(rec))
+
+
 def size_text(p: dict) -> str:
     g = lambda v: "?" if v in (None, "") else f"{float(v):g}"   # noqa: E731
     if p.get("shape") == "plate":

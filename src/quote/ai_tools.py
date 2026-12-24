@@ -333,6 +333,12 @@ def _fix_codes(rec: dict) -> list:
         if c:
             done.append(f"heat_treatment.code {ht.get('code')} → {c}")
             ht["code"] = c
+    if rec.get("process_main") in ("sheet_weld", "assembly", "other", "fabrication") and rec.get("materials_by") != "人":
+        from .multi import is_machined_weld                   # パイプ・丸棒・厚板を溶接した物は、板金溶接ではない(2026-12-24 ユーザー指示)
+        fe, said = rec.get("features") or {}, json.dumps((rec.get("extraction") or {}).get("evidence") or {}, ensure_ascii=False)
+        if is_machined_weld(rec) and not fe.get("bend_count") and (rec["process_main"] == "sheet_weld" or fe.get("weld_length_mm") or fe.get("weld_count") or "溶接" in said):
+            done.append(f"process_main {rec['process_main']} → cut_weld(切削溶接。パイプ・丸棒・厚板の溶接のため)")
+            rec["process_main"] = "cut_weld"
     d = rec.get("dimensions") or {}
     fs = d.get("finished_sizes")
     if isinstance(fs, list) and len(fs) == 3 and all(isinstance(x, (int, float)) for x in fs) and fs != sorted(fs):
@@ -570,7 +576,8 @@ def codes() -> str:
     o.append(" / ".join(f"{s['code']}={s.get('label')}" for s in cat.processes["surface_treatments"]))
     o.append("## heat_treatment.code")
     o.append(" / ".join(f"{s['code']}={s.get('label')}" for s in cat.processes.get("heat_treatments", [])))
-    o.append(f"## process_main: {' / '.join(sorted(PROCESS))}")
+    from .estimate import PROCESS_LABEL
+    o.append("## process_main: " + " / ".join(f"{x}={PROCESS_LABEL.get(x, x)}" for x in sorted(PROCESS)) + "(溶接は 切削溶接 cut_weld か 板金溶接 sheet_weld。見分け方は 見積もり依頼.md 3.2d)")
     o.append(f"## precision_class: {' / '.join(sorted(x for x in PRECISION if x))}")
     o.append(f"## page_kind: {' / '.join(sorted(PAGE_KINDS))}")
     o.append(f"## features.holes[].kind: {' / '.join(sorted(HOLE_KINDS))}")

@@ -122,3 +122,29 @@ def test_a_line_that_cannot_be_ordered(site, monkeypatch):
     r = sx.quote_many(bad, "納品先A")
     assert [x["ok"] for x in r["results"]] == [True, True, False] and "在庫" in r["results"][2]["error"]
     assert sx.quote_many(LINES[:1], "納品先A").get("single")
+
+
+def _weld(**k):
+    return _rec(process_main="sheet_weld", features={"setups_estimated": 4, "weld_count": 2, "holes": [{"kind": "through", "dia_mm": 12, "depth_mm": 10, "count": 4}], "thread_cut_count": 1}, **k)
+
+
+def test_machined_weld_is_not_sheet_weld():
+    from quote.ai_tools import _fix_codes
+    r = _weld()
+    assert any("cut_weld" in x for x in _fix_codes(r)) and r["process_main"] == "cut_weld"
+    box = _weld(materials=multi.clean([{"name": "a", "shape": "plate", "grade": "SUS304", "sizes": [3, 50, 90]}, {"name": "b", "shape": "plate", "grade": "SUS304", "sizes": [3, 20, 90]}])[0])
+    _fix_codes(box)
+    assert box["process_main"] == "sheet_weld"                             # 薄い板だけの箱は板金溶接のまま
+
+
+def test_cut_weld_estimate():
+    from quote.validate import validate
+    r = _weld()
+    r["process_main"] = "cut_weld"
+    e = Estimator().estimate(r)
+    names = [i["name"] for i in e["machining"]["items"]]
+    assert "溶接" in names and "溶接段取り" in names and "外径・端面加工" in names and any("フライス" in n for n in names) and not any("切り抜き" in n for n in names)
+    assert e["machining"]["process_main"] == "cut_weld" and not validate(r)
+    assert Estimator().apply(r)["estimate"]["process_label"] == "切削溶接"
+    s = [x["label"] for x in Estimator().process_steps(r)]
+    assert s.index("旋盤") < s.index("フライス") < s.index("溶接") < s.index("検査")

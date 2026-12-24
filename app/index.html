@@ -546,7 +546,7 @@ let rows = [], sel = new Set(), active = null, sortKey = null, sortDir = 1;
 const PAGE_SIZE = 100; let pageNo = 1, pageKey = "";
 let fullLoaded = false, loadErr = "";   // 一覧の全件が届いたか(2026-11-20。先に宣言: render から使う)
 let idFilter = null;                 // 下の白銅「残り」「取れず」で絞り込み中の図面 {k, ids:Set}(2026-10-30)
-const PROC = {mill:"フライス", lathe:"旋盤", "lathe+mill":"旋盤+フライス", machining5:"5軸", resin:"樹脂切削", grind:"研削", sheet_cut:"切断", sheet_flat:"板金板物", sheet_bend:"板金曲げ", sheet_weld:"板金溶接", assembly:"組立", other:"その他"};
+const PROC = {mill:"フライス", lathe:"旋盤", "lathe+mill":"旋盤+フライス", machining5:"5軸", resin:"樹脂切削", grind:"研削", sheet_cut:"切断", sheet_flat:"板金板物", sheet_bend:"板金曲げ", sheet_weld:"板金溶接", cut_weld:"切削溶接", assembly:"組立", other:"その他"};
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.remove("warn");t.classList.add("show");clearTimeout(t._tm);t._tm=setTimeout(()=>t.classList.remove("show"),2200)}
 function warnToast(m){const t=$("#toast");t.textContent="⚠ "+m;t.classList.add("show","warn");clearTimeout(t._tm);t._tm=setTimeout(()=>t.classList.remove("show","warn"),4500)}   // 警告気味の知らせ(テックス入力済み など)
 async function api(path, body){
@@ -1778,7 +1778,7 @@ async function pollAgent(){
 pollAgent();
 // ---- 補正値
 let corr = null;
-const PROCS = ["mill","lathe","lathe+mill","resin","grind","sheet_cut","sheet_flat","sheet_bend","sheet_weld","assembly","machining5","other"];
+const PROCS = ["mill","lathe","lathe+mill","resin","grind","sheet_cut","sheet_flat","sheet_bend","sheet_weld","cut_weld","assembly","machining5","other"];
 function corrRow(k,v,kind){ return `<tr><td><input type="text" value="${esc(k)}" data-kind="${kind}" class="ck" style="width:300px"></td><td><input type="number" step="0.01" value="${v}" class="cv"></td></tr>` }
 $("#bCorr").onclick = async()=>{
   corr = await api("/api/corrections"); $("#cGlobal").value = corr.global ?? 1; $("#cMargin").value = corr.margin_rate!=null ? Math.round(corr.margin_rate*1000)/10 : ""; $("#cNote").value = corr.note || "";

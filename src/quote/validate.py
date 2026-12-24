@@ -8,7 +8,7 @@ from .normalize import Catalog
 
 PAGE_KINDS = {"drawing", "assembly_drawing", "quote_doc", "order_doc", "supplier_quote", "spec", "other"}
 PROCESS = {"mill", "lathe", "lathe+mill", "machining5", "resin", "grind", "sheet_cut", "sheet_flat", "sheet_bend", "sheet_weld",
-           "assembly", "other"}       # 2026-10-29: 板金(sheet_flat/bend/weld)を足した
+           "cut_weld", "assembly", "other"}       # 2026-10-29: 板金(sheet_flat/bend/weld)を足した
 PRECISION = {"general", "precision", "ultra", None}
 HOLE_KINDS = {"through", "blind", "tap", "reamer", "counterbore", "pin", "other"}
 INT_FEATURES = ["step_count", "pocket_count", "slot_count", "keyway_count", "slit_count", "groove_count", "thread_cut_count",
