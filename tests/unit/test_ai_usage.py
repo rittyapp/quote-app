@@ -145,3 +145,18 @@ def test_limits_are_learned_from_results():
 
 def test_level():
     assert us.level({"features": {"holes": [{}]}}) == "簡単" and us.level({"features": {"holes": [{}] * 4}}) == "ふつう" and us.level({"materials": [1, 2]}) == "難しい"
+
+
+def test_level_when_ai_writes_a_number():
+    """AIが「穴 3」のように数で書いた図面でも、記録が落ちない(2026-12-24)"""
+    assert us.level({"features": {"holes": [{}], "geometric_tolerances": 3}}) == "ふつう" and us.level({"features": {"holes": 8, "geometric_tolerances": None}, "materials": None}) == "難しい"
+    assert us.level({"features": {"holes": "なし", "geometric_tolerances": {"a": 1}}}) == "簡単"
+
+
+def test_missing_records_are_filled_later(tmp_path):
+    now = datetime.now()
+    f = tmp_path / "runs.jsonl"
+    t = lambda h: (now - timedelta(hours=h)).isoformat(timespec="seconds")   # noqa: E731
+    f.write_text("".join(json.dumps({"event": "end", "started_at": t(h), "ended_at": t(h - .1), "engine": "claude", "pages": ["A"]}) + "\n" for h in (200, 5, 2)), encoding="utf-8")
+    us.add({"kind": "run", "started_at": t(300), "old": 2}); us.add({"kind": "run", "started_at": t(5)})
+    assert us.backfill(f, "/w", {}) == 1 and us.backfill(f, "/w", {}) == 0        # 抜けていた2時間前の物だけ

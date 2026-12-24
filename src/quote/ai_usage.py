@@ -206,7 +206,7 @@ def _levels(ids: list) -> dict:
     for p in ids:
         try:
             out[p] = level(store.load(_path(p)))
-        except (SystemExit, OSError, ValueError):
+        except (SystemExit, Exception):  # noqa: BLE001  難しさが分からなくても、使った量の記録は残す
             pass
     return out
 
@@ -268,8 +268,9 @@ LEVELS = ("簡単", "ふつう", "難しい")
 def level(rec: dict) -> str:
     """図面の難しさ: 穴・公差・加工の種類の数と、分かれた材料の数から(解析済み729枚を3つに分けた境目)"""
     f = rec.get("features") or {}
-    n = len(f.get("holes") or []) + len(f.get("geometric_tolerances") or []) + (1 if f.get("tight_tolerance_dims") else 0)
-    n += sum(1 for k, v in f.items() if k.endswith("_count") and isinstance(v, (int, float)) and v) + 3 * len(rec.get("materials") or [])
+    cnt = lambda v: len(v) if isinstance(v, (list, tuple)) else int(v) if isinstance(v, (int, float)) else 1 if v else 0   # noqa: E731  AIが一覧ではなく数(3 など)で書くことがある(2026-12-24)
+    n = cnt(f.get("holes")) + cnt(f.get("geometric_tolerances")) + (1 if f.get("tight_tolerance_dims") else 0)
+    n += sum(1 for k, v in f.items() if k.endswith("_count") and isinstance(v, (int, float)) and v) + 3 * cnt(rec.get("materials"))
     return LEVELS[0 if n < 3 else 1 if n < 6 else 2]
 
 
@@ -453,7 +454,7 @@ def backfill(runs_file: Path, cwd: str, done: dict, days: int = 60) -> int:
     """記録を始める前の作業も、AIの側に残っている記録から数えて入れる(直す前と後を比べるため)。1回だけ"""
     have = rows(days + 1)
     if any(r.get("old") == 2 for r in have):
-        return 0
+        days = 3                                             # 前の分はもう入れた。記録に失敗して抜けた、この3日の作業だけ足す(2026-12-24)
     have = {r["started_at"] for r in have}
     n, since = 0, (datetime.now() - timedelta(days=days)).isoformat()
     try:
