@@ -462,7 +462,7 @@ def _oc_evidence(since) -> str:
 def _quota_hit(text: str) -> Optional[str]:
     """無料枠・使用量の上限に当たったら、その行を返す"""
     import re as _re
-    m = _re.search(r"[^\n]*(?:usage exceeded|subscribe to go|rate limit exceeded|quota exceeded|quota reached|too many requests|resource_exhausted|exhausted your capacity|usage limit reached|limit reached|(?:hit|reached) your [\w' ]{0,30}limit|hit your limit|credit balance is too low)[^\n]*", text or "", _re.I)
+    m = _re.search(r"[^\n]*(?:usage exceeded|subscribe to go|rate limit exceeded|quota exceeded|quota reached|too many requests|resource_exhausted|exhausted your capacity|usage limit reached|limit reached|(?:hit|reached) your [^\n·.]{0,40}limit|hit your limit|credit balance is too low)[^\n]*", text or "", _re.I)
     return m.group(0).strip()[:400] if m else None
 
 

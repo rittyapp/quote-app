@@ -85,7 +85,7 @@ def test_ends_on_time(env):
     ("You've hit your session limit · resets 7:30pm (Asia/Tokyo)", "2026-12-24T19:31"), ("You've hit your limit · resets 12am", "2026-12-25T00:01"),
     ("You've hit your weekly limit · resets Fri 5:00am", "2026-12-25T05:01"), ("5-hour limit reached - resets 6pm", "2026-12-25T18:01"),
     ("You've reached your weekly limit. It resets Thu at 5:00am.", "2026-12-31T05:01"), ("hit your limit · resets Dec 25 at 5am", "2026-12-25T05:01"),
-    ("hit your limit · resets 6:12pm", "2026-12-24T18:16"), ("Free usage limit reached", None), ("resets 3 times", None)])
+    ("hit your limit · resets 6:12pm", "2026-12-24T18:16"), ("You've hit your 5-hour limit · resets 1am (Asia/Tokyo)", "2026-12-25T01:01"), ("Free usage limit reached", None), ("resets 3 times", None)])
 def test_reset_time(text, want):
     t = aw.reset_at(text, datetime(2026, 12, 24, 18, 15))
     assert (datetime.fromtimestamp(t).isoformat(timespec="minutes") if t else None) == want
