@@ -2,7 +2,7 @@
 
 - 間は、優先順位・「ボタンを押した時だけ」・1日の回数の上限より、この予約が先(トークンを使い切るため)
 - 選んだAIが上限に当たって休んでいる間は、いつもの優先順位(自動のAI)に任せ、戻る時刻が来たら次の回からまた選んだAI
-- 終わりの2分前からは新しく始めない。終わりの時刻に動いていれば止める(終わった後のトークンを使わないため)
+- 終わりの2分前からは新しく始めない。終わりの40秒前に動いていれば止める(終わった後のトークンを使わないため)
 予約は db/ai_window.json。アプリを起動し直しても続く"""
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .paths import DATA
 
 FILE = DATA / "db" / "ai_window.json"
 LAST_START = 120                 # 終わりの何秒前から、新しく始めないか
+STOP_EARLY = 40                  # 動いている分は、終わりの何秒前に止めるか(見回りは20秒ごと。終わりの時刻を1秒もまたがないように)
 MAX_DAYS = 14
 _LOCK = threading.RLock()
 _T = {"try": 0.0}
@@ -111,7 +112,7 @@ def tick(ar, store, held) -> Optional[str]:
     mine = ar._STATE.get("engine") and ar._alt() == key       # ボタンで選んだ分も、終わりの時刻から先へは続けない
     if t >= end - LAST_START and mine:
         ar._STATE["engine"] = ar._STATE["alt"] = None
-    if t >= end:
+    if t >= end - STOP_EARLY:
         st = ar.status(lite=True)
         run = st.get("last") or {}
         _put({**d, "done": True})

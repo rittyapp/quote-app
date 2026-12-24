@@ -69,10 +69,10 @@ def test_runs_only_the_chosen_ai_in_the_window(env):
 
 
 def test_ends_on_time(env):
-    past(iso(hours=-5), iso(minutes=1), started=True)
+    past(iso(hours=-5), (datetime.now() + timedelta(seconds=90)).isoformat(), started=True)
     ar._STATE.update(engine="low", alt="claude")
     assert env.tick() is None and not env.did and ar._STATE["engine"] is None and ar.next_ai() == "opencode"     # 終わりの直前は始めない
-    past(iso(hours=-5), iso(minutes=-1), started=True)
+    past(iso(hours=-5), (datetime.now() + timedelta(seconds=30)).isoformat(), started=True)          # 終わりをまたがない
     env.last.update(running=True, last={"engine": "claude", "started_at": iso(minutes=-5)})
     assert env.tick() == "end" and env.did == ["時間指定の終わり"] and env.tick() is None and aw.view()["state"] == "done"
     past(iso(hours=-5), iso(minutes=-10), started=True)                                    # 終わった後に人がボタンで始めた分は止めない
