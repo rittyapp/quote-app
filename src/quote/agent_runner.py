@@ -1787,7 +1787,7 @@ def order_view() -> dict:
                 bad = "今月の目安を超えたので、自動では使いません"
         rows.append({"key": k, "label": ai_order.LABEL[k], "code": ai_names.code(f"claude-{(cfg.get(k) or {}).get('model') or 'sonnet'}" if k == "claude" else ((cfg.get(k) or {}).get("model") or "gemini") if k == "gemini" else _gpt_name(cfg) if k == "chatgpt" else (cfg.get("model") or "opencode")), "mode": o["mode"][k], "today": k in o["today"], "problem": bad, "used": used, "limit": lim,
                      "rest": datetime.fromtimestamp(r).strftime("%m/%d %H:%M") if r > time.time() else None,
-                     "model": str(cfg.get("model") or "") if k == "opencode" else str((cfg.get(k) or {}).get("model") or ""既定のモデル")})
+                     "model": str(cfg.get("model") or "") if k == "opencode" else str((cfg.get(k) or {}).get("model") or "既定のモデル")})
     st = status(lite=True)
     run = st.get("last") or {}
     gc = gem_cost_summary() if (cfg.get("gemini") or {}).get("command") else None
