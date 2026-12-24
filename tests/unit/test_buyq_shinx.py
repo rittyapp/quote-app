@@ -36,3 +36,21 @@ def test_rows_are_fixed_when_read(tmp_path, monkeypatch):
     bq._CACHE["sig"] = None
     assert (r["1"]["name"], r["1"]["size"]) == ("C1100P-1/4H", "8x15x440")
     assert (r["2"]["name"], r["2"]["size"]) == ("C11O0P", "8x9") and r["3"]["name"] == "C11O0P"
+
+
+def test_name_keeps_temper_digits():
+    from quote.read_profiles import normalize
+    f = lambda s: normalize({"name_raw": s, "qty": 1, "unit_price": 5, "amount": 5}, {})["name"]   # noqa: E731
+    assert [f("A 7 O 7 5P-T651"), f("A7075 P-T651"), f("SUS 3 O 4 HP-N01"), f("SUS304HP-N"), f("A5052P-H34"), f("アルハイス 03"), f("C11QOP-1/4H"), f("A5052P-H112 注文")] == \
+        ["A7075P-T651", "A7075P-T651", "SUS304HP-N01", "SUS304HP-N01", "A5052P-H34", "アルハイス", "C1100P-1/4H", "A5052P-H112"]
+
+
+def test_reread_keeps_human_values():
+    from quote import buy5_batch as b5
+    old = [{"id": "b5:x:1:1", "page": 1, "qty": 1, "unit_price": 10, "name": "人", "human_fields": ["name"], "origin": "buy5", "bulk": True}, {"id": "b5:x:1:2", "page": 1, "qty": 2, "unit_price": 20, "name": "02"},
+           {"id": "b5:x:1:3", "page": 1, "qty": 9, "unit_price": 99}]
+    new = [{"page": 1, "qty": 1, "unit_price": 10, "name": "A5052P"}, {"page": 1, "qty": 2, "unit_price": 20, "name": "SUS304"}, {"page": 1, "qty": 3, "unit_price": 30, "name": "C1100P"}]
+    r = {x["id"]: x for x in b5._merge(old, new)}
+    assert "name" not in r["b5:x:1:1"] and r["b5:x:1:2"]["name"] == "SUS304"
+    assert r["b5:x:1:r3"]["bulk"] and r["b5:x:1:3"] == {"id": "b5:x:1:3", "deleted": True}
+    assert not any(x.get("deleted") for x in b5._merge(old, []))                 # 読めなかった時は、何も消さない

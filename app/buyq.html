@@ -40,7 +40,7 @@ input.dirty{outline:2px solid var(--warn);outline-offset:-1px}
 tr.grp td{background:var(--grp);border-top:2px solid var(--line);font-size:13px}
 tr.grp .doc{font-weight:700;word-break:break-all}
 .badge{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap}
-.b-一致{background:var(--okbg);color:var(--ok)} .b-要確認{background:var(--warnbg);color:var(--warn)} .b-図面なし,.b-使わない,.b-単価なし{background:var(--line2);color:var(--sub)}
+.b-一致{background:var(--okbg);color:var(--ok)} .b-要確認{background:var(--warnbg);color:var(--warn)} .b-図面なし,.b-使わない,.b-材料,.b-単価なし{background:var(--line2);color:var(--sub)}
 .legend{display:inline-block;padding:1px 10px;border:1px solid var(--line);border-radius:5px;font-size:12px}
 .small{font-size:12px} .muted{color:var(--sub)} .warn{color:var(--warn)} .ok{color:var(--ok)} .bad{color:var(--bad)}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -102,7 +102,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <section data-p="list" hidden>
   <div class="toolbar">
     <input type="text" id="q" placeholder="検索(図番・品名・材質・サイズ・仕入先・資料)" style="width:300px">
-    <select id="fStatus" title="状態"><option value="">状態: すべて</option><option title="図番が合う図面があり、原価に使っている行">一致</option><option title="人が値を確かめる行">要確認</option><option value="図面なし" title="自動見積もりに、同じ図番の図面が無い行">合う図番なし</option><option title="図面と見分けたが、単価を読み取れていないページ">単価なし</option><option value="使わない" title="「選んだ行を使わない」にした行。消さずに残してあり、原価には使いません">使わない(原価に入れない)</option></select>
+    <select id="fStatus" title="状態"><option value="">状態: すべて</option><option title="図番が合う図面があり、原価に使っている行">一致</option><option title="人が値を確かめる行">要確認</option><option value="図面なし" title="自動見積もりに、同じ図番の図面が無い行">合う図番なし</option><option title="材料の見積(シンクスなど)。図番が無くてよい行">材料</option><option title="図面と見分けたが、単価を読み取れていないページ">単価なし</option><option value="使わない" title="「選んだ行を使わない」にした行。消さずに残してあり、原価には使いません">使わない(原価に入れない)</option></select>
     <select id="fKind" title="資料の種類"><option value="">種類: すべて</option><option value="draw">図面</option><option value="new">図面(自動見積に入れていない)</option><option value="sent">自動見積に入れた図面</option><option value="doc">図面ではない資料</option></select>
     <select id="fSup" title="仕入先"><option value="">仕入先: すべて</option></select>
     <span class="sw"><button data-v="list">リスト</button><button data-v="tile">タイル</button></span>

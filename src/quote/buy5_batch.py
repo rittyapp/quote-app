@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -380,8 +380,83 @@ def _step(recalc: Callable, others_busy: Callable, quiet: Callable) -> float:
     return 0.5
 
 
+_CUT = re.compile(r"(?:HP-N|-T\d|[P\s-]H)$")                            # 前の版が、記号の後ろの数字2桁を消した品名(T651 → T6 など)
+
+
+def _redo_docs() -> dict:
+    """読み方が決まっている仕入先なのに、前の版で読んだままの資料 → その行"""
+    from . import read_profiles as rp
+    names = {bq.nk(p["name"]) for p in rp.profiles()}
+    docs: dict = {}
+    for r in bq.all_quotes():
+        if r.get("origin") != "market" and r.get("file") and str(r["file"]).lower().endswith(".pdf") and names & {bq.nk(r.get("supplier")), bq.nk(r.get("supplier_raw"))}:
+            docs.setdefault(r["file"], []).append(r)
+    old = (datetime.now() - timedelta(days=365)).isoformat()             # 専用の読み方を通っていなかった資料は、1年より古ければ直さない(ユーザー指示)
+    return {f: rs for f, rs in docs.items() if any((r.get("rv") or 0) < bq.RV and not r.get("ignored")
+                                                   and (_CUT.search(str(r.get("name") or "")) if r.get("profile") else (stamp(Path(f).name) or "9") >= old) for r in rs)}
+
+
+def _merge(old: list, new: list) -> list:
+    """読み直した行を、前の行に重ねる。同じページ・同じ単価・同じ数量を同じ行とみなす。人が入れた欄は変えない"""
+    left, out, num = list(old), [], bq._num
+    for i, n in enumerate(new, 1):
+        same = [r for r in left if (r.get("page") or 1) == n["page"] and num(r.get("unit_price")) == num(n.get("unit_price"))]
+        o = next((r for r in same if num(r.get("qty")) == num(n.get("qty"))), None) or next(iter(same), None)
+        if o:
+            left.remove(o)
+            hf = o.get("human_fields") or []
+            out.append({"id": o["id"], **{k: v for k, v in n.items() if k not in hf}, **({"supplier_raw": o.get("supplier_raw")} if "supplier" in hf else {})})
+        else:
+            m = old[0]
+            out.append({**n, "id": f"{m['id'].rsplit(':', 2)[0]}:{n['page']}:r{i}", **{k: m[k] for k in ("origin", "bulk", "src_name") if m.get(k) is not None}})
+    pages = {p for p in {n["page"] for n in new} if sum(n["page"] == p for n in new) >= sum((r.get("page") or 1) == p for r in old)}
+    for r in left:                                                       # 読み直しに無い行: 人が触っていない時だけ消す
+        gone = (r.get("page") or 1) in pages and not r.get("human_fields") and not r.get("ignored")
+        out.append({"id": r["id"], "deleted": True} if gone else {"id": r["id"], "rv": bq.RV})
+    return out
+
+
+def redo(recalc: Callable) -> tuple:
+    """前の版で読んだ資料を、今の読み方で1回だけ読み直す(2026-12-24)。(資料の数, 行の数)"""
+    from . import ocr_proc, read_profiles as rp
+    import fitz
+    docs = _redo_docs()
+    nd = nr = 0
+    for f, old in docs.items():
+        path, name = bq.BUY / f, old[0].get("src_name") or Path(f).name
+        try:
+            with fitz.open(path) as d:
+                n = d.page_count
+            pr = rp.profile_for(name)
+            if pr and all(rp.cache_path(name, p).exists() for p in range(1, n + 1)):      # OCR の控えがある: 読み方だけやり直す
+                new = []
+                for p in range(1, n + 1):
+                    hd, items = rp.read_page(rp.ocr_page(path, p, name), pr)
+                    new += [{**x, "file": f, "date": old[0].get("date")} for x in bq._profile_rows(items, hd, pr, p)]
+            else:
+                new = ocr_proc.call("buy", timeout=1800, rel=f, sup="", date="", name=name, sha=old[0].get("sha") or "")
+        except ocr_proc.Off:
+            break
+        except Exception as ex:  # noqa: BLE001
+            print(f"仕入先の資料を読み直せないので、前の値のままにします: {f}: {type(ex).__name__}: {ex}")
+            new = []
+        rows = _merge(old, [x for x in new if x.get("unit_price") and x.get("profile")])
+        saved = bq.add_rows(rows, "読み直し")
+        nd, nr = nd + 1, nr + sum(1 for r in rows if "unit_price" in r)
+        hit = [r for r in saved if r.get("drawing_no")]
+        if hit:
+            recalc(bq.pages_for(hit))
+    if nd:
+        print(f"仕入先の資料 {nd} 件・{nr} 行を、決まった読み方で読み直しました(材質・サイズ・品名)")
+    return nd, nr
+
+
 def loop(recalc: Callable, others_busy: Callable, quiet: Callable) -> None:
     time.sleep(90)
+    try:
+        redo(recalc)
+    except Exception as ex:  # noqa: BLE001
+        print(f"[!] 仕入先の資料の読み直しで失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
     while True:
         try:
             w = _step(recalc, others_busy, quiet)

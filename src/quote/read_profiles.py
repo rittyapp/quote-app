@@ -198,10 +198,10 @@ def _plain(s) -> str:
 
 
 def fix_grade(s):
-    """材質の記号の数字の所に混ざった英字の O を 0 に(C11O0P → C1100P、SUS3O3 → SUS303)。質別の -O(焼きなまし)や ほかの英字は変えない"""
+    """材質の記号の数字の所に混ざった英字の O・Q を 0 に(C11O0P → C1100P、SUS3O3 → SUS303)。質別の -O(焼きなまし)や ほかの英字は変えない"""
     if not s:
         return s
-    t = re.sub(r"(?<![A-Za-z0-9])([ACS])(?=[0-9Oo]{0,3}[0-9])([0-9Oo]{4})(?![0-9])", lambda m: m[1] + re.sub("[Oo]", "0", m[2]), str(s))
+    t = re.sub(r"(?<![A-Za-z0-9])([ACS])(?=[0-9OoQ]{0,3}[0-9])([0-9OoQ]{4})(?![0-9])", lambda m: m[1] + re.sub("[OoQ]", "0", m[2]), str(s))
     return re.sub(r"(?<![A-Za-z0-9])(SUS\s*)(?=[0-9Oo]{0,2}[0-9])([0-9Oo]{3})(?![0-9])", lambda m: m[1] + re.sub("[Oo]", "0", m[2]), t)
 
 
@@ -221,7 +221,10 @@ def normalize(it: dict, pr: dict) -> dict:
     name = re.sub(r"SUS\s*([0-9O])\s*([0-9O])\s*([0-9O])\s*", lambda m: "SUS" + "".join(m.groups()).replace("O", "0"), name)  # SUS 3 O 3 → SUS303
     if re.match(r"3[01][0-9O]\s*\(", name):            # 304(C)平角棒 → SUS304(C)平角棒
         name = "SUS" + name
-    name = re.sub(r"\s*(注文|\d{2})$", "", name)
+    name = re.sub(r"\s*注文$", "", name)
+    name = re.sub(r"(?:\s+|(?<=[^\x00-\x7f]))\d{2}$", "", name)       # 左の No. が付いた時だけ外す。前は T651 → T6・HP-N01 → HP-N と、記号の数字まで消していた(2026-12-24)
+    name = re.sub(r"(?<=[A-Z])\s+(?=(?:HP|P)-)|(?<=\d)\s+(?=(?:HP|P)-)", "", name)      # A7075 P-T651 → A7075P-T651
+    name = re.sub(r"HP-N(?:[O0]?[1Il])?$", "HP-N01", name)              # 熱間圧延の仕上げは No.1 だけ
     grade = ""
     m = re.search(r"\(([A-Z]{1,3}\d{3,4}[A-Z0-9-]*)\)", name.replace(" ", "")) or re.match(r"((?:SUS\d{3}[A-Z]{0,2})|(?:[AC]\d{4}[A-Z0-9/-]*))", name.replace(" ", ""))
     if m:

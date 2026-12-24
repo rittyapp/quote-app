@@ -700,12 +700,23 @@ def _engine():
     return _ENG["e"]
 
 
+RV = 2                              # 読み方の版。これより前に読んだ行は、buy5_batch.redo() が1回だけ読み直す
+
+
+def _profile_rows(items: list, hd: dict, pr: dict, page: int) -> list[dict]:
+    """仕入先ごとの読み方で読んだ明細 → 見積の行"""
+    return [{"page": page, **{x: it.get(x) for x in ("drawing_no", "name", "size", "dims", "qty", "unit_price", "amount", "material", "grade", "process", "note", "order_no", "due", "tolerance", "item_no", "ask", "shape")},
+             "check": {"ok": it["ok"], "why": it.get("check_why") or []}, "supplier": canon(pr["name"]) or pr["name"], "supplier_raw": pr["name"], "scope": {k: bool(pr.get("scope", {}).get(k)) for k in SCOPE_KEYS},
+             "kind": pr.get("kind") or "部品", "doc_type": hd.get("doc_type"), "doc_no": hd.get("doc_no"), "ocr": True, "profile": pr.get("_file"), "rv": RV} for it in items]
+
+
 def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", sha: str = "") -> list[dict]:
     """PDF の各ページを OCR(RapidOCR 日本語。AIトークンなし)して、【5】の読み取りと同じ仕組みで明細にする"""
     import sys
     import fitz
     import numpy as np
     from PIL import Image
+    from . import read_profiles as rp
     from .market import SupplierBook, extract_page, load_process_config, page_text
     eng = _engine()
     book = SupplierBook.load()
@@ -726,6 +737,12 @@ def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", s
                              "cx": round(sum(xs) / 4), "cy": round(sum(ys) / 4), "text": str(txt), "score": round(float(sc), 3)})
             ocr = {"file": rel, "page": pno + 1, "w": img.width, "h": img.height, "rows": rows}
             text = page_text(ocr)
+            pr = rp.profile_for(orig_name or Path(rel).name, text)      # 決まった読み方がある仕入先。ファイル名が日時だけの資料は、中の会社名で分かる(2026-12-24)
+            if pr:
+                hd, items = rp.read_page(ocr, pr)
+                if items:
+                    out += [{**x, "date": date or hd.get("date") or fn.get("date"), "file": rel, "sha": sha or None} for x in _profile_rows(items, hd, pr, pno + 1)]
+                    continue
             sup = (book.match_text(text) if not supplier else None) or fn_sup
             guess = {}
             sup_name = supplier or (sup.name if sup and sup.name else "")
@@ -916,6 +933,8 @@ def list_rows() -> list[dict]:
             g = q.get("material") or grade_in(f"{q.get('name') or ''} {q.get('size') or ''}")
             if g:
                 r.update(grade=g, guess={**(q.get("guess") or {}), "grade": "品名の文字から"} if not q.get("material") else q.get("guess"))
+        if not q.get("drawing_no") and "drawing_no" not in (q.get("human_fields") or []) and (q.get("order_no") or q.get("item_no")):      # 図番が無い材料の見積は、注番か資料の No. を見せる(原価の照合には使わない)
+            r.update(drawing_no=q.get("order_no") or f"{int(q['item_no']):02d}", guess={**(r.get("guess") or {}), "drawing_no": "お客様注番" if q.get("order_no") else "資料の No."})
         r.update(id=q["id"], status=st, folder=known.get(q.get("_key") or ""))
         sc, src, sure = scope_of(q)
         r.update(scope_label=scope_label(sc), scope_sure=sure)
@@ -931,10 +950,10 @@ def list_rows() -> list[dict]:
         s = sent.get((f, p))
         if s:
             r["sent"] = {k: s.get(k) for k in ("at", "by", "id")}
-        if f not in days:                                # 【5】の資料は受け取った日時、画面から入れた物は入れた日時の新しい順
-            days[f] = buy5_batch.stamp(Path(f).name) if r.get("bulk") else None
-        r["_o"] = days[f] or r.get("at") or ""
-    out.sort(key=lambda r: (r.pop("_o"), r.get("file") or "", r.get("page") or 0), reverse=True)
+        if f not in days:                                # 受け取った日時(ファイル名)の新しい順。無ければ資料の日付、それも無ければ入れた日時(2026-12-24 ユーザー指示)
+            days[f] = buy5_batch.stamp(Path(f).name) or r.get("date") or r.get("at") or ""
+    out.sort(key=lambda r: r.get("page") or 0)
+    out.sort(key=lambda r: (days[str(r.get("file") or "")], r.get("file") or ""), reverse=True)
     return out
 
 
