@@ -28,6 +28,7 @@ STD = "(標準)"
 FIELDS = [
     ("hakudo_note", "白銅 状態", r"白銅.*(状態|備考|結果)"), ("shinx_note", "シンクス 状態", r"シンクス.*(状態|備考|結果)"),
     ("shinx_delivery", "シンクス 納期", r"シンクス.*納期"), ("shinx_spec", "シンクス 加工・寸法", r"シンクス.*(加工|寸法|仕様|条件)"),
+    ("hakudo_no", "白銅 見積番号", r"(白銅|hakudo|web見積).*(番号|no\.?$)"), ("shinx_no", "シンクス 見積番号", r"(シンクス|shinx).*(番号|no\.?$)"),
     ("hakudo_yen", "白銅 単価", r"白銅|hakudo"), ("shinx_yen", "シンクス 単価", r"シンクス|shinx"), ("misumi_yen", "ミスミ 単価", r"ミスミ|misumi"),
     ("actual_cost", "実績原価", r"実績原価|買値"), ("actual_sell", "実績売価", r"実績売価|売値"),
     ("drawing_no", "図番", r"図番|図面番号|図面no|部品番号|品番"), ("part_name", "品名", r"品名|名称|部品名"),
@@ -264,7 +265,7 @@ def line(r: dict) -> dict:
                unit_price=r.get("decided_price") if r.get("decided_price") is not None else r.get("unit_price"),
                input_at=str(r.get("input_at") or "")[:16].replace("T", " ").replace("-", "/"),
                t=s[0] if s else None, w=s[1] if s else None, l=s[2] if s else (float(m[2]) if m else None), dia=float(m[1]) if m else None,
-               hakudo_yen=g("hakudo"), shinx_yen=g("shinx"), misumi_yen=g("misumi"), hakudo_note=g("hakudo", "note"), shinx_note=g("shinx", "note"),
+               hakudo_yen=g("hakudo"), shinx_yen=g("shinx"), misumi_yen=g("misumi"), hakudo_no=g("hakudo", "web_no"), shinx_no=g("shinx", "web_no"), hakudo_note=g("hakudo", "note"), shinx_note=g("shinx", "note"),
                shinx_delivery=g("shinx", "delivery"), shinx_spec=g("shinx", "spec"))
     try:
         if r.get("decided_price") is not None and r.get("qty"):

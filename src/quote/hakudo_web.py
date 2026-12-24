@@ -408,6 +408,12 @@ class _Ids(HTMLParser):
                 break
 
 
+def web_no(body: str) -> str:
+    """見積した後の画面に入っている Web見積番号(W+数字。画面の中の webMitrNo)。無ければ空(2026-12-24)"""
+    m = re.search(r"""webMitrNo\s*=\s*["'&#;quot39]*(W?\d{6,12})\b""", body)
+    return m[1] if m else ""
+
+
 def _parse_result(body: str) -> dict:
     p = _Ids()
     p.feed(body)
@@ -515,6 +521,9 @@ def quote(code: str, process_code: str, size: str, qty, cfg: Optional[dict] = No
                 pass
             r = _parse_result(res)
             r.update(base)
+            no = web_no(res) if logged else ""
+            if no:
+                r["web_no"] = no
             r["logged_in"] = logged
             r["delivery_code"] = fields.get("mitrModel.NonyusCd") or ""
             if note:

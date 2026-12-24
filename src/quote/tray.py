@@ -214,8 +214,9 @@ def set_autostart(on: bool) -> None:
     p.write_bytes(body.encode("cp932", errors="replace"))
 
 
-def relaunch() -> None:
-    """見積アプリ常駐.bat で起動し直す(トレイの「再起動」と GitHub の更新の後。2026-12-19 関数に分けた)"""
+def relaunch(open_app: bool = False) -> None:
+    """見積アプリ常駐.bat で起動し直す(トレイの「再起動」と、更新の後。2026-12-19 関数に分けた)。
+    open_app=False(更新・常駐モニターからの再起動)は、起動後に見積アプリの画面を開かない(2026-12-24 ユーザー指示)"""
     bat = ROOT / "見積アプリ常駐.bat"
     if not bat.exists():
         message(f"再起動用の {bat.name} が見つからないので、再起動できません。終了してから起動し直してください")
@@ -227,7 +228,7 @@ def relaunch() -> None:
         import subprocess
         inner = f'ping -n 8 127.0.0.1 >nul & call "{bat}"'
         p = subprocess.Popen(f'cmd /d /c start "見積アプリ再起動" /min cmd /d /c "{inner}"', cwd=os.environ.get("USERPROFILE") or None,
-                             creationflags=0x08000000, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             env=dict(os.environ) if open_app else {**os.environ, NO_OPEN: "1"}, creationflags=0x08000000, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         p.wait(timeout=15)                      # 間の cmd が終わってから止める
     except Exception as ex:  # noqa: BLE001
         message(f"再起動の準備ができませんでした: {ex}\n終了してから起動し直してください")
@@ -235,6 +236,14 @@ def relaunch() -> None:
     print("タスクトレイから再起動します(解析AIが作業中ならそのまま続けます)")
     STATE["restart"] = True                    # 解析AI(OpenCode)は止めない(2026-11-20 ユーザー指示)
     quit_now()
+
+
+NO_OPEN = "QUOTE_NO_OPEN"
+
+
+def quiet_start() -> bool:
+    """更新などで起動し直した時か(画面を開かない)。印は1回で消す(次に人が再起動した時へ引き継がない)"""
+    return os.environ.pop(NO_OPEN, "") == "1"
 
 
 def notify(title: str, text: str) -> None:
@@ -367,7 +376,7 @@ def start_tray(url: str, on_exit) -> bool:
             STATE["asking"] = False
         if not ok:
             return
-        relaunch()
+        relaunch(open_app=True)              # この PC の人が押した再起動は、普段の起動と同じ
 
     # 解析AI: 普段は OpenCode。Claude・Gemini はここから押した時だけ(自動では使わない。上限・枠切れで OpenCode に戻る。2026-12-09 ユーザー指示)
     _claude_item = Item("Claudeで解析する(Sonnet・トークンを使います)", Menu(

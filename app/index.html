@@ -559,7 +559,7 @@ async function api(path, body){
 // COLS_BASE = 行のセルを作る順(listCells などと同じ並び)。画面に出す順は COLS(PC ごとに入れ替えられる。2026-12-22 ユーザー指示)
 const COLS_BASE = [
   ["", "sel"], ["入力日時","input_at"], ["状態","status"], ["客先","customer"], ["担当","contact"], ["分類","category"], ["図番","drawing_no"], ["品名","part_name"], ["材質","grade"], ["サイズ","size"],
-  ["加工","process"], ["熱処理/表面","surface"], ["数量","qty",1], ["材料","material_yen",1], ["白銅","hakudo_yen",1], ["シンクス","shinx_yen",1], ["ミスミ","misumi_yen",1], ["加工","machining_yen",1], ["処理","outsourcing_yen",1], ["見積原価","cost",1], ["見積売価","unit_price",1],
+  ["加工","process"], ["熱処理/表面","surface"], ["数量","qty",1], ["材料","material_yen",1], ["白銅","hakudo_yen",1], ["白銅No","hakudo_no"], ["シンクス","shinx_yen",1], ["シンクスNo","shinx_no"], ["ミスミ","misumi_yen",1], ["加工","machining_yen",1], ["処理","outsourcing_yen",1], ["見積原価","cost",1], ["見積売価","unit_price",1],
   ["実績原価","actual_cost",1], ["実績売価","actual_sell",1], ["実績粗利率","actual_margin",1], ["図面補正","drawing_factor",1],
   // ここから下は 最初は出さない列(見出しをクリック →「表示する列」で出せる。2026-12-21 ユーザー指示)
   ["金額","amount",1], ["見積粗利率","est_margin",1], ["解析日時","processed_at"], ["最後の更新","updated_at"], ["解析したAI","ai_by"], ["備考","remark"], ["ページID","id"],
@@ -568,7 +568,7 @@ let COLS = [];
 function colDefault(){                 // 最初の順。解析日時は入力日時のすぐ右(出した時に並んで見える)
   const a = COLS_BASE.map(c=>c[1]).filter(k=>k!=="processed_at"); a.splice(a.indexOf("input_at") + 1, 0, "processed_at"); return a; }
 // 一覧の列(2026-12-23 ユーザー指示): 変えた列・順番はいつも自動で覚える(この PC だけ)。「見積モード」「材料モード」(画面の一番上)は、その形に戻すボタン。押す前の形にも1回戻せる
-const COL_SUP = ["hakudo_yen","shinx_yen","misumi_yen"];       // 材料モードだけで出す列(2026-12-23 ユーザー指示)
+const COL_SUP = ["hakudo_yen","hakudo_no","shinx_yen","shinx_no","misumi_yen"];       // 材料モードだけで出す列(2026-12-23 ユーザー指示。No = Web見積の番号 2026-12-24)
 const COL_OPT = [...COL_SUP, "actual_cost","actual_sell","actual_margin","drawing_factor","amount","est_margin","processed_at","updated_at","ai_by","remark","id"];       // 見積モードで隠す列(2026-12-23 ユーザー指定)
 const COL_B_HIDE = ["status","contact","material_yen","machining_yen","outsourcing_yen","cost","unit_price"];   // 材料モードで隠す列(+ COL_OPT から COL_SUP を除いた物)
 const cvRead = k => { try{ const d = JSON.parse(localStorage.getItem(k) || "null"); return d && typeof d === "object" && !Array.isArray(d) ? d : null; }catch(e){ return null; } };
@@ -579,6 +579,9 @@ if(!cvNow){                             // 前の版で変えていた列を引�
   let h = null, o = null, v = null; try{ v = localStorage.getItem("listColsView"); h = JSON.parse(localStorage.getItem("listColsHidden") || "null"); o = JSON.parse(localStorage.getItem("listColOrder") || "null"); }catch(e){}
   cvNow = cvRead("listColsB") || (Array.isArray(h) || Array.isArray(o) ? {...(Array.isArray(h) ? {hidden: h} : {}), ...(Array.isArray(o) ? {order: o} : {})} : v === "B" ? cvPreset("B") : {});
   cvWrite("listCols", cvNow); }
+try{ if(!localStorage.getItem("listCols.no")){           // 見積番号の列が増えた: 値段の列を隠している PC では、番号も隠しておく(1回だけ)
+  if(Array.isArray(cvNow.hidden)){ ["hakudo","shinx"].forEach(k=>{ if(cvNow.hidden.includes(k+"_yen") && !cvNow.hidden.includes(k+"_no")) cvNow.hidden.push(k+"_no"); }); cvWrite("listCols", cvNow); }
+  localStorage.setItem("listCols.no", "1"); } }catch(e){}
 const cvData = ()=> cvNow;
 const cvSave = d => { cvNow = d; cvWrite("listCols", d); };
 function cvPreset(v){ return v === "B" ? {hidden: [...COL_OPT.filter(k=>!COL_SUP.includes(k)), ...COL_B_HIDE]} : {}; }
@@ -604,7 +607,7 @@ function colMove(k, to, after){        // 列 k を、列 to の左(after なら
 function colArrange(tr){ const c = [...tr.children]; if(c.length === COLS_BASE.length) tr.append(...COLS.map(x=>c[COLS_BASE.indexOf(x)])); }
 colOrderLoad();
 const COL_LABEL = k => { const c = COLS_BASE.find(x=>x[1]===k); const h = c ? c[0] : k;
-  return k==="process" ? "加工(種類)" : k==="machining_yen" ? "加工(円/個)" : k==="reset" ? "戻す(入れた調整を消す)" : h; };
+  return k==="process" ? "加工(種類)" : k==="hakudo_no" ? "白銅 見積番号" : k==="shinx_no" ? "シンクス 見積番号" : k==="machining_yen" ? "加工(円/個)" : k==="reset" ? "戻す(入れた調整を消す)" : h; };
 // 表示する列は PC(ブラウザ)ごとに覚える(ほかの PC に影響しない)
 function colHidden(){ const v = cvData().hidden; return new Set(Array.isArray(v) ? v : COL_OPT); }
 function colHiddenSave(set){ cvSave({...cvData(), hidden: [...set]}); applyColHide(); }
@@ -659,7 +662,7 @@ function visible(){
     && (!st || (st === "DONE" ? !["TODO","SKIP"].includes(statusOf(r)) : statusOf(r)===st)) && (!cu || r.customer===cu)   // 解析済 = 解析待ち・解析不可以外(2026-11-20)
     && (idFilter ? idFilter.ids.has(r.id) : !same.has(r.id))
     && searchHit(r, tx));
-  const sk = (r,k)=> /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : r[k];
+  const sk = (r,k)=> /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : /^(hakudo|shinx)_no$/.test(k) ? ((r.sup||{})[k.slice(0,-3)]||{}).web_no : r[k];
   if(sortKey) v.sort((a,b)=>{const x=sk(a,sortKey)??"", y=sk(b,sortKey)??""; return (x>y?1:x<y?-1:0)*sortDir});
   else if(idFilter && idFilter.order) v.sort((a,b)=>(idFilter.order.get(a.id) ?? 1e9) - (idFilter.order.get(b.id) ?? 1e9));   // 類似図面は似ている順
   const chip = $("#filterChip"); if(chip) chip.textContent = idFilter && idFilter.label ? `${idFilter.label}(${v.length}件)「全て」で戻る` : "";
@@ -727,11 +730,14 @@ function listCells(r){
 }
 // 白銅・シンクス・ミスミの価格の列(2026-12-22)。ダブルクリックで、図面詳細の「材料候補」のその材料屋のタブを開く
 function supCells(r){
-  return ["hakudo","shinx","misumi"].map(k=>{ const o = (r.sup||{})[k];
+  const no = (k, o)=> k === "misumi" ? "" : `<td class="small"${o && o.web_no ? ` title="${esc(SUP_NM[k])}のWeb見積の番号${o.no_at ? "(見積した日 " + esc(String(o.no_at).slice(0,10)) + ")" : ""}"` : ""}>${esc((o && o.web_no) || "")}</td>`;
+  return ["hakudo","shinx","misumi"].map(k=>{ const o = (r.sup||{})[k]; return supCell(r, k, o) + no(k, o); }).join("");
+}
+function supCell(r, k, o){
     if(!o) return `<td class="num supc" data-supc="${k}"></td>`;
     if(o.yen == null) return `<td class="num supc small muted" data-supc="${k}" title="${esc(SUP_NM[k])}で取れませんでした: ${esc(o.note||"")}\nダブルクリックで、条件と理由を見る">取れず</td>`;
     const used = !!r.mat_quote && r.mat_quote.supplier === k && r.mat_source === r.mat_quote.supplier_label;
-    return `<td class="num supc${used?" on":""}" data-supc="${k}" title="${esc([SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?"\n材料費に使っています":""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}</td>`; }).join("");
+    return `<td class="num supc${used?" on":""}" data-supc="${k}" title="${esc([SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?"\n材料費に使っています":""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}</td>`;
 }
 const SUP_NM = {hakudo:"白銅", shinx:"シンクス", misumi:"ミスミ"};
 function dimMark(r){ const q = r.dimq; return q ? ` <span class="dimq" data-dimok="${esc(r.id)}" title="確かめたら、ダブルクリックで消せます。&#10;${esc(q.miss.join("・"))} が図面の数字に見つかりません(2通りの読み方で確かめました)。読み間違いか、足し算で出した寸法です。サイズを直しても消えます。">寸法確認</span>` : ""; }

@@ -436,11 +436,11 @@ def _sup_prices(rec: dict) -> dict:
     web = rec.get("material_quote_web") or {}
     for o in ((rec.get("estimate") or {}).get("material") or {}).get("quote_options") or []:
         if o.get("supplier"):
-            out[o["supplier"]] = {k: o.get(k) for k in ("yen", "delivery", "spec") if o.get(k) not in (None, "")}
+            out[o["supplier"]] = {k: o.get(k) for k in ("yen", "delivery", "spec", "web_no") if o.get(k) not in (None, "")}
     w = web.get("shinx") or {}
     it = (w.get("items") or {}).get(w.get("confirmed") or "") or {}
     if it.get("ok"):
-        out["shinx"] = {"yen": it.get("unit_price"), "delivery": it.get("delivery"), "spec": it.get("spec"), "qty": it.get("qty")}
+        out["shinx"] = {"yen": it.get("unit_price"), "delivery": it.get("delivery"), "spec": it.get("spec"), "qty": it.get("qty"), "web_no": it.get("web_no"), "no_at": it.get("at")}
     for s in ("hakudo", "shinx"):
         fl = (web.get(s) or {}).get("auto_fail") or {}
         if s not in out and fl:

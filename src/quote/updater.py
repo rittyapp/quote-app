@@ -262,7 +262,8 @@ def restart() -> None:
     if sys.platform == "win32":
         flags = 0x00000200 | (0x00000010 if "--tray" not in sys.argv else 0x08000000)   # 新しいプロセスグループ + 新しい窓(常駐は窓なし)
     launcher = "import time,subprocess,sys;time.sleep(3);subprocess.Popen(sys.argv[2:],cwd=sys.argv[1],creationflags=%d)" % flags
-    subprocess.Popen([sys.executable, "-c", launcher, str(DATA), sys.executable, *sys.argv], cwd=str(DATA),
+    from .tray import NO_OPEN
+    subprocess.Popen([sys.executable, "-c", launcher, str(DATA), sys.executable, *sys.argv], cwd=str(DATA), env={**os.environ, NO_OPEN: "1"},
                      creationflags=(0x00000008 if sys.platform == "win32" else 0))   # DETACHED_PROCESS
     os._exit(0)
 

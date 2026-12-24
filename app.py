@@ -2475,6 +2475,7 @@ def main(open_browser: bool = True) -> None:
     for d in (WORK, DONE, OUT):
         d.mkdir(parents=True, exist_ok=True)
     from quote import access_log, tray
+    quiet = tray.quiet_start()                 # 更新の後の起動し直し: 画面を開かない(2026-12-24 ユーザー指示)
     tray_mode = "--tray" in sys.argv           # 見積アプリ常駐.bat から(タスクトレイに常駐。2026-11-16)
     tray.tee_output()                       # ターミナルの文字を logs/console/日付.log と常駐モニターにも(2026-11-16)
     access_log.stamp_print()                # 画面の文字に時刻を付ける(2026-10-28)
@@ -2496,7 +2497,7 @@ def main(open_browser: bool = True) -> None:
             print(f"見積アプリはもう起動しています: {url}")
             if tray_mode:
                 tray.message(f"見積アプリはもう起動しています({url})。\nターミナル(見積アプリ起動.bat)で動いている時は、その窓を閉じてから「見積アプリ常駐」を起動してください。")
-            if open_browser or tray_mode:
+            if (open_browser or tray_mode) and not quiet:
                 webbrowser.open(url)
             return
         what = "別の場所の見積アプリ" if who.get("data") else "見積アプリ以外のアプリ"
@@ -2579,7 +2580,7 @@ def main(open_browser: bool = True) -> None:
     from quote import shinx_auto                          # シンクスの見積を裏で1件ずつ(白銅とは別。2026-12-22)
     threading.Thread(target=shinx_auto.loop, args=(est, LOCK), daemon=True).start()
     from quote import quote_no                            # Web見積の番号(履歴の画面。2026-12-24)
-    threading.Thread(target=quote_no.peek, daemon=True).start()
+    threading.Thread(target=quote_no.loop, args=(LOCK,), daemon=True).start()
     from quote import dimcheck as _dimcheck                 # 外形寸法の照合(PDFの文字 → 無ければ OCR。2026-12-22)
     threading.Thread(target=_dimcheck.loop, args=(LOCK,), daemon=True).start()
     from quote import updater as _updater
@@ -2601,8 +2602,9 @@ def main(open_browser: bool = True) -> None:
         if tray.start_tray(url, _quit):
             print("タスクトレイに常駐しました(ターミナルは隠します。様子は常駐モニターで見られます)")
             tray.show_console(False)
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()     # 常駐で起動した瞬間に見積アプリの画面を開く(2026-12-20 ユーザー指示)
-    elif open_browser:
+        if not quiet:
+            threading.Timer(1.0, lambda: webbrowser.open(url)).start()     # 常駐で起動した瞬間に見積アプリの画面を開く(2026-12-20 ユーザー指示)
+    elif open_browser and not quiet:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
