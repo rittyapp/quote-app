@@ -1000,6 +1000,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
         stall_kill = 0 if engine else float(cfg.get("stall_kill_sec") or 0)   # ログが増えないまま長く止まっていたら止めて続きへ(2026-10-29)。代わりのAIは max_minutes だけで止める
         last_size, last_move, last_col = -1, time.time(), time.time()
         last_watch = time.time()
+        clock = ai_usage.Clock(run)
         rc = None
         while rc is None:
             try:
@@ -1032,6 +1033,19 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                     rc = proc.wait()
                     with _LOCK:
                         run["stopped"], run["wasted"] = waste, True
+                    break
+                try:                                     # 1枚の時間(モデルごとの実績から決めた時間で知らせる・止める)
+                    say, slow = clock.tick(now_t - last_move, now_t)
+                except Exception:  # noqa: BLE001  計れない時は、これまでの見張り(無反応・全体の時間)だけで続ける
+                    say = slow = None
+                if say:
+                    print(f"[!] 解析AI: {say}")
+                if slow and proc.poll() is None:
+                    print(f"[!] 解析AIを止めました: {slow}")
+                    _kill_tree(proc.pid)
+                    rc = proc.wait()
+                    with _LOCK:
+                        run.update(stopped=slow, slow=True, auto_stopped=True)
                     break
             if limit and now_t - t_start > limit:          # 決めた時間を過ぎたら止める(止め忘れ・止まらない時の保険)
                 why = f"{int(limit // 60)}分を超えたので自動で停止"
@@ -1091,7 +1105,8 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                                         "left": len(left)}, ensure_ascii=False) + "\n")
             except OSError:
                 pass
-            ai_usage.record({**run, "quota_text": run.get("quota_text") or _log_quota(run.get("log"))}, done_now, str(ai_dir(cfg)))
+            clock.done(done_now)
+            ai_usage.record({**run, "page_times": clock.times, "lag_min": round(clock.lag / 60, 1), "quota_text": run.get("quota_text") or _log_quota(run.get("log"))}, done_now, str(ai_dir(cfg)))
             if run.get("wasted"):                    # 同じ止まり方をくり返さないように、このAIは休ませる
                 ai_order.rest(run.get("engine") or "opencode", time.time() + _probe_sec(), run["stopped"])
             hold = ai_usage.held()
@@ -1115,8 +1130,18 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                     threading.Timer(5, lambda: start(f"{eng_nm} の続き(残り{len(left)}ページ)", left)).start()
             if done_now:
                 _STATE["stall_retry"] = 0
+                _STATE.pop("slow_retry", None)
             if left and done_now and (not run.get("stopped") or run.get("auto_stopped")) and cfg.get("auto_continue", True):   # 時間切れ・無反応で止めた時も、読めたページがあれば続ける
                 threading.Timer(5, lambda: start(f"続き(残り{len(left)}ページ)", left)).start()
+            elif left and run.get("slow") and cfg.get("auto_continue", True):   # 時間がかかり過ぎて止めた: 混雑ならもう一度で済むことが多いので1回だけ出し直す。2回目は休ませて、次のAIへ
+                if not _STATE.pop("slow_retry", None):
+                    _STATE["slow_retry"] = True
+                    print("解析AI: 1分後に、もう一度だけ頼みます")
+                    threading.Timer(60, lambda: start("時間がかかり過ぎたため出し直し", left)).start()
+                else:
+                    ai_order.rest(run.get("engine") or "opencode", time.time() + _probe_sec(), run["stopped"])
+                    _STATE["engine"] = _STATE["alt"] = None
+                    ask_claude("2回続けて時間がかかり過ぎました")
             elif left and run.get("stall_killed") and cfg.get("auto_continue", True):   # 5分無反応で止めた → 1ページも進んでいなくても出し直す(ユーザー指示 2026-10-29)
                 n_retry = int(_STATE.get("stall_retry") or 0) + 1
                 _STATE["stall_retry"] = n_retry
@@ -1131,8 +1156,9 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                         _rest_opencode(f"無反応で{mx}回出し直しても進まない")
                         ask_claude(f"無反応で{mx}回出し直しても進みません")
             elif left and not done_now and rc not in (0, None) and not _STATE.get("engine") and not str(run.get("stopped") or "").startswith("ボタン") and not run.get("quota_text") and run.get("engine") == "opencode":
-                _rest_opencode(f"エラーで終わった(終了コード {rc})")
-                ask_claude(f"OpenCode がエラーで終わりました(終了コード {rc})")
+                w = "無駄づかいの疑いで止めました" if run.get("wasted") else f"OpenCode がエラーで終わりました(終了コード {rc})"
+                _rest_opencode(w)
+                ask_claude(w)
             elif left and run.get("quota_text") and run.get("engine") == "opencode":   # トークン切れ → 優先順位の次のAIが続きを読む(2026-12-22 ユーザー指示)
                 ask_claude("トークン切れです")
             if not left and _STATE.get("engine"):        # 全部読み終えたら、次からはまた OpenCode
@@ -1211,7 +1237,7 @@ def history(days: int = 7) -> dict:
         d["minutes"] = round(d["minutes"] + (r["minutes"] or 0), 1)
     for day, u in ai_usage.days(use_all).items():
         per_day.setdefault(day, {"day": day, "runs": 0, "pages": 0, "ok": 0, "stalled": 0, "minutes": 0.0})["use"] = u
-    return {"rows": rows, "held": sorted(ai_usage.held()), "days": sorted(per_day.values(), key=lambda x: x["day"], reverse=True)}
+    return {"rows": rows, "speed": ai_usage.speed(), "held": sorted(ai_usage.held()), "days": sorted(per_day.values(), key=lambda x: x["day"], reverse=True)}
 
 
 def run_log(rel: str) -> str:

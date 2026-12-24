@@ -104,3 +104,44 @@ def test_backfill_once(tmp_path):
     f.write_text(json.dumps({**_run(), "event": "end"}) + "\n")
     assert us.backfill(f, "/w", {}) == 1 and us.backfill(f, "/w", {}) == 0
     assert us.days()[datetime.now().strftime("%Y-%m-%d")]["unknown"] == 1
+
+
+def _clock(monkeypatch, left, wrote=0.0, **k):
+    c = us.Clock(_run(pages=["A_p001", "B_p001"], **k), now=1000.0)
+    monkeypatch.setattr(c, "_open", lambda: (list(left), wrote))
+    return c
+
+
+def test_slow_page_is_told_then_stopped(monkeypatch):
+    left = ["A_p001", "B_p001"]
+    c = _clock(monkeypatch, left)
+    assert c.tick(0, 1000 + 4 * 60) == (None, None)
+    left.remove("A_p001")                                          # 1枚終わったら、次の1枚は0分から数え直す
+    assert c.tick(0, 1000 + 4.5 * 60) == (None, None) and c.times == {"A_p001": 4.5}
+    assert c.tick(0, 1000 + 9 * 60) == (None, None)
+    say, stop = c.tick(0, 1000 + 10 * 60)
+    assert "5分を超えています" in say and "操作を続けている" in say and stop is None
+    assert c.tick(0, 1000 + 11 * 60) == (None, None)               # 知らせるのは1回だけ
+    assert "停止" in c.tick(0, 1000 + 14.6 * 60)[1]
+
+
+def test_waiting_for_the_ai_is_called_lag_and_writing_gets_more_time(monkeypatch):
+    c = _clock(monkeypatch, ["A_p001"])
+    out = [c.tick(60, 1000 + i * 30) for i in range(1, 22)]
+    assert "返事待ち" in next(s for s, _ in out if s) and "返事待ち" in out[-1][1]
+    c = _clock(monkeypatch, ["A_p001", "B_p001"], wrote=1000 + 10 * 60)
+    assert c.tick(0, 1000 + 10.5 * 60)[1] is None and c.tick(0, 1000 + 15.5 * 60)[1]
+
+
+def test_limits_are_learned_from_results():
+    assert us.limits("opencode", "m")["stop"] == us.STOP_MIN
+    for i in range(20):
+        us.add({**us.make(_run(model="m"), ["A_p001"], "/w"), "page_times": {"A_p001": 4.0 if i > 16 else 1.0}, "levels": {"A_p001": "難しい" if i > 16 else "簡単"}})
+    li = us.limits("opencode", "m(今日 2回目)")
+    assert li == {"warn": 6.0, "stop": 12.0, "n": 20, "learned": True}
+    s = us.speed()[0]
+    assert (s["mid"], s["levels"]["難しい"]["mid"], s["lim_stop"]) == (1.0, 4.0, 12.0)
+
+
+def test_level():
+    assert us.level({"features": {"holes": [{}]}}) == "簡単" and us.level({"features": {"holes": [{}] * 4}}) == "ふつう" and us.level({"materials": [1, 2]}) == "難しい"

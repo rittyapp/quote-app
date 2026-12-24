@@ -193,9 +193,22 @@ def make(run: dict, done: Optional[list], cwd: str, kind: str = "run") -> dict:
     r = {"kind": kind, "started_at": run["started_at"], "ended_at": run.get("ended_at"), "minutes": round((t1 - t0) / 60, 1), "engine": eng, "model": run.get("model"), "reason": run.get("reason"),
          "pages": pages, "done": list(done or []), "result": run.get("stopped") or run.get("returncode"), "quota": bool(run.get("quota_text")), "tokens": tk, "ops": ops, "count": sc["n"], "signs": sc["signs"],
          "per_page": {"minutes": round((t1 - t0) / 60 / n, 1), "calls": round(ops / n, 1), "new": round(tk["new"] / n) if tk else None, "total": round(tk["total"] / n) if tk else None},
+         "page_times": {p: m for p, m in (run.get("page_times") or {}).items() if p in (done or [])}, "lag_min": run.get("lag_min"), "levels": _levels(done or []),
          "log": run.get("log"), **_versions()}
     r["warn"] = _warns(r) if kind == "run" else []
     return r
+
+
+def _levels(ids: list) -> dict:
+    from . import store
+    from .ai_tools import _path
+    out = {}
+    for p in ids:
+        try:
+            out[p] = level(store.load(_path(p)))
+        except (SystemExit, OSError, ValueError):
+            pass
+    return out
 
 
 def _versions() -> dict:
@@ -244,6 +257,126 @@ def note(kind: str, engine: str, cwd: str, t0: float, model: str = "", reason: s
         add(make({"started_at": datetime.fromtimestamp(t0).isoformat(timespec="seconds"), "ended_at": now, "engine": engine, "model": model, "reason": reason}, None, cwd, kind))
     except Exception:  # noqa: BLE001
         pass
+
+
+# ------------------------------------------------ 1枚の時間(モデルごと・図面の難しさごと)
+# はじめの値は、2026-11-25〜12-19 の実績 83回・223枚から: 1枚の真ん中 1.1分、95% が 4.4分以内、正常に終わった1枚だけの作業の最長 5.2分
+WARN_MIN, STOP_MIN, ENOUGH = 5.0, 10.0, 20
+LEVELS = ("簡単", "ふつう", "難しい")
+
+
+def level(rec: dict) -> str:
+    """図面の難しさ: 穴・公差・加工の種類の数と、分かれた材料の数から(解析済み729枚を3つに分けた境目)"""
+    f = rec.get("features") or {}
+    n = len(f.get("holes") or []) + len(f.get("geometric_tolerances") or []) + (1 if f.get("tight_tolerance_dims") else 0)
+    n += sum(1 for k, v in f.items() if k.endswith("_count") and isinstance(v, (int, float)) and v) + 3 * len(rec.get("materials") or [])
+    return LEVELS[0 if n < 3 else 1 if n < 6 else 2]
+
+
+def _mkey(engine: str, model: str) -> str:
+    return f"{engine or 'opencode'}|{re.sub(r'[(].*', '', str(model or '')).strip()}"
+
+
+def _pages(rs: Optional[list] = None) -> dict:
+    """{モデル: [{min, level, lag}]}。終わった図面だけ。無駄の兆しがあった作業は、ふだんの時間を決めるのに使わない"""
+    out: dict = {}
+    for r in rows(90) if rs is None else rs:
+        if r.get("kind") != "run" or r.get("signs") or not r.get("done"):
+            continue
+        t, lv = r.get("page_times") or {}, r.get("levels") or {}
+        for p in r["done"]:
+            m = t.get(p, (r.get("per_page") or {}).get("minutes"))
+            if m is not None:
+                out.setdefault(_mkey(r.get("engine"), r.get("model")), []).append({"min": float(m), "level": lv.get(p), "lag": r.get("lag_min"), "run": r.get("minutes")})
+    return out
+
+
+def _p95(v: list) -> float:
+    v = sorted(v)
+    return v[min(len(v) - 1, int(len(v) * .95))]
+
+
+def limits(engine: str, model: str, pg: Optional[dict] = None) -> dict:
+    """1枚に何分で知らせ、何分で止めるか。そのモデルの実績が20枚たまるまでは 5分・10分。たまったら実績の遅い方(95%)から決める"""
+    v = [x["min"] for x in (_pages() if pg is None else pg).get(_mkey(engine, model)) or []][-100:]
+    if len(v) < ENOUGH:
+        return {"warn": WARN_MIN, "stop": STOP_MIN, "n": len(v), "learned": False}
+    p = _p95(v)
+    stop = round(min(20.0, max(8.0, p * 3)), 1)
+    return {"warn": round(min(max(4.0, p * 1.5), stop * .7), 1), "stop": stop, "n": len(v), "learned": True}
+
+
+def speed() -> list:
+    """画面用: モデルごとの1枚の時間"""
+    from . import ai_names
+    pg, out = _pages(), []
+    for k, v in pg.items():
+        eng, mod = k.split("|", 1)
+        m = [x["min"] for x in v]
+        lag = [(x["lag"], x["run"]) for x in v if x["lag"] is not None and x["run"]]
+        out.append({"code": ai_names.code(mod or eng), "n": len(m), "mid": round(statistics.median(m), 1), "p95": round(_p95(m), 1), "max": round(max(m), 1),
+                    "levels": {lv: {"n": len(x), "mid": round(statistics.median(x), 1), "max": round(max(x), 1)} for lv in LEVELS if (x := [y["min"] for y in v if y["level"] == lv])},
+                    "lag": round(100 * sum(a for a, _ in lag) / max(.1, sum(b for _, b in lag))) if lag else None, **{f"lim_{a}": b for a, b in limits(eng, mod, pg).items() if a != "n"}})
+    return sorted(out, key=lambda x: -x["n"])
+
+
+class Clock:
+    """作業中の1枚ごとの時間を計る。tick() を30秒ごとに呼ぶ(ファイルを見るだけ。AIには聞かない)"""
+
+    def __init__(self, run: dict, now: Optional[float] = None):
+        self.run, self.t = run, now or time.time()             # t = 今の1枚を読み始めた時刻(前の1枚が終わった時刻)
+        self.last, self.lag, self.lag1, self.said = self.t, 0.0, 0.0, False
+        self.times: dict = {}
+        self.lim = limits(run.get("engine") or "opencode", run.get("model") or "")
+
+    def _open(self) -> tuple:
+        """(まだ終わっていない図面, その事実ファイルを最後に書いた時刻)"""
+        from . import store
+        from .ai_tools import _path
+        left, wrote = [], 0.0
+        for p in self.run.get("pages") or []:
+            if p in self.times:
+                continue
+            try:
+                f = _path(p)
+                if (store.load(f).get("extraction") or {}).get("status") == "TODO":
+                    left.append(p)
+                    ff = f.parent / "_作業用" / f"{p}_facts.json"
+                    wrote = max(wrote, ff.stat().st_mtime if ff.exists() else 0.0)
+            except (SystemExit, OSError, ValueError):
+                left.append(p)                                # 移っている途中など。次の回に見る
+        return left, wrote
+
+    def done(self, ids: list, now: Optional[float] = None) -> None:
+        new = [p for p in ids if p not in self.times]
+        if new:
+            now = now or time.time()
+            for p in new:
+                self.times[p] = round((now - self.t) / 60 / len(new), 1)
+            self.t, self.lag1, self.said = now, 0.0, False
+
+    def tick(self, quiet_sec: float, now: Optional[float] = None) -> tuple:
+        """quiet_sec = AIが何も出していない秒数。戻り値 (知らせる文か None, 止める理由か None)"""
+        now = now or time.time()
+        step, self.last = now - self.last, now
+        if quiet_sec >= 25:                                      # 何も出ていない = AIの返事待ち(回線・AIの会社の混雑)
+            self.lag += step
+            self.lag1 += step
+        left, wrote = self._open()
+        self.done([p for p in self.run.get("pages") or [] if p not in left and p not in self.times], now)
+        if not left:
+            return None, None
+        m = (now - self.t) / 60
+        if m < self.lim["warn"]:
+            return None, None
+        share = self.lag1 / 60 / m
+        why = "ほとんどがAIの返事待ち(回線かAIの会社の混雑)" if share >= .6 else "AIが操作を続けている(読みにくい図面か、無駄な動き)" if share <= .3 else "返事待ちと操作が半分くらい"
+        if m >= self.lim["stop"] * (1.5 if now - wrote < 120 else 1):     # 書いている最中なら、もう少し待つ
+            return None, f"1枚に {m:.0f}分かかったので停止({why})"
+        if not self.said:
+            self.said = True
+            return f"1枚に {self.lim['warn']:g}分を超えています({left[0]}。{why})。{self.lim['stop']:g}分で止めます", None
+        return None, None
 
 
 # ------------------------------------------------ 見張り
@@ -316,16 +449,18 @@ def preflight(cwd: str, env: dict) -> Optional[str]:
 
 
 # ------------------------------------------------ 前の分・画面
-def backfill(runs_file: Path, cwd: str, done: dict, days: int = 14) -> int:
+def backfill(runs_file: Path, cwd: str, done: dict, days: int = 60) -> int:
     """記録を始める前の作業も、AIの側に残っている記録から数えて入れる(直す前と後を比べるため)。1回だけ"""
-    if FILE.exists():
+    have = rows(days + 1)
+    if any(r.get("old") == 2 for r in have):
         return 0
+    have = {r["started_at"] for r in have}
     n, since = 0, (datetime.now() - timedelta(days=days)).isoformat()
     try:
         for ln in runs_file.read_text(encoding="utf-8").splitlines():
             r = json.loads(ln) if ln.strip() else {}
-            if r.get("event") == "end" and r.get("started_at", "") >= since and r.get("ended_at"):
-                add({**make(r, done.get(r["started_at"]), cwd), "app": None, "guide": None, "old": True})
+            if r.get("event") == "end" and r.get("started_at", "") >= since and r.get("ended_at") and r["started_at"] not in have:
+                add({**make(r, done.get(r["started_at"]), cwd), "app": None, "guide": None, "old": 2})
                 n += 1
     except (OSError, ValueError):
         pass
