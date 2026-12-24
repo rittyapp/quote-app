@@ -1639,17 +1639,17 @@ class H(BaseHTTPRequestHandler):
                     store.save(p, rec)
                 purchase.index_put(rec, p.stem)
                 return self._send(200, {"result": res, "material": mq.view(rec), "row": store.summary(rec, p)})
-            if u.path == "/api/dup_delete":              # 一覧の「重複」をダブルクリック → 消す / 元に戻す(2026-12-24 ユーザー指示)
+            if u.path == "/api/dup_mark":                # 一覧の「重複」をダブルクリック → 印だけ消す / 戻す。図面は消さない(2026-12-24 ユーザー指示)
                 b = self._body()
-                from quote import archive
-                try:
-                    if b.get("undo"):
-                        archive.untrash_dup(b["id"], str(b.get("from") or ""), str(b.get("folder") or ""))
-                        p = store.find(b["id"])
-                        return self._send(200, {"ok": True, "row": store.summary(store.load(p), p) if p else None})
-                    return self._send(200, {"ok": True, **archive.trash_dup(b["id"])})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
+                p = store.find(b["id"])
+                if not p:
+                    return self._send(404, {"error": "図面が見つかりません"})
+                with LOCK:
+                    rec = store.load(p)
+                    if rec.get("reuse"):
+                        rec["reuse"]["mark_off"] = bool(b.get("off", True))
+                        store.save(p, rec)
+                return self._send(200, {"ok": True, "row": store.summary(rec, p)})
             if u.path == "/api/materials":              # 材料が2つ以上の図面: 一覧を直す / 値段を取る(2026-12-24 ユーザー指示)
                 b = self._body()
                 from quote import hakudo_auto, material_quote as mq, multi, shinx_auto, shinx_web

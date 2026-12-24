@@ -45,3 +45,12 @@ def test_reused_price_goes_after_reanalysis():
     assert not release_price(_rec(extraction={"status": "DONE", "by": "流用", "at": "2026-12-24T11:00:00"}))      # 解析し直していない
     assert not release_price(_rec(adjust={"override_unit_price": 5000, "note": "前回と同じ図面(A_p001 2026-12-24)の単価 4,200 円を流用"}))   # 人が変えた値
     assert not release_price(_rec(adjust={"override_unit_price": 4200, "note": "客先と決めた"}))
+
+
+def test_dup_mark_can_be_hidden_without_losing_the_drawing():
+    from quote import store
+    r = {"id": "A_p001", "reuse": {"dup": True, "from": "B_p001", "mark_off": False}}
+    p = Path("x/A_p001.json")
+    assert store.summary(r, p)["reuse"]["dup"]
+    r["reuse"]["mark_off"] = True
+    assert store.summary(r, p)["reuse"] is None

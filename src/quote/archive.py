@@ -320,44 +320,6 @@ def _one_move(kind: str, stem: str, src: Path, dst: Path) -> None:
     resume()
 
 
-def trash_dup(rec_id: str) -> dict:
-    """「重複」の図面を消す(【7】archive\\_削除済み へ移す。元の図面はそのまま。2026-12-24 ユーザー指示)"""
-    from . import store
-    with _LOCK:
-        p = store.find(rec_id)
-        if not p:
-            raise ValueError("もう消えています")
-        rec = store.load(p)
-        r = rec.get("reuse") or {}
-        if not r.get("dup") or ARCHIVE in p.parents:
-            raise ValueError("「重複」の図面だけ消せます")
-        o = store.find(r.get("from") or "")
-        if not o or o.stem == p.stem or ARCHIVE in o.parents:
-            raise ValueError("元の図面が見つからないので、消しません(これが最後の1枚です)")
-        if rec.get("quotes"):
-            raise ValueError("この図面で見積書を出しているので、消しません")
-        if rec.get("techs_input"):
-            raise ValueError("テックスに入力済みの図面なので、消しません")
-        src = p.parent
-        _one_move("trash", p.stem, src, TRASH / src.name)
-        if p.exists():
-            raise ValueError("ファイルが使用中で動かせませんでした。少し待つと自動で続きをします")
-        print(f"重複の図面を消しました: {p.stem}(元の図面 {o.stem} は残しています)")
-        return {"id": rec_id, "from": str(src.parent.name), "folder": src.name, "keep": o.stem}
-
-
-def untrash_dup(rec_id: str, base: str, folder: str) -> None:
-    """消した直後の「元に戻す」"""
-    from .paths import DONE, WORK
-    dst = next((b for b in (WORK, DONE) if b.name == base), DONE) / Path(folder).name
-    src = TRASH / Path(folder).name
-    if not (src / f"{Path(rec_id).name}.json").exists():
-        raise ValueError("戻す図面が見つかりません")
-    with _LOCK:
-        _one_move("restore", Path(rec_id).name, src, dst)
-    print(f"消した重複の図面を戻しました: {rec_id}")
-
-
 def was_trashed(digest: str) -> Optional[dict]:
     try:
         return (json.loads(TRASHED.read_text(encoding="utf-8")) if TRASHED.exists() else {}).get(digest)
