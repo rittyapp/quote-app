@@ -17,7 +17,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -450,7 +450,6 @@ def _quota_info(last: Optional[dict], content: str) -> Optional[dict]:
     if not (last.get("no_response") or any(w.lower() in txt.lower() for w in _QUOTA_WORDS)):
         return None
     import re as _re
-    from datetime import timedelta
     reset = None
     for pat, kind in _RESET_PATTERNS:
         m = _re.search(pat, txt, _re.I)
@@ -483,7 +482,7 @@ def _quota_info(last: Optional[dict], content: str) -> Optional[dict]:
                 "message": f"次のAIトークンのリセット: {reset:%m/%d %H:%M}" + ("(もうリセット済み。図面解析を押してください)" if reset <= datetime.now() else "")}
     hit = _quota_hit(txt)                    # 上限と書いてある行があれば「上限」。無ければ ただ応答が無いだけ(上限とは限らない。2026-11-19)
     if hit:
-        return {"reset_at": None, "kind": "limit", "message": f"AIの使用量の上限に当たった可能性があります(リセット時刻は不明): {hit[:90]}"}
+        return {"reset_at": None, "kind": "limit", "message": f"AIの使用量の上限に当たりました(戻る時刻は不明)"}
     return {"reset_at": None, "kind": "noresp", "message": "解析AIが応答しません",        # 文言はユーザー指示(2026-11-19)
             "evidence": (last.get("oc_log") or "")[:200]}
 
@@ -814,6 +813,13 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
         return {"started": False, "message": "読み取りAIは作業中です(終わってから)", "running": True}
     # 2026-12-22 ユーザー指示: 人がボタンで選んでいなければ、優先順位の上から使える物(ai_order.py)。全部休み中なら OpenCode を試す
     engine = _STATE.get("engine")
+    ru = ai_order.rest_until("opencode")
+    if not engine and ru and not ai_usage.by_hand(reason) and not next_ai(cfg):       # 枠切れなどで休み中 → 戻る時刻まで頼まない(頼んでも断られて、記録に残るだけ。2026-12-24)
+        msg = f"OpenCode が休み中なので、{datetime.fromtimestamp(ru):%H:%M} までは始めません(読み取り待ち {len(pages or [])} ページ)。すぐ読みたい時は、常駐モニターの「AIの優先順位と動作」で Claude などの「今すぐ解析」を押してください"
+        if _AUTO["said"] != msg:
+            _AUTO["said"] = msg
+            print(f"解析AI: {msg}")
+        return {"started": False, "message": msg}
     if not engine:
         k = _STATE.pop("once", None) or next_ai(cfg) or ("opencode" if ai_order.load(cfg)["mode"]["opencode"] == "auto" else None)
         if not k:
@@ -845,6 +851,9 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             return {"started": False, "message": "読み取りAIは作業中です(終わってから)", "running": True}
         now = datetime.now()
         stamp = now.strftime("%Y%m%d_%H%M%S")
+        while (LOGS / f"agent_{stamp}.log").exists():      # 同じ秒に起動し直すと、前の作業のログが消えて原因が分からなくなる
+            now += timedelta(seconds=1)
+            stamp = now.strftime("%Y%m%d_%H%M%S")
         LOGS.mkdir(parents=True, exist_ok=True)
         def _line(pg):                             # 同じ案件の解析済みの要点は run.py page が出す(見本JSONを丸ごと読まなくてよい。2026-11-19)
             return f"- {pg}"
@@ -1041,9 +1050,15 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
         with _LOCK:
             if _STATE["run"] is run:
                 run.update(ended_at=datetime.now().isoformat(timespec="seconds"), returncode=rc)
+        if rc not in (0, None) and not run.get("quota_text"):      # すぐ断られて終わった時も、枠切れなら枠切れとして扱う(「エラーで終わった」にしない)
+            q = _log_quota(run.get("log"))
+            if q:
+                run["quota_text"] = q
+                if not engine:
+                    _rest_opencode(q, (_quota_info({**run, "event": "end", "returncode": rc}, q) or {}).get("reset_at"))
         _write_run({**run, "event": "end"})
         mins = int((time.time() - t_start) / 60)
-        why = run.get("stopped") or ("完了" if rc == 0 else f"終了コード {rc}")
+        why = run.get("stopped") or ("完了" if rc == 0 else "AIの無料枠・使用量の上限に当たった" if run.get("quota_text") else f"終了コード {rc}")
         print(f"解析AI 作業停止: {why}  約{mins}分")
         if rc not in (0, None) and "--variant" in args and time.time() - t_start < 30:
             try:                                   # この OpenCode が --variant を知らない → 深さの指定なしで1回だけ起動し直す
@@ -1135,7 +1150,6 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
 def history(days: int = 7) -> dict:
     """解析AIの作業の履歴(新しい順): 開始・終了・分・モデル・理由・対象ページ・解析できたページ・結果・ログ。日ごとの合計も。
     解析できたページは agent_done.jsonl(2026-11-25 から)。それより前の作業は「次の作業の対象に残っていない = 終わった」で推定する"""
-    from datetime import timedelta
     since = (datetime.now() - timedelta(days=max(1, days))).strftime("%Y-%m-%d")
     starts, ends = {}, {}
     try:
@@ -1258,7 +1272,8 @@ def check_token(timeout: int = 120) -> dict:
         hit = _quota_hit(out) or _quota_hit(_opencode_log_text(t0.isoformat(timespec="seconds")))
         ans = [x.strip() for x in out.splitlines() if x.strip() and not x.strip().startswith(">") and "応答なし" not in x]
         if hit:
-            r = {"ok": False, "message": f"トークンなし(無料枠切れ): {hit[:120]}"}
+            r = {"ok": False, "message": "トークンなし(無料枠切れ)。直す物はありません。枠が戻るまで待ちます"}
+            _rest_opencode(hit)
         elif cp is not None and cp.returncode == 0 and ans:
             r = {"ok": True, "message": f"トークンあり(モデル {model or '既定'} の返事: {ans[-1][:60]})"}
         else:

@@ -359,6 +359,7 @@ function renderHome(){
 
 // ── ターミナルの文字 ──
 function cls(l){
+  if (/無料枠切れ|トークン切れ|トークンなし|Free usage/.test(l) && !/Traceback/.test(l)) return "w";      // 枠切れは待てば戻る = 人が直す物ではない
   if (/Traceback|Error|Exception|エラー|失敗|できませんでした|できません|止まりました/.test(l)) return "e";
   if (/\[!\]|注意|警告|取れず|応答しません|使えません/.test(l)) return "w";
   if (/接続:|切断/.test(l)) return "c";
