@@ -1704,23 +1704,35 @@ $("#bResume").onclick = async()=>{ const b = $("#bResume"); if(b.disabled) retur
   b.disabled = false; await pollAgent(); };
 $("#bIngest").onclick = ()=> $("#fIngest").click();       // エクスプローラー(ファイルを選ぶ画面)を開く
 // 図面の登録: list = [{file, rel}](rel = 【1】見積もり前 の下のフォルダ。ファイルだけの時は "")。2026-11-06 フォルダで登録・ドラッグ&ドロップ
+let upBusy = false; const upSent = new Map();         // 送り終わるまで表示を消さない・同じファイルを続けて送らない(VPN で遅い時に、もう一度入れてしまうのを防ぐ。2026-12-24)
+function upSay(m){ let e = $("#upSay"); if(!m){ if(e) e.remove(); return; }
+  if(!e){ e = document.createElement("div"); e.id = "upSay"; e.setAttribute("role", "status"); e.style.cssText = "position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:9999;background:#1d4ed8;color:#fff;padding:14px 22px;border-radius:10px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:90vw"; document.body.appendChild(e); }
+  e.textContent = m; }
 async function uploadPdfs(list){
+  if(upBusy){ warnToast("今、図面を登録しています。終わってから入れてください"); return; }
+  const key = x => [x.rel||"", x.file.name, x.file.size, x.file.lastModified].join("|"), again = list.filter(x=>Date.now() - (upSent.get(key(x))||0) < 300000);
+  if(again.length){ list = list.filter(x=>!again.includes(x)); if(!list.length){ warnToast(`${again[0].file.name}${again.length>1?` など ${again.length} 個`:""} は、さっき登録しました(もう一度は送りません)`); return; } }
   const pdfs = list.filter(x=>/\.(pdf|zip|png|jpg|jpeg|jpe|jfif|tif|tiff|bmp|dib|gif|webp|heic|heif|avif|jp2|ico|wmf|emf|xps|oxps|svg)$/i.test(x.file.name) && !x.file.name.startsWith("."));   // ZIP は解凍、画像は PDF に変えて取り込む(2026-11-11)
   const skip = list.length - pdfs.length;
   if(!pdfs.length){ toast(skip ? `PDF・ZIP・画像がありませんでした(ほかの ${skip} 個は飛ばしました)` : "ファイルがありません"); return; }
   const dirs = [...new Set(pdfs.map(x=>x.rel).filter(Boolean))];
   if(pdfs.length > 30 && !confirm(`${pdfs.length} 個のPDFを登録します${dirs.length?`(フォルダ ${dirs.length} 個)`:""}。よろしいですか?`)) return;
+  upBusy = true;
   try{
     let i = 0;
     for(const x of pdfs){
-      i++; toast(`送信中 ${i}/${pdfs.length}: ${x.rel ? x.rel + "/" : ""}${x.file.name}`);
+      i++; upSay(`図面を送っています ${i}/${pdfs.length}: ${x.rel ? x.rel + "/" : ""}${x.file.name}`);
       const r = await fetch("/api/upload", {method:"POST", headers:{"X-Filename": encodeURIComponent(x.file.name), "X-Relpath": encodeURIComponent(x.rel || ""), "Content-Type":"application/octet-stream"}, body:x.file});
       const j = await r.json(); if(!r.ok) throw new Error(`${x.file.name}: ` + (j.error || r.status));
     }
+    upSay("図面を登録しています…(数秒〜数十秒かかります)");
     const j = await api("/api/ingest", {});
-    toast(`${pdfs.length} ファイル・${j.pages} ページを取り込みました` + (dirs.length ? `(分類 ${dirs.slice(0,3).join(" / ")}${dirs.length>3?" …":""})` : "") + (skip ? `。PDF・ZIP・画像以外 ${skip} 個は飛ばしました` : "")
+    pdfs.forEach(x=>upSent.set(key(x), Date.now()));
+    if((j.same||[]).length) warnToast(`${j.same[0]}${j.same.length>1?` など ${j.same.length} 個`:""} は、もう入っているので登録しませんでした。読み直す時は「再解析」を押してください`);
+    else toast(`${pdfs.length} ファイル・${j.pages} ページを取り込みました` + (dirs.length ? `(分類 ${dirs.slice(0,3).join(" / ")}${dirs.length>3?" …":""})` : "") + (skip ? `。PDF・ZIP・画像以外 ${skip} 個は飛ばしました` : "")
           + (j.agent ? `。${j.agent.message}` : (j.todo ? `(読み取り待ち ${j.todo})` : ""))); load(); pollAgent();
-  }catch(e){ toast("取り込みエラー: " + e.message) }
+  }catch(e){ warnToast("取り込みできませんでした: " + e.message) }
+  finally{ upBusy = false; upSay(""); }
 }
 $("#fIngest").onchange = async ev => { const files = [...ev.target.files]; ev.target.value = ""; if(files.length) uploadPdfs(files.map(f=>({file:f, rel:""}))); };
 $("#bIngestDir").onclick = ()=> $("#fIngestDir").click();      // フォルダを選ぶ画面

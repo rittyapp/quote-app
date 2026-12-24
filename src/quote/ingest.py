@@ -96,6 +96,36 @@ def _digest_of(folder: Path, name: str):
     return sha256(o) if o.is_file() else None
 
 
+SAME: list = []            # 今回の取り込みで「もう入っている」と分かって登録しなかった図面(画面に知らせる)
+
+
+def _already(base: str, name: str, digest: str, work: Path) -> Optional[str]:
+    """同じ名前・同じ中身の図面がもう入っているか(2026-12-24)。【2】にある物と、【3】へ移った今日の物。そのフォルダの名前か None。
+    前は、続けて2回送られた2つ目が【1】に残り、1つ目が【3】へ移った後でもう一度取り込まれて、自分自身との「重複」になっていた"""
+    from .paths import DONE
+    from .server_id import tag
+    today = datetime.now().strftime("%Y-%m-%d")
+    for root in [work] + ([DONE] if work == WORK else []):
+        for stem in [base, tag(base), *(f"{tag(base)}_{n}" for n in range(2, 30))]:
+            d = root / stem
+            if not d.is_dir():
+                if stem != base and stem != tag(base):
+                    break
+                continue
+            if _digest_of(d, name) != digest:
+                continue
+            if root == work:
+                return stem
+            for j in sorted(d.glob("*_p*.json"))[:1]:
+                try:
+                    at = str((json.loads(j.read_text(encoding="utf-8-sig")).get("provenance") or {}).get("input_at") or "")
+                except (OSError, ValueError, AttributeError):
+                    at = ""
+                if at[:10] == today:
+                    return stem
+    return None
+
+
 def _stem_for(base: str, name: str, digest: str, work: Path) -> str:
     """フォルダ・ページの名前 = 元の名前_サーバーの番号(2026-12-23 ユーザー指示: 別のサーバーのフォルダと雑にまとめても混ざらない)。
     同じ名前で中身の違う PDF がもうある時は _2・_3 … を足して別の図面にする(前は、画像だけ新しくなって解析結果が古いままだった)"""
@@ -106,7 +136,8 @@ def _stem_for(base: str, name: str, digest: str, work: Path) -> str:
         return base                                    # 番号を付ける前に取り込んだ物(まだ【2】にある)
     t = tag(base)
     n, stem = 2, t
-    while any((r / stem).is_dir() and _digest_of(r / stem, name) not in (digest, None) for r in roots):
+    # 【3】に同じ中身の物がある時(別の日にもう一度来た図面)も番号を足す。同じ名前のままだと、前の見積の結果を上書きしてしまう(2026-12-24)
+    while any((r / stem).is_dir() and _digest_of(r / stem, name) not in ((digest, None) if r in (work, roots[-1]) else (None,)) for r in roots):
         stem, n = f"{t}_{n}", n + 1
     return stem
 
@@ -119,6 +150,12 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
     from .server_id import sid
     digest = sha256(src)
     base = stem or src.stem
+    have = _already(base, src.name, digest, work) if move else None
+    if have:
+        SAME.append(src.name)
+        print(f"同じ図面がもう入っているので、登録しませんでした: {src.name}(入っている図面 {have})。読み直す時は「再解析」を押してください")
+        _keep_original(src)
+        return []
     stem = _stem_for(base, src.name, digest, work)
     try:
         from . import archive
@@ -200,6 +237,7 @@ def ingest_all(inbox: Path = INBOX, work: Path = WORK, move: bool = True, skip=f
     """skip = 今回は触らないファイル(自動の取り込みで、使用中・前に取り込めなかった物。2026-12-23)"""
     global BATCH_AT
     BATCH_AT = datetime.now().isoformat(timespec="seconds")
+    SAME.clear()
     try:
         made = _ingest_all(inbox, work, move, skip)
     finally:

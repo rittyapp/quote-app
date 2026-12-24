@@ -91,3 +91,34 @@ def test_done_and_old_names(tmp_path, as_server, monkeypatch):
         f.rename(o / f.name.replace("_AAAA", ""))
     shutil.rmtree(j.parent)
     assert [x.parent.name for x in ingest.ingest_pdf(src, w, move=False)] == ["y"]
+
+
+def test_same_file_sent_twice_is_registered_once(tmp_path, as_server, monkeypatch, capsys):
+    """続けて2回送られた同じ図面: 2つ目は登録しない・【1】に残さない。別の日にもう一度来た時は、前の結果を上書きしない別の図面にする"""
+    from quote import paths
+    as_server("AAAA")
+    i, w, d = tmp_path / "i", tmp_path / "w", tmp_path / "d"
+    d.mkdir()
+    monkeypatch.setattr(ingest, "WORK", w)
+    monkeypatch.setattr(ingest, "DONE_SRC", tmp_path / "src")
+    for k in ("DONE", "ARCHIVE", "TRASH"):
+        monkeypatch.setattr(paths, k, d if k == "DONE" else tmp_path / k)
+    src = _pdf(tmp_path / "x" / "z.pdf", ["SAME"])
+
+    def send():
+        i.mkdir(exist_ok=True)
+        shutil.copy2(src, i / "z.pdf")
+        return ingest.ingest_pdf(i / "z.pdf", w)
+    a = send()[0]
+    assert send() == [] and not (i / "z.pdf").exists() and (tmp_path / "src").exists()       # 【2】にある
+    shutil.move(str(a.parent), d / a.parent.name)
+    assert send() == [] and "もう入っている" in capsys.readouterr().out                          # 【3】へ移った後(同じ日)
+    j = d / a.parent.name / a.name
+    r = json.loads(j.read_text(encoding="utf-8"))
+    r["provenance"]["input_at"] = "2026-01-05T10:00:00"
+    j.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+    assert send()[0].stem == "z_AAAA_2_p001"
+    r["reuse"] = {"from": r["id"], "dup": True, "price": "前回の単価"}
+    r["adjust"] = {"override_unit_price": 900, "note": "前回と同じ図面(z 2026-12-24)の単価 900 円を流用"}
+    from quote.reuse import release_price
+    assert store.summary(r, j)["reuse"] is None and release_price(r) and not r["reuse"] and r["adjust"]["override_unit_price"] is None

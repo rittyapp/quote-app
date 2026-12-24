@@ -490,7 +490,7 @@ def summary(rec: dict, path: Path) -> dict:
         "category": rec.get("category") if rec.get("category") is not None else (rec.get("provenance") or {}).get("case_folder"), "page_kind": rec.get("page_kind"), "quote_target": rec.get("quote_target"),
         "customer": _canon_customer(h.get("customer"), _user_customer(rec)), "customer_raw": h.get("customer"), "contact": h.get("contact"), "contact_auto": (None if h.get("contact") else _auto_contact(_canon_customer(h.get("customer"), _user_customer(rec)))), "customer_dept": h.get("customer_dept"), "drawing_no": h.get("drawing_no"), "part_name": h.get("part_name"),
         "pre": _preread_view(rec) or None,                                   # 下読み(アプリの OCR)の図番・材質(2026-12-18)
-        "reuse": None if (rec.get("reuse") or {}).get("mark_off") else rec.get("reuse") or None, "reuse_wait": (rec.get("extraction") or {}).get("reuse_wait"),     # 同じ図面の流用(2026-11-20)
+        "reuse": None if (rec.get("reuse") or {}).get("mark_off") or (rec.get("reuse") or {}).get("from") == rec["id"] else rec.get("reuse") or None, "reuse_wait": (rec.get("extraction") or {}).get("reuse_wait"),     # 同じ図面の流用(2026-11-20)
         "ai_by": ai_names.code((rec.get("extraction") or {}).get("by")) or None, "guide_rev": (rec.get("extraction") or {}).get("guide_rev"),   # 検索の裏コマンド by: / rev: 用(2026-11-20)
         "grade": (rec.get("material") or {}).get("grade"), "supply_code": (rec.get("material") or {}).get("supply_code"),
         "surface": _label("surface", (rec.get("surface") or {}).get("code")),
@@ -611,7 +611,7 @@ def maintain(est=None, limit: int = 300) -> dict:
         e = rec.get("estimate") or {}
         ca = str(e.get("computed_at") or "")
         need_calc = (not e or not ca or (cfg_t and ca < cfg_t) or ca < mt or (rv and e.get("rule_version") not in (None, rv))
-                     or (e.get("status") != "SKIP" and e.get("calc_rev") != CALC_REV))
+                     or (e.get("status") != "SKIP" and e.get("calc_rev") != CALC_REV) or bool(rec.get("reuse") and rec["reuse"].get("from") == rec.get("id")))
         if need_calc and price_lock.frozen(rec):     # ロック中(見積書を出した図面など)は、全体の値が変わっても計算し直さない(2026-12-22)
             need_calc = False
         ck = (rec.get("check") or {}).get("at") or ""

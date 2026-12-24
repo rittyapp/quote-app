@@ -2280,13 +2280,14 @@ def _save_upload(h) -> dict:
 def ingest_and_start(reason: str, skip=frozenset(), start: bool = True) -> dict:
     """【1】見積もり前 のPDFを【2】へ取り込み、読み取り待ちのページがあれば図面解析(OpenCode)を起動する。"""
     from quote import agent_runner
-    from quote.ingest import ingest_all
+    from quote.ingest import SAME, ingest_all
     made = ingest_all(skip=skip)
+    same = list(SAME)
     todo = [p.stem for p, r in store.load_many(made) if (r.get("extraction") or {}).get("status") == "TODO"]
     agent = None
     if todo and start and agent_runner.config().get("auto_after_ingest"):
         agent = agent_runner.start(f"{reason} {len(todo)}ページ", todo)
-    return {"pages": len(made), "todo": len(todo), "agent": agent}
+    return {"pages": len(made), "todo": len(todo), "agent": agent, "same": same}
 
 
 

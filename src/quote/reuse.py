@@ -237,6 +237,12 @@ def release_price(rec: dict) -> bool:
     外さないと、材料や加工が変わっても前の単価のままになり、原価を割る。人が決めた単価(値かメモを変えた・決定した)は残す"""
     u, a, e = rec.get("reuse") or {}, rec.get("adjust") or {}, rec.get("extraction") or {}
     v = a.get("override_unit_price")
+    if u.get("from") and u.get("from") == rec.get("id"):         # 自分自身との「重複」(2つ目に送られた同じ物を、後から取り込んだ不具合。2026-12-24)
+        if str(a.get("note") or "").startswith("前回と同じ図面(") and not a.get("decided") and not a.get("unit_lock"):
+            a["override_unit_price"], a["note"] = None, ""
+        rec["reuse"] = None
+        print(f"間違って付いた「重複」の印を外しました: {rec.get('id')}")
+        return True
     if u.get("price") != "前回の単価" or v is None or a.get("decided") or a.get("unit_lock"):
         return False
     try:
