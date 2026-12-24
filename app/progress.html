@@ -214,22 +214,25 @@ setInterval(render, 5000);    // 5秒に1回
 // 解析AIの作業の履歴(2026-11-25 ユーザー指示: いつ開始・いつ出力・何枚解析したか、ログも追えるように)
 const hOpen = new Set();
 const hm = iso => iso ? `${iso.slice(5,7)}/${iso.slice(8,10)} ${iso.slice(11,16)}` : "";
+const man = n => n == null ? "—" : n >= 10000 ? (n/10000).toFixed(1) + "万" : Math.round(n).toLocaleString();
+const useTd = u => { if(!u) return "<td></td><td></td><td></td>"; const t = u.tokens, p = u.per_page || {}, w = u.warn || [];
+  return `<td class="small" title="${t ? esc(`入力 ${t.input.toLocaleString()} / 出力 ${t.output.toLocaleString()} / 考える ${t.reasoning.toLocaleString()} / 使い回し ${t.cache_read.toLocaleString()} ・ 操作 ${u.ops}回`) : "AIの側に記録がありません"}">${t ? man(t.new) : "記録なし"}</td><td class="small">${p.minutes ?? ""}分${p.new != null ? " / " + man(p.new) : ""}</td><td class="small" style="color:var(--warn)">${esc(w.join(" ・ "))}</td>`; };
 async function loadHist(){
   if (document.body.classList.contains("summary")) return;
   try {
     const j = await (await fetch("/api/agent/history?days=" + $("#hDays").value)).json();
-    $("#hDaysSum").innerHTML = `<div class="dsum">` + (j.days||[]).map(d => `<span><b>${esc(d.day.slice(5).replace("-","/"))}</b> 作業 ${d.runs}回・<b>解析 ${d.pages}枚</b>・完了 ${d.ok}回・応答なしで停止 ${d.stalled}回・計 ${Math.round(d.minutes)}分</span>`).join("") + `</div>`;
+    $("#hDaysSum").innerHTML = `<div class="dsum">` + (j.days||[]).map(d => `<span><b>${esc(d.day.slice(5).replace("-","/"))}</b> 作業 ${d.runs}回・<b>解析 ${d.pages}枚</b>・完了 ${d.ok}回・応答なしで停止 ${d.stalled}回・計 ${Math.round(d.minutes)}分${d.use ? `・トークン <b>${man(d.use.new)}</b>${d.use.cache ? `(ほかに使い回し ${man(d.use.cache)})` : ""}${d.pages && d.use.new ? `・1枚 ${man((d.use.new - d.use.other) / d.pages)}` : ""}${d.use.other ? `・確認などに ${man(d.use.other)}` : ""}${d.use.unknown ? `・記録なし ${d.use.unknown}回` : ""}${d.use.warn ? `・<b style="color:var(--warn)">無駄の疑い ${d.use.warn}回</b>` : ""}` : ""}</span>`).join("") + `</div>` + ((j.held||[]).length ? `<p style="color:var(--warn)">何度頼んでも結果が出ないので、自動では頼んでいない図面: ${esc(j.held.join(", "))}(「今すぐ解析」を押すと読みます)</p>` : "");
     const rows = j.rows || [];
-    $("#hist").innerHTML = rows.length ? `<table><tr><th>開始</th><th>終了</th><th>分</th><th>解析した枚数</th><th>結果</th><th>きっかけ</th><th>モデル</th><th></th></tr>` + rows.map((r, i) => {
+    $("#hist").innerHTML = rows.length ? `<table><tr><th>開始</th><th>終了</th><th>分</th><th>解析した枚数</th><th>結果</th><th>きっかけ</th><th>モデル</th><th>トークン</th><th>1枚あたり</th><th>無駄の疑い</th><th></th></tr>` + rows.map((r, i) => {
       const key = r.started_at, open = hOpen.has(key);
       const cnt = `${r.done.length} / ${r.pages.length} 枚` + (r.guess && !r.running ? `<span class="small">(推定)</span>` : "");
       const cls = r.running ? "run" : r.result === "完了" ? "ok" : r.done.length ? "" : "ng";
       return `<tr><td>${esc(hm(r.started_at))}</td><td>${r.running ? "—" : esc(hm(r.ended_at))}</td><td>${r.minutes ?? ""}</td>
         <td title="${esc("対象: " + r.pages.join(", ") + (r.done.length ? "\n解析できた: " + r.done.join(", ") : ""))}">${cnt}</td>
         <td class="${cls}" title="${esc(r.result)}">${esc(String(r.result).slice(0, 34))}</td><td class="small" title="${esc(r.reason||"")}">${esc(String(r.reason||"").slice(0, 26))}</td>
-        <td class="small">${esc(r.code||"")}</td>
+        <td class="small">${esc(r.code||"")}</td>${useTd(r.usage)}
         <td>${r.log ? `<button onclick="toggleLog('${esc(key)}','${esc(r.log)}')">${open ? "閉じる" : "ログ"}</button>` : ""}</td></tr>` +
-        (open ? `<tr><td colspan="8"><div class="small">対象: ${esc(r.pages.join(", "))}${r.done.length ? " / 解析できた: " + esc(r.done.join(", ")) : ""}</div><pre id="hl_${i}" data-k="${esc(key)}">読み込み中…</pre></td></tr>` : "");
+        (open ? `<tr><td colspan="11"><div class="small">対象: ${esc(r.pages.join(", "))}${r.done.length ? " / 解析できた: " + esc(r.done.join(", ")) : ""}</div><pre id="hl_${i}" data-k="${esc(key)}">読み込み中…</pre></td></tr>` : "");
     }).join("") + `</table>` : `<p class="small">この期間の作業はありません</p>`;
     for (const pre of document.querySelectorAll("#hist pre[data-k]")) {
       const r = rows.find(x => x.started_at === pre.dataset.k);

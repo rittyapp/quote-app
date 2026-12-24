@@ -23,7 +23,7 @@ from typing import Optional
 
 import yaml
 
-from . import ai_names, ai_order, ai_setup
+from . import ai_names, ai_order, ai_setup, ai_usage
 from .paths import BASE, CONFIG, DATA, LOGS, WORK
 
 CFG = CONFIG / "agent.yaml"
@@ -768,6 +768,13 @@ def _prepare_pages(store, cfg: dict, pages: Optional[list], reason: str) -> list
     if not pages:
         print(f"解析AI: 【2】に読み取り待ちが無いので起動しません({reason})")
         return []
+    if not ai_usage.by_hand(reason):
+        hold = ai_usage.held() & set(pages)
+        if hold:
+            print(f"[!] 解析AI: 何度頼んでも結果が出ない図面は、自動では頼みません(トークンを使い続けないため): {', '.join(sorted(hold))}。もう一度読む時は、常駐モニターの「今すぐ解析」を押してください")
+            pages = [pg for pg in pages if pg not in hold]
+            if not pages:
+                return []
     n = int(cfg.get("batch_pages") or 0)             # 1回に渡すのは数ページだけ(全部の画像を先に読んで何も書かないまま止まるのを防ぐ。残りは自動で続ける)
     return pages[:n] if n > 0 and len(pages) > n else pages
 
@@ -875,6 +882,11 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 env["GEMINI_API_KEY"] = k
             else:
                 print("解析AI: GEMINI_API_KEY が設定されていません(setx GEMINI_API_KEY \"キー\" を実行してください)")
+        bad = ai_usage.preflight(str(ai_dir(cfg)), env)      # AIに頼む前に、AIと同じ環境でコマンドが動くか(トークンは使わない。2026-12-24)
+        if bad:
+            print(f"[!] アプリの修正が必要: {bad}")
+            _STATE["engine"] = _STATE["alt"] = None
+            return {"started": False, "message": bad}
         args = [exe, *[str(a) for a in (cfg.get("args") or [])]]
         if cfg.get("model"):                       # 見積アプリから起動する時だけのモデル(OpenCode 全体の設定は変えない)
             args += ["--model", str(cfg["model"])]
@@ -978,6 +990,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
     def _wait():
         stall_kill = 0 if engine else float(cfg.get("stall_kill_sec") or 0)   # ログが増えないまま長く止まっていたら止めて続きへ(2026-10-29)。代わりのAIは max_minutes だけで止める
         last_size, last_move, last_col = -1, time.time(), time.time()
+        last_watch = time.time()
         rc = None
         while rc is None:
             try:
@@ -1001,6 +1014,16 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 except Exception:  # noqa: BLE001  終わった後と、2分ごとの見回りでもう一度取り込む
                     pass
             why = None
+            if now_t - last_watch >= 30:                 # 無駄づかいの見張り(30秒ごと。AIには聞かない)
+                last_watch = now_t
+                waste = ai_usage.runaway(run, str(ai_dir(cfg)))
+                if waste and proc.poll() is None:
+                    print(f"[!] 解析AIを止めました(トークンを守るため): {waste}")
+                    _kill_tree(proc.pid)
+                    rc = proc.wait()
+                    with _LOCK:
+                        run["stopped"], run["wasted"] = waste, True
+                    break
             if limit and now_t - t_start > limit:          # 決めた時間を過ぎたら止める(止め忘れ・止まらない時の保険)
                 why = f"{int(limit // 60)}分を超えたので自動で停止"
             elif stall_kill and now_t - last_move > stall_kill:
@@ -1030,6 +1053,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             if not _quota_hit(txt) and re.search(r"(unknown|invalid|unsupported|unrecognized|not found|not support)[^\n]{0,80}variant|variant[^\n]{0,80}(unknown|invalid|unsupported|unrecognized|not found|not support)", txt):
                 _NO_VARIANT.add(str(cfg.get("model") or ""))
                 print("解析AI: このモデルは考える深さの指定を受け付けないので、指定なしで起動し直します")
+                ai_usage.record(run, [], str(ai_dir(cfg)))
                 start(f"{reason}(深さの指定なしで再起動)", pages, _tried)
                 return
         try:                                       # AIが事実を埋めたら価格を計算し直す(AIが price を忘れても一覧に出るように)
@@ -1052,6 +1076,11 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                                         "left": len(left)}, ensure_ascii=False) + "\n")
             except OSError:
                 pass
+            ai_usage.record({**run, "quota_text": run.get("quota_text") or _log_quota(run.get("log"))}, done_now, str(ai_dir(cfg)))
+            if run.get("wasted"):                    # 同じ止まり方をくり返さないように、このAIは休ませる
+                ai_order.rest(run.get("engine") or "opencode", time.time() + _probe_sec(), run["stopped"])
+            hold = ai_usage.held()
+            left = [pg for pg in left if pg not in hold]
             gem_q = None
             if run.get("engine") == "gemini":
                 _gem_cost_add(run, len(done_now))
@@ -1131,6 +1160,8 @@ def history(days: int = 7) -> dict:
             done[r.get("started_at") or ""] = r
     except OSError:
         pass
+    use_all = ai_usage.rows(max(1, days))
+    use = {r["started_at"]: r for r in use_all if r.get("kind") == "run"}
     keys = sorted(set(starts) | set(ends))
     running = bool(status(lite=True).get("running"))
     rows = []
@@ -1154,7 +1185,7 @@ def history(days: int = 7) -> dict:
                                                              (f"終了コード {r.get('returncode')}" if en else "記録なし(アプリの再起動など)")))
         rows.append({"started_at": k, "ended_at": r.get("ended_at"), "minutes": mins, "model": r.get("model"), "code": ai_names.code(r.get("model")), "reason": r.get("reason"),
                      "pages": pages, "done": got, "guess": guess, "result": res, "running": now_run, "log": r.get("log"),
-                     "engine": r.get("engine")})
+                     "engine": r.get("engine"), "usage": {x: use[k].get(x) for x in ("tokens", "per_page", "ops", "warn")} if k in use else None})
     rows.reverse()
     per_day: dict = {}
     for r in rows:
@@ -1164,7 +1195,9 @@ def history(days: int = 7) -> dict:
         d["ok"] += 1 if r["result"] == "完了" else 0
         d["stalled"] += 1 if ("応答しない" in r["result"] or "応答しない" in str(r["result"])) else 0
         d["minutes"] = round(d["minutes"] + (r["minutes"] or 0), 1)
-    return {"rows": rows, "days": sorted(per_day.values(), key=lambda x: x["day"], reverse=True)}
+    for day, u in ai_usage.days(use_all).items():
+        per_day.setdefault(day, {"day": day, "runs": 0, "pages": 0, "ok": 0, "stalled": 0, "minutes": 0.0})["use"] = u
+    return {"rows": rows, "held": sorted(ai_usage.held()), "days": sorted(per_day.values(), key=lambda x: x["day"], reverse=True)}
 
 
 def run_log(rel: str) -> str:
@@ -1230,6 +1263,8 @@ def check_token(timeout: int = 120) -> dict:
             r = {"ok": True, "message": f"トークンあり(モデル {model or '既定'} の返事: {ans[-1][:60]})"}
         else:
             r = {"ok": False, "message": f"返事がありません({model or '既定'}): " + ((ans[-1][:100]) if ans else "応答なし")}
+    if exe and not model.startswith("lmstudio/"):
+        ai_usage.note("check", "opencode", str(ai_dir(cfg)), t0.timestamp(), model, "トークン確認")
     _TOKEN.update(ok=r["ok"], at=datetime.now().isoformat(timespec="seconds"), message=r["message"])
     try:
         _TOKEN_FILE.write_text(json.dumps({**_TOKEN, "ts": time.time(), "model": model}, ensure_ascii=False), encoding="utf-8")
@@ -1319,6 +1354,8 @@ def adopt() -> Optional[dict]:
         if why:
             end.update(stopped=why, auto_stopped=True, stall_killed="ログが増えない" in why)
         _write_run(end)
+        left = set(_todo_now())
+        ai_usage.record({**end, "quota_text": _log_quota(end.get("log"))}, [pg for pg in end.get("pages") or [] if pg not in left], str(ai_dir(cfg)))
         print(f"解析AI: 再起動をまたいだ作業が{'止まりました: ' + why if why else '終わりました'}")
         if last.get("engine") == "gemini":
             _gem_cost_add(last, None)
@@ -1329,6 +1366,28 @@ def adopt() -> Optional[dict]:
                 print(f"解析AI: Gemini が無料枠切れなので、{datetime.fromtimestamp(time.time() + sec).strftime('%m/%d %H:%M')} まで休ませて、優先順位の次のAIで続けます({q})")
     threading.Thread(target=_loop, daemon=True).start()
     return last
+
+
+def _todo_now() -> list:
+    from . import store
+    try:
+        if COLLECT:
+            COLLECT()
+        return store.todo_pages()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def usage_start() -> None:
+    """起動時に1回: 記録を始める前の作業も入れる(裏で)"""
+    done = {}
+    try:
+        for ln in DONE_LOG.read_text(encoding="utf-8").splitlines():
+            r = json.loads(ln)
+            done[r.get("started_at")] = r.get("done")
+    except (OSError, ValueError):
+        pass
+    ai_usage.backfill(RUNS, str(ai_dir()), done)
 
 
 def stopped_by_user(last: Optional[dict]) -> bool:
@@ -1347,7 +1406,8 @@ def auto_resume() -> Optional[dict]:
     st = status(lite=True)
     if st.get("running") or _STATE.get("preparing"):
         return None
-    todo = store.todo_pages()
+    hold = ai_usage.held()
+    todo = [pg for pg in store.todo_pages() if pg not in hold]      # 何度頼んでも結果が出ない図面は、人が押すまで頼まない
     if not todo:
         return None
     last = st.get("last") or {}
@@ -1977,6 +2037,7 @@ def run_task(tag: str, message: str, on_done=None, max_minutes: float = 30) -> d
             stopped = f"{int(max_minutes)}分を超えたので止めました"
         lf.close()
         _write_run({"event": "task_end", "tag": tag, "log": rel, "returncode": rc, "stopped": stopped, "at": datetime.now().isoformat(timespec="seconds")})
+        ai_usage.note("task", "opencode", wd, now.timestamp(), str(cfg.get("model") or ""), tag)
         print(f"解析AI(別の作業): {tag} が終わりました" + (f"({stopped})" if stopped else ""))
         if on_done:
             try:

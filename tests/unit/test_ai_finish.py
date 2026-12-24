@@ -1,4 +1,5 @@
 """解析AIが終わった直後に、書き終えた事実ファイルを取り込んでから残りを数える(2026-12-24)"""
+import json
 import sys
 import time
 from pathlib import Path
@@ -27,6 +28,8 @@ def test_facts_are_collected_before_counting(tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(ar, "find_claude", lambda c=None, n=None: str(exe))
         monkeypatch.setattr(ar, "ai_dir", lambda c=None: tmp_path)
         monkeypatch.setattr(ar, "COLLECT", left.clear)
+        monkeypatch.setattr(ar.ai_usage, "FILE", logs / "use.jsonl")
+        monkeypatch.setattr(ar.ai_usage, "preflight", lambda c, e: None)
         monkeypatch.setattr(store, "todo_pages", lambda: list(left))
         monkeypatch.setattr(store, "recalc_all", lambda *a, **k: None)
         monkeypatch.setattr(store, "note_ai_finished", lambda *a: None)
@@ -40,6 +43,8 @@ def test_facts_are_collected_before_counting(tmp_path, monkeypatch, capsys):
             time.sleep(0.05)
         assert '"done": ["A_p001"]' in (logs / "d.jsonl").read_text(encoding="utf-8")
         time.sleep(0.2)
+        u = json.loads((logs / "use.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+        assert u["done"] == ["A_p001"] and u["tokens"] is None and not u["warn"]           # 記録が見つからない時は 0 と書かない
         assert not rests and "読めずに" not in capsys.readouterr().out
     finally:
         import shutil

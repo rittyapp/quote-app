@@ -2619,6 +2619,7 @@ def main(open_browser: bool = True) -> None:
     except Exception as ex:  # noqa: BLE001
         print(f"再起動前の解析AIの確認でエラー: {ex}")
     from quote import agent_runner as _ar0
+    threading.Thread(target=_ar0.usage_start, daemon=True).start()       # 使ったトークンの記録(2026-12-24)
     threading.Thread(target=_ar0.check_token_on_start, daemon=True).start()
     from quote import model_watch as _mw                 # OpenCode の無料モデルの一覧を1日1回確かめる(2026-11-19)
     threading.Thread(target=_mw.loop, daemon=True).start()
