@@ -1,9 +1,9 @@
-"""仕入れ見積もり「仕入先」の画面を Excel に出す・Excel から入れる(2026-12-23 ユーザー指示)
+"""取引先一覧(マスター)を Excel に出す・Excel から入れる(2026-12-23・12-24 ユーザー指示)。非表示の会社も全部、仕入先No の順に出す
 
 - 出す: 画面の1行 = 1行。「元の会社名」は どの仕入先かの目印なので変えない
 - 入れる: 先に変わる所だけを見せ(plan)、押したら保存する(apply)。1回だけ元に戻せる(undo)
 - 出した時の値を隠しシートに持たせ、Excel で変えた所だけを入れる。Excel を直している間に ほかの人が画面で変えた所は上書きしない
-- Excel から行を消しても、仕入先は消さない(消すのは画面の「削除」)"""
+- Excel から行を消しても、取引先は消さない(一覧から外すのは「非表示」の ○)"""
 from __future__ import annotations
 
 import io
@@ -14,10 +14,12 @@ from datetime import datetime
 
 from . import buy_quotes as bq
 
-CODE, KEY, NAME, ALIAS, MAIN, COUNT, NOTE = "仕入先No", "元の会社名(変えない)", "正式な会社名", "正規化する言葉", "区分(見るだけ)", "見積の行数(見るだけ)", "メモ"
-SC = {bq.SCOPE_LABEL[k]: k for k in bq.SCOPE_KEYS}
-HEAD = [CODE, KEY, NAME, ALIAS, MAIN, *SC, COUNT, NOTE]
-WIDTH = [14, 30, 32, 44, 26, 9, 9, 9, 10, 14, 60]
+CODE, KEY, NAME, ALIAS, MAIN, HIDE, COUNT, NOTE = "仕入先No", "元の会社名(変えない)", "正式な会社名", "正規化する言葉", "区分(見るだけ)", "非表示", "見積の行数(見るだけ)", "メモ"
+SC = {({**bq.SCOPE_LABEL, **bq.FLAG_LABEL})[k]: k for k in ("customer", "material", "machining", "welding", "heat", "surface", "assembly", "purchase", "electric", "design", "trading")}
+MARKS = [*SC, HIDE]
+HEAD = [CODE, KEY, NAME, ALIAS, MAIN, *MARKS, COUNT, NOTE]
+WIDTH = [14, 30, 32, 44, 26, *[9] * len(SC), 9, 14, 60]
+SHEET = "取引先一覧"
 BASE = "_元"
 OLD_HEAD = {"取引先番号": CODE, "仕入先NO": CODE, "仕入先番号": CODE}      # 前に出した Excel の見出しも読む(2026-12-23 に名前を変えた)
 MAX_BYTES = 10 * 1024 * 1024
@@ -38,9 +40,9 @@ def _split(s) -> list:
 
 
 def _line(s: dict) -> dict:
-    sc = s.get("scope") or {}
+    sc = {**(s.get("scope") or {}), **(s.get("flags") or {})}
     return {CODE: str(s.get("code") or ""), KEY: str(s["name"]), NAME: _t(s["name"]), ALIAS: "、".join(_t(a) for a in s.get("aliases") or []), MAIN: f"{s.get('main') or ''} {s.get('price_range') or ''}".strip(),
-            **{h: "○" if sc.get(k) else "" for h, k in SC.items()}, NOTE: str(s.get("note") or "").strip()}
+            **{h: "○" if sc.get(k) else "" for h, k in SC.items()}, HIDE: "○" if s.get("hidden") else "", NOTE: str(s.get("note") or "").strip()}
 
 
 def export() -> bytes:
@@ -52,11 +54,10 @@ def export() -> bytes:
         if q.get("origin") != "market" and q.get("supplier"):
             n = _t(q["supplier"])
             cnt[n] = cnt.get(n, 0) + 1
-    rows = [{**_line(s), COUNT: cnt.get(_t(s["name"])) or ""} for s in bq.supplier_table()]
-    rows.sort(key=lambda r: -(r[COUNT] or 0))
+    rows = [{**_line(s), COUNT: cnt.get(_t(s["name"])) or ""} for s in bq.supplier_table(hidden=True)]      # 仕入先No の順
     wb = Workbook()
     ws = wb.active
-    ws.title = "仕入先"
+    ws.title = SHEET
     base = wb.create_sheet(BASE)
     base.sheet_state = "veryHidden"
     fn, gray = "Yu Gothic", PatternFill("solid", fgColor="F2F2F2")
@@ -77,14 +78,14 @@ def export() -> bytes:
         for r in range(2, len(rows) + 2):
             y = ws.cell(r, c)
             y.font = Font(name=fn, color="7F7F7F" if h in look else "000000")
-            y.alignment = Alignment(vertical="center", horizontal="center" if h in SC or h in (COUNT, CODE) else None, wrap_text=h in (ALIAS, NOTE))
+            y.alignment = Alignment(vertical="center", horizontal="center" if h in MARKS or h in (COUNT, CODE) else None, wrap_text=h in (ALIAS, NOTE))
             if h in look:
                 y.fill = gray
         if h == CODE:                                       # 文字の欄にして、0012 の先頭の 0 が消えないようにする(下に足す行も)
             for r in range(2, len(rows) + 201):
                 ws.cell(r, c).number_format = "@"
     ws.row_dimensions[1].height = 32
-    a, b = (ws.cell(1, HEAD.index(h) + 1).column_letter for h in (list(SC)[0], list(SC)[-1]))
+    a, b = (ws.cell(1, HEAD.index(h) + 1).column_letter for h in (MARKS[0], MARKS[-1]))
     dv = DataValidation(type="list", formula1='"○"', allow_blank=True, showErrorMessage=False)
     ws.add_data_validation(dv)
     dv.add(f"{a}2:{b}{len(rows) + 200}")
@@ -137,9 +138,8 @@ def _mark(v):
 def plan(data: bytes) -> dict:
     """入れると変わる所 {changes: [{row, name, add, diff: [文]}], errors: [...], _do: [保存する中身]}"""
     rows, base, col = _read(data)
-    table = bq.supplier_table()
+    table = bq.supplier_table(hidden=True)
     by = {bq.nk(s["name"]): s for s in table}
-    gone = {bq.nk(v.get("name")) for v in bq._scope_edits().values() if v.get("deleted")}
     out, errs, seen, todo = [], [], {}, []
     names = {k: k for k in by}                                 # 保存した後の名前 → 元(名前のぶつかりを見る)
     for n, r in rows:
@@ -149,24 +149,21 @@ def plan(data: bytes) -> dict:
                 errs.append(f"{n}行目: 会社名が空です")
             continue
         if not name:
-            errs.append(f"{n}行目: 「{_t(key)}」の{NAME}が空です(消すのは画面の「削除」でできます)")
+            errs.append(f"{n}行目: 「{_t(key)}」の{NAME}が空です(一覧から外す時は「非表示」を ○ にしてください)")
             continue
         k = bq.nk(key or name)
         cur = by.get(k)
-        if not cur and k in gone:
-            errs.append(f"{n}行目: 「{_t(key or name)}」は画面で消した仕入先なので、入れません")
-            continue
         if k in seen:
             errs.append(f"{n}行目: 「{_t(key or name)}」が {seen[k]}行目と同じです。1行にしてください")
             continue
         seen[k] = n
-        bad = [h for h in SC if h in col and _mark(r.get(h)) is None]
+        bad = [h for h in MARKS if h in col and _mark(r.get(h)) is None]
         if bad:
             errs.append(f"{n}行目: 「{name}」の {'・'.join(bad)} は、○ か空にしてください")
             continue
         now = _line(cur) if cur else {h: "" for h in HEAD}
         old = (base or {}).get(key) or now
-        diff, new = [], {"name": cur["name"] if cur else name, "new_name": None, "aliases": None, "scope": None, "note": None, "code": None, "exact": True}
+        diff, new = [], {"name": cur["name"] if cur else name, "new_name": None, "aliases": None, "scope": None, "note": None, "code": None, "flags": None, "hidden": None, "exact": True}
         if cur and name != _t(old.get(NAME)) and name != now[NAME]:
             t = bq.nk(name)
             if t != k and t in names:
@@ -184,13 +181,19 @@ def plan(data: bytes) -> dict:
             if {bq.nk(x) for x in a} != {bq.nk(x) for x in o} and {bq.nk(x) for x in a} != {bq.nk(x) for x in c}:
                 new["aliases"] = a
                 diff.append(f"{ALIAS}: {'、'.join(c) or 'なし'} → {'、'.join(a) or 'なし'}")
-        sc = {x: bool(((cur or {}).get("scope") or {}).get(x)) for x in bq.SCOPE_KEYS}
-        ch = [h for h in SC if h in col and _mark(r.get(h)) != bool(_mark(old.get(h))) and _mark(r.get(h)) != sc[SC[h]]]
-        if ch or not cur:
-            for h in ch:
-                sc[SC[h]] = _mark(r.get(h))
-            new["scope"] = sc
-            diff += [f"{h}: {'○ にする' if sc[SC[h]] else '外す'}" for h in ch]
+        on = {**((cur or {}).get("scope") or {}), **((cur or {}).get("flags") or {})}
+        ch = {h: _mark(r.get(h)) for h, x in SC.items() if h in col and _mark(r.get(h)) != bool(_mark(old.get(h))) and _mark(r.get(h)) != bool(on.get(x))}
+        diff += [f"{h}: {'○ にする' if v else '外す'}" for h, v in ch.items()]
+        if not cur or any(SC[h] in bq.SCOPE_KEYS for h in ch):
+            new["scope"] = {x: bool(on.get(x)) for x in bq.SCOPE_KEYS} | {SC[h]: v for h, v in ch.items() if SC[h] in bq.SCOPE_KEYS}
+        fl = {SC[h]: v for h, v in ch.items() if SC[h] in bq.FLAG_LABEL}
+        if fl:
+            new["flags"] = fl
+        if HIDE in col:
+            v, was = _mark(r.get(HIDE)), bool((cur or {}).get("hidden"))
+            if v != bool(_mark(old.get(HIDE))) and v != was:
+                new["hidden"] = v
+                diff.append("非表示にする" if v else "表示に戻す")
         if CODE in col:
             v = bq.clean_code(r.get(CODE))
             if v != bq.clean_code(old.get(CODE)) and v != now[CODE]:
@@ -206,7 +209,7 @@ def plan(data: bytes) -> dict:
                 names[bq.nk(name)] = bq.nk(name)
             if new["note"] is None:
                 new["note"] = now[NOTE]                        # 元の表の備考を、画面で直した行に移す時に落とさない
-            if new["aliases"] is None and cur:
+            if new["aliases"] is None and cur and (new["new_name"] or new["scope"] is not None):
                 new["aliases"] = list(cur.get("aliases") or [])
             out.append({"row": n, "name": name, "add": not cur, "diff": diff})
             todo.append(new)
@@ -233,7 +236,7 @@ def undo() -> list:
         if not bq.SCOPE_EDIT.exists() or bq.SCOPE_EDIT.read_bytes() != _UNDO["after"]:
             raise ValueError("Excel入力の後に仕入先が変えられているので、まとめては戻せません。画面で直してください")
         if _UNDO["before"] is None:
-            bq.SCOPE_EDIT.write_text("{}", encoding="utf-8")
+            bq.SCOPE_EDIT.unlink()                          # 入れる前はマスターのファイルがまだ無かった
         else:
             bq.SCOPE_EDIT.write_bytes(_UNDO["before"])
         bq.fresh.forget(bq.SCOPE_EDIT)

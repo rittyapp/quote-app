@@ -828,14 +828,14 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 self.send_header("Content-Length", str(len(data)))
-                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f"仕入先一覧_{datetime.now():%y%m%d}.xlsx"))
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f"取引先一覧_{datetime.now():%y%m%d}.xlsx"))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(data)
                 return
             if u.path == "/api/buyq/suppliers":
                 from quote import buy_quotes as bq
-                return self._send(200, {"rows": bq.supplier_table()})
+                return self._send(200, {"rows": [x for x in bq.supplier_table(hidden=True) if x.get("hidden")] if q.get("hidden") else bq.supplier_table()})      # hidden=1: 非表示の会社(「仕入先を追加」で選ぶ)
             if u.path == "/api/buyq/doc":               # 仕入れ見積の資料を開く(価格のクリック)。【5】仕入れ見積もり の中だけ
                 rel = q.get("f") or ""
                 src = (BUY_PDF / rel).resolve()
@@ -1578,7 +1578,7 @@ class H(BaseHTTPRequestHandler):
                 b = self._body()
                 from quote import buy_quotes as bq
                 r = bq.delete_supplier(str(b["name"]), bool(b.get("undo")))
-                print(f"仕入れ見積もり: 仕入先「{b['name']}」を{'元に戻しました' if b.get('undo') else '一覧から消しました'}")
+                print(f"仕入れ見積もり: 仕入先「{b['name']}」を{'表示に戻しました' if b.get('undo') else '非表示にしました(マスターには残ります)'}")
                 return self._send(200, r)
             if u.path == "/api/buyq/folder5":          # 【5】の資料をまとめて解析: 始める / 中断する(2026-12-23)
                 from quote import access_log as _al5, buy5_batch
@@ -1639,14 +1639,17 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/buyq/supplier":          # 仕入先ごとの含む範囲を直す
                 b = self._body()
                 from quote import buy_quotes as bq
+                if b.get("add") and any(bq.nk(x["name"]) == bq.nk(b["name"]) for x in bq.supplier_table() if not x.get("new")):
+                    return self._send(400, {"error": f"「{b['name']}」はもう一覧にあります"})
                 r = bq.save_supplier(str(b["name"]), (str(b.get("new_name") or "").strip() or None),
                                      ([str(x) for x in b["aliases"]] if isinstance(b.get("aliases"), list) else None),
                                      (dict(b["scope"]) if isinstance(b.get("scope"), dict) else None),
-                                     (str(b["note"]) if b.get("note") is not None else None), (str(b["code"]) if b.get("code") is not None else None))
-                print(f"仕入れ見積もり: 仕入先「{b['name']}」を保存しました(正式な名前 {r['name']}・正規化する言葉 {', '.join(r['aliases']) or 'なし'})")
+                                     (str(b["note"]) if b.get("note") is not None else None), (str(b["code"]) if b.get("code") is not None else None),
+                                     flags=(dict(b["flags"]) if isinstance(b.get("flags"), dict) else None), hidden=False if b.get("add") else None, exact=True)
+                print(f"取引先一覧: 「{b['name']}」を保存しました(正式な名前 {r['name']}・正規化する言葉 {', '.join(r['aliases']) or 'なし'})")
                 rows = [x for x in bq.all_quotes() if bq.nk(x.get("supplier")) == bq.nk(r["name"])]
                 threading.Thread(target=lambda: _buyq_recalc(bq.pages_for(rows)), daemon=True).start()
-                same = [x["name"] for x in bq.supplier_table() if r.get("code") and x.get("code") == r["code"] and x["name"] != r["name"]]
+                same = [x["name"] for x in bq.supplier_table(hidden=True) if r.get("code") and x.get("code") == r["code"] and x["name"] != r["name"]]
                 return self._send(200, {"ok": True, "row": r, "kind": bq.scope_kind(r.get("scope")), "same_code": same})
             if u.path == "/api/upload":                 # 「取り込み」ボタン: PCで選んだPDFを受け取って 【1】見積もり前 に置く(1回1ファイル)
                 return self._send(200, _save_upload(self))
@@ -2682,6 +2685,8 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=_b5.loop, args=(_buyq_recalc, lambda: _BUYQ_Q.unfinished_tasks > 0, lambda: _quiet(600)), daemon=True).start()
     from quote import buy_draw as _bd                     # 仕入先の資料から図面のページを見分ける(2026-12-24)
     threading.Thread(target=_bd.loop, daemon=True).start()
+    from quote import buy_quotes as _bq0
+    _bq0.master_init()                                    # 取引先一覧(マスター)がまだ無ければ、今までの仕入先の表から作る(2026-12-24)
     from quote import buy_watch as _bw                    # 決めたフォルダを30分ごとに見て、【5】へコピーする(2026-12-24)
     threading.Thread(target=_bw.loop, daemon=True).start()
     from quote import purchase as _purchase

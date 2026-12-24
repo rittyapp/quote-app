@@ -4,7 +4,7 @@
   置き場: db/buy_quotes.jsonl(足していくだけ。直しは同じ id の新しい行が有効。消す時は "deleted": true)
   もう読んである【5】の明細(market/records.jsonl の図番がある行)も、同じ形で候補に出す(id = "m:…")
 - 含む範囲: 見積の行に書いてあればそれ。無ければ仕入先の表(market/suppliers.csv の 材料込み・加工込み・表面処理込み・熱処理込み・全加工込み)
-  画面で直した仕入先の範囲は db/supplier_scope.json(CSV は変えない)
+  仕入先の名前・範囲・No は db/取引先一覧.json(マスター。market/suppliers.csv は最初に1回だけ取り込み、変えない)
 - 原価の決め方: 同じ図番の見積のうち、図面の数量に一番近い数量の行を仕入先・資料ごとに1つ選ぶ。
   「仕入れ値 + 見積に含まれない分(アプリの計算)」が一番安い物を自動で選ぶ。人が選んだ物(db/buy_quote_pick.json)があればそれ
 - 取り込み: Excel・CSV(列の名前で見分ける) / PDF・FAX の画像(OCR。AIは使わない)。資料は 【5】仕入れ見積もり\\取込\\年月\\ に置く
@@ -28,9 +28,10 @@ from .to_pdf import IMAGE_EXT, safe_bytes
 
 STORE = DB / "buy_quotes.jsonl"
 PICK = DB / "buy_quote_pick.json"
-SCOPE_EDIT = DB / "supplier_scope.json"
+SCOPE_EDIT = DB / "取引先一覧.json"                 # 取引先のマスター(2026-12-24 ユーザー指示)。無い時は、前の supplier_scope.json と market/suppliers.csv から作る
 IMPORT_DIR_NAME = "取込"
 SCOPE_KEYS = ("material", "machining", "heat", "surface")
+FLAG_LABEL = {"customer": "お客様", "welding": "溶接", "assembly": "組立", "purchase": "購入品", "electric": "電機", "design": "設計", "trading": "商社"}      # 範囲(原価の計算に使う4つ)のほかの印
 SCOPE_LABEL = {"material": "材料", "machining": "加工", "heat": "熱処理", "surface": "表面処理"}
 _LOCK = threading.Lock()
 _CACHE: dict = {"sig": None, "rows": []}
@@ -241,12 +242,79 @@ def _supplier_csv() -> list[dict]:
 
 
 def _scope_edits() -> dict:
+    """取引先のマスター {会社名のキー: 行}。書き換えてよい写しを返す"""
     import copy
     try:
         v = _cached(SCOPE_EDIT, lambda p: json.loads(p.read_text(encoding="utf-8")))
-        return copy.deepcopy(v) if v else {}
+        return copy.deepcopy(v if v is not None else _master_build())
     except (OSError, ValueError):
         return {}
+
+
+def master_key(v: dict) -> tuple:
+    """並び順: 仕入先No の順(数字は数として)。No が無い物は後ろに会社名の順"""
+    c = str(v.get("code") or "")
+    m = re.match(r"\d+", c)
+    return (0, int(m.group(0)) if m else 10 ** 30, c, "") if c else (1, 0, "", nk(v.get("name")))
+
+
+def _master_write(ed: dict) -> None:
+    """呼ぶ側で _LOCK を取る。いつも仕入先No の順で書く"""
+    import os
+    SCOPE_EDIT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SCOPE_EDIT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(sorted(ed.items(), key=lambda kv: master_key(kv[1]))), ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, SCOPE_EDIT)
+    fresh.forget(SCOPE_EDIT)
+    _CACHE["sig"] = None
+
+
+def master_init() -> None:
+    """起動時に1回: マスターがまだ無ければ作る"""
+    with _LOCK:
+        if not SCOPE_EDIT.exists():
+            ed = _scope_edits()
+            if ed:
+                _master_write(ed)
+                print(f"取引先一覧(マスター)を作りました: {len(ed)} 社")
+
+
+_MB: dict = {"sig": None, "v": {}}
+
+
+def _master_build() -> dict:
+    """マスターが無い時: 前の版で画面から直した分 + 元の CSV。CSV だけの行は src=csv(名前がちょうど同じ時だけ、その会社とみなす)"""
+    old, src = SCOPE_EDIT.with_name("supplier_scope.json"), MARKET / "suppliers.csv"
+    sig = (str(old), fresh.mtime_ns(old), str(src), fresh.mtime_ns(src))
+    if _MB["sig"] == sig:
+        return _MB["v"]
+    try:
+        ed = json.loads(old.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ed = {}
+    edited = dict(ed)
+    for r in _supplier_csv():
+        raw = (r.get("仕入先名") or "").strip()
+        if not raw:
+            continue
+        on = lambda k: str(r.get(k) or "0").strip() in ("1", "○", "〇", "true", "True")   # noqa: E731,B023
+        fl = {k for k, v in {"welding": on("溶接"), "assembly": on("組立"), "trading": "商社" in str(r.get("主区分") or "")}.items() if v}
+        main = r.get("主区分") or ""
+        e = _entry_for(raw, edited)
+        if e:                                         # 画面で直した会社: 区分と印だけ足す
+            if not e.get("main") and (main != "不明" or not scope_kind(e.get("scope"))):
+                e["main"] = main
+            if e.get("scope") is None and r.get("価格範囲"):
+                e["price_range"] = e.get("price_range") or r["価格範囲"]
+        elif nk(raw) not in ed:
+            e = ed[nk(raw)] = {"code": "", "name": raw, "aliases": [a.strip() for a in (r.get("別名") or "").split("/") if a.strip()], "scope": _csv_scope(r), "note": r.get("備考") or "",
+                               "main": main, "price_range": r.get("価格範囲") or "", "src": "csv"}
+        else:
+            continue
+        if fl:
+            e["flags"] = {**{k: True for k in fl}, **(e.get("flags") or {})}
+    _MB.update(sig=sig, v=ed)
+    return ed
 
 
 def _csv_scope(row: dict) -> dict:
@@ -258,24 +326,29 @@ def _csv_scope(row: dict) -> dict:
 
 
 def _entry_for(raw: str, ed: Optional[dict] = None) -> Optional[dict]:
-    """正規化の表(画面で入れた 正式な会社名・正規化する言葉)で、読み取った会社名に合う物"""
+    """正規化の表(マスターの 正式な会社名・正規化する言葉)で、読み取った会社名に合う物。非表示の会社は、表示している会社に合う物が無い時だけ"""
     ed = _scope_edits() if ed is None else ed
-    ed = {k: v for k, v in ed.items() if not v.get("deleted")}
+    vs = list(ed.values())
+    return _entry_in(raw, [v for v in vs if not v.get("deleted")]) or _entry_in(raw, [v for v in vs if v.get("deleted")])
+
+
+def _entry_in(raw: str, vs: list) -> Optional[dict]:
     n = nk(raw)
-    if not n:
+    if not n or not vs:
         return None
-    for v in ed.values():
+    for v in vs:
         if nk(v.get("name")) == n:
             return v
+    vs = [v for v in vs if v.get("src") != "csv"]      # 元の CSV のままの会社は、名前がちょうど同じ時だけ
     dg = re.sub(r"\D", "", n)
     if len(dg) >= 9:                                  # 電話番号で合わせる(正規化する言葉に電話番号を入れておけば、FAX のファイル名から会社名になる)
-        for v in ed.values():
+        for v in vs:
             for a in list(v.get("aliases") or []):
                 ad = re.sub(r"\D", "", nk(a))
                 if len(ad) >= 9 and ad == dg:
                     return v
     best = None
-    for v in ed.values():
+    for v in vs:
         for a in [v.get("name")] + list(v.get("aliases") or []):
             a = nk(a)
             if a and len(a) >= 2 and (a == n or a in n) and (best is None or len(a) > best[0]):
@@ -290,10 +363,10 @@ def canon(raw) -> str:
     return e["name"] if e else raw
 
 
-def save_supplier(name: str, new_name: Optional[str] = None, aliases: Optional[list] = None,
-                  scope: Optional[dict] = None, note: Optional[str] = None, code: Optional[str] = None) -> dict:
-    """仕入先の 正式な名前・正規化する言葉・含む範囲・メモ を保存。名前を変えた時は元の名前も正規化する言葉に入れる"""
-    return save_suppliers([{"name": name, "new_name": new_name, "aliases": aliases, "scope": scope, "note": note, "code": code}])[0]
+def save_supplier(name: str, new_name: Optional[str] = None, aliases: Optional[list] = None, scope: Optional[dict] = None, note: Optional[str] = None, code: Optional[str] = None,
+                  flags: Optional[dict] = None, hidden: Optional[bool] = None, exact: bool = False) -> dict:
+    """取引先の 正式な名前・正規化する言葉・含む範囲・印・メモ・No を マスターに保存。名前を変えた時は元の名前も正規化する言葉に入れる"""
+    return save_suppliers([{"name": name, "new_name": new_name, "aliases": aliases, "scope": scope, "note": note, "code": code, "flags": flags, "hidden": hidden, "exact": exact}])[0]
 
 
 def save_suppliers(items: list) -> list[dict]:
@@ -301,10 +374,7 @@ def save_suppliers(items: list) -> list[dict]:
     with _LOCK:
         ed = _scope_edits()
         out = [_put_supplier(ed, **x) for x in items]
-        SCOPE_EDIT.parent.mkdir(parents=True, exist_ok=True)
-        SCOPE_EDIT.write_text(json.dumps(ed, ensure_ascii=False, indent=1), encoding="utf-8")
-        fresh.forget(SCOPE_EDIT)
-    _CACHE["sig"] = None
+        _master_write(ed)
     return out
 
 
@@ -315,9 +385,9 @@ def clean_code(v) -> str:
     return re.sub(r"\s", "", unicodedata.normalize("NFKC", str(v if v is not None else "")))[:30]
 
 
-def _put_supplier(ed: dict, name: str, new_name=None, aliases=None, scope=None, note=None, exact=False, code=None) -> dict:
+def _put_supplier(ed: dict, name: str, new_name=None, aliases=None, scope=None, note=None, exact=False, code=None, flags=None, hidden=None) -> dict:
     """exact: 名前がちょうど同じ行だけを直す(名前の一部が同じ別の会社と混ぜない)"""
-    old = (next((v for v in ed.values() if not v.get("deleted") and nk(v.get("name")) == nk(name)), None) if exact else _entry_for(name, ed)) or {}
+    old = (next((v for v in ed.values() if nk(v.get("name")) == nk(name)), None) if exact else _entry_for(name, ed)) or {}
     okey = next((k for k, v in ed.items() if v is old), None)
     new_name = (new_name or old.get("name") or name).strip()
     al = list(old.get("aliases") or [])
@@ -332,38 +402,24 @@ def _put_supplier(ed: dict, name: str, new_name=None, aliases=None, scope=None, 
            "name": new_name, "aliases": al,
            "scope": {k: bool(scope.get(k)) for k in SCOPE_KEYS} if scope is not None else old.get("scope"),
            "note": note if note is not None else old.get("note", ""), "at": datetime.now().isoformat(timespec="seconds")}
+    fl = {k: True for k in FLAG_LABEL if ((flags or {}).get(k) if k in (flags or {}) else (old.get("flags") or {}).get(k))}
+    row.update({k: v for k, v in {"flags": fl, "main": old.get("main"), "price_range": old.get("price_range")}.items() if v})
+    if hidden if hidden is not None else old.get("deleted"):
+        row["deleted"] = True
+    if scope is None and old.get("src") == "csv" and new_name == old.get("name") and aliases is None:
+        row["src"] = "csv"                       # No・メモ・印だけ変えた時は、名前の合わせ方を変えない
     if row["scope"] is None:
         csc, _src = _csv_scope_for(name)
         row["scope"] = csc
     if okey and okey != nk(new_name):
         ed.pop(okey, None)
-    ed.pop(nk(name), None) if (ed.get(nk(name)) or {}).get("deleted") and nk(name) != nk(new_name) else None
     ed[nk(new_name)] = row
     return row
 
 
 def delete_supplier(name: str, undo: bool = False) -> dict:
-    """仕入先を一覧から消す(元の CSV は変えず「消した」印を付ける)。undo=True で元に戻す"""
-    with _LOCK:
-        ed = _scope_edits()
-        k = nk(name)
-        row = ed.get(k) or next((v for v in ed.values() if nk(v.get("name")) == k), None)
-        if undo:
-            if row and row.get("deleted"):
-                if row.get("only_hide"):
-                    ed.pop(nk(row["name"]), None)
-                else:
-                    row.pop("deleted", None)
-        else:
-            if row:
-                row["deleted"] = True
-            else:
-                ed[k] = {"name": name, "aliases": [], "scope": None, "note": "", "deleted": True, "only_hide": True}
-            (ed.get(k) or row)["deleted_at"] = datetime.now().isoformat(timespec="seconds")
-        SCOPE_EDIT.parent.mkdir(parents=True, exist_ok=True)
-        SCOPE_EDIT.write_text(json.dumps(ed, ensure_ascii=False, indent=1), encoding="utf-8")
-        fresh.forget(SCOPE_EDIT)
-    _CACHE["sig"] = None
+    """一覧で非表示にする(マスターには残る。2026-12-24 ユーザー指示)。undo=True で表示に戻す"""
+    save_supplier(name, hidden=not undo, exact=True)
     return {"ok": True}
 
 
@@ -376,35 +432,23 @@ def _csv_scope_for(name: str) -> tuple[Optional[dict], str]:
     return None, ""
 
 
-def supplier_table() -> list[dict]:
-    """仕入先の一覧と、見積に含む範囲(画面で直した値が優先)"""
-    all_ed = _scope_edits()
-    gone = {nk(v.get("name")) for v in all_ed.values() if v.get("deleted")}
-    ed = {k: v for k, v in all_ed.items() if not v.get("deleted")}
-    seen, out = set(gone), []
-    for v in ed.values():                         # 画面で直した仕入先(正式な名前で1行)
-        seen.add(nk(v.get("name")))
-        out.append({"code": v.get("code") or "", "name": v.get("name"), "aliases": list(v.get("aliases") or []), "main": "", "price_range": scope_kind(v.get("scope")),
-                    "scope": v.get("scope"), "edited": True, "note": v.get("note") or ""})
-    for r in _supplier_csv():
-        raw = (r.get("仕入先名") or "").strip()
-        e = _entry_for(raw, ed)
-        if e:                                     # 正規化した仕入先に、CSV の区分を足す
-            row = next(x for x in out if nk(x["name"]) == nk(e["name"]))
-            row["main"] = row["main"] or (r.get("主区分") if r.get("主区分") != "不明" or not row["price_range"] else "") or ""      # 範囲が決まっていれば「不明」と出さない
-            if row["scope"] is None:                 # 画面で決めた範囲があれば、CSV の古い区分を出さない(2026-12-23)
-                row["price_range"] = row["price_range"] or r.get("価格範囲") or ""
+def supplier_table(hidden: bool = False) -> list[dict]:
+    """マスターの一覧(仕入先No の順)。hidden=True は非表示の会社も。見積にだけ出てくる会社は、後ろに「マスターに無い」(new)で足す"""
+    ed = _scope_edits()
+    seen = {nk(v.get("name")) for v in ed.values()}
+    out = []
+    for v in sorted(ed.values(), key=master_key):
+        if v.get("deleted") and not hidden:
             continue
-        if not raw or nk(raw) in seen:
-            continue
-        seen.add(nk(raw))
-        out.append({"name": raw, "aliases": [a for a in (r.get("別名") or "").split("/") if a.strip()], "main": r.get("主区分") or "",
-                    "price_range": r.get("価格範囲") or "", "scope": _csv_scope(r), "edited": False, "note": r.get("備考") or ""})
+        csv_ = v.get("src") == "csv"
+        out.append({"code": v.get("code") or "", "name": v.get("name"), "aliases": list(v.get("aliases") or []), "main": v.get("main") or "",
+                    "price_range": (v.get("price_range") if csv_ else scope_kind(v.get("scope")) or (v.get("price_range") if v.get("scope") is None else "")) or "",      # 画面で決めた範囲があれば、CSV の古い区分を出さない(2026-12-23)
+                    "scope": v.get("scope"), "flags": v.get("flags") or {}, "edited": not csv_, "note": v.get("note") or "", **({"hidden": True} if v.get("deleted") else {})})
     for q in all_quotes():                        # 見積にだけ出てくる仕入先も一覧に出す(範囲は未設定)
         n = (q.get("supplier") or "").strip()
         if n and nk(n) not in seen:
             seen.add(nk(n))
-            out.append({"name": n, "aliases": [], "main": "", "price_range": "", "scope": None, "edited": False, "note": ""})
+            out.append({"name": n, "aliases": [], "main": "", "price_range": "", "scope": None, "flags": {}, "edited": False, "note": "", "new": True})
     return out
 
 
@@ -432,7 +476,7 @@ def _supplier_scope(name: str) -> tuple[Optional[dict], str]:
     if not name:
         return None, ""
     e = _entry_for(name)
-    if e and e.get("scope"):
+    if e and e.get("scope") and e.get("src") != "csv":
         return e["scope"], "仕入先の表(画面で設定)"
     for x in ([name] + ([e["name"]] + list(e.get("aliases") or []) if e else [])):
         sc, src = _csv_scope_for(x)
