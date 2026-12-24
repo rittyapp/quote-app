@@ -295,7 +295,7 @@ function drawList(reset){
       <td colspan="6"><div class="row" style="gap:6px;flex-wrap:nowrap">
         <span class="muted small">仕入先</span><input type="text" data-gf="supplier" value="${esc(gsup||"")}" style="width:220px" placeholder="仕入先">
         <span class="muted small">日付</span><input type="text" data-gf="date" value="${esc(gdt||"")}" style="width:120px" placeholder="2026-12-11">
-        <button data-gapply title="この資料の全部の行に、仕入先と日付を入れる(まだ保存しません)">この資料の行に入れる</button></div></td>
+        <button class="primary" data-gapply disabled title="この資料で直した所(仕入先・日付・下の行)を全部保存します。仕入先・日付は、この資料の全部の行に入ります">入力保存</button></div></td>
       <td class="small muted">${g.rows.length} 行</td></tr>` +
       g.rows.map(r => {
         const qty = Number(val(r,"qty")) || 0, up = Number(String(val(r,"unit_price")??"").replace(/,/g,"")) || 0;
@@ -320,21 +320,23 @@ function wireList(){
     let v = i.value.trim(); (DIRTY[r.id] ||= {})[i.dataset.f] = v;
     if(String(v) === String(r[i.dataset.f] ?? "")) { delete DIRTY[r.id][i.dataset.f]; if(!Object.keys(DIRTY[r.id]).length) delete DIRTY[r.id]; }
     i.classList.toggle("dirty", !!(DIRTY[r.id] && i.dataset.f in DIRTY[r.id])); i.classList.add("hum");
-    const b = i.closest("tr").querySelector("[data-save]"); if(b) b.disabled = !DIRTY[r.id]; updBtns();
+    const b = i.closest("tr").querySelector("[data-save]"); if(b) b.disabled = !DIRTY[r.id]; let g = i.closest("tr"); while(g && !g.classList.contains("grp")) g = g.previousElementSibling; gUpd(g); updBtns();
   });
   tb.querySelectorAll("[data-save]").forEach(b => b.onclick = () => save([b.closest("tr").dataset.q]));
   tb.querySelectorAll("[data-sel]").forEach(c => c.onchange = () => { const id = c.closest("tr").dataset.q; c.checked ? SEL.add(id) : SEL.delete(id); updBtns(); });
   tb.querySelectorAll("[data-gsel]").forEach(c => c.onchange = () => { let tr = c.closest("tr").nextElementSibling;
     while(tr && !tr.classList.contains("grp")){ const id = tr.dataset.q; if(id){ c.checked ? SEL.add(id) : SEL.delete(id); const x = tr.querySelector("[data-sel]"); if(x) x.checked = c.checked; } tr = tr.nextElementSibling; } updBtns(); });
   tb.querySelectorAll("[data-send]").forEach(b => b.onclick = () => { const [f, p] = b.closest("tr").dataset.g.split("|"); sendPages([{file: f, page: Number(p)||1}], b); });
-  tb.querySelectorAll("[data-gapply]").forEach(b => b.onclick = () => {
-    const gtr = b.closest("tr"), sup = gtr.querySelector('[data-gf="supplier"]').value.trim(), dt = gtr.querySelector('[data-gf="date"]').value.trim();
-    let tr = gtr.nextElementSibling, n = 0;
-    while(tr && !tr.classList.contains("grp")){ const r = ROWS.find(x => x.id === tr.dataset.q);
-      if(r){ for(const [f, v] of [["supplier", sup], ["date", dt]]) if(v && String(v) !== String(r[f] ?? "")) { (DIRTY[r.id] ||= {})[f] = v; } n++; }
-      tr = tr.nextElementSibling; }
-    say(`${n} 行に入れました。「変更をまとめて保存」で保存します`); drawList(); });
+  tb.querySelectorAll("[data-gf]").forEach(i => { i.oninput = () => { i.classList.toggle("dirty", i.value.trim() !== i.defaultValue); gUpd(i.closest("tr")); }; });
+  tb.querySelectorAll("[data-gapply]").forEach(b => b.onclick = () => {       // 入力保存: この資料で直した所を全部保存(2026-12-24 ユーザー指示)
+    const gtr = b.closest("tr"), trs = gRows(gtr);
+    gtr.querySelectorAll("[data-gf]").forEach(i => { const v = i.value.trim(), f = i.dataset.gf; if(!v || v === i.defaultValue) return;
+      trs.forEach(tr => { const r = ROWS.find(x => x.id === tr.dataset.q); if(r && v !== String(r[f] ?? "")) (DIRTY[r.id] ||= {})[f] = v; }); });
+    const ids = trs.map(tr => tr.dataset.q).filter(id => DIRTY[id]); if(ids.length){ b.disabled = true; b.textContent = "保存中…"; save(ids).then(() => { b.textContent = "入力保存"; gUpd(gtr); }); } });
+  tb.querySelectorAll("tr.grp").forEach(gUpd);
 }
+function gRows(gtr){ const out = []; let tr = gtr.nextElementSibling; while(tr && !tr.classList.contains("grp")){ if(tr.dataset.q) out.push(tr); tr = tr.nextElementSibling; } return out; }
+function gUpd(gtr){ const b = gtr && gtr.querySelector("[data-gapply]"); if(b) b.disabled = ![...gtr.querySelectorAll("[data-gf]")].some(i => i.value.trim() && i.value.trim() !== i.defaultValue) && !gRows(gtr).some(tr => DIRTY[tr.dataset.q]); }
 async function save(ids){
   ids = ids.filter(id => DIRTY[id]); if(!ids.length) return;
   $("#busy").textContent = "保存中…"; const items = [];
