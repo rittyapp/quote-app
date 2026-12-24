@@ -1063,6 +1063,13 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             start(f"{reason}(モデル切り替え)", pages, tried)
     threading.Thread(target=_watch, daemon=True).start()
 
+    fin: dict = {}
+
+    def _fin():                                    # 本当に終わった時刻。下の _wait は、取り込みなどで数分待たされる事がある(2026-12-24 所要時間とトークンが次の作業の分まで足された)
+        proc.wait()
+        fin["at"] = datetime.now().isoformat(timespec="seconds")
+    threading.Thread(target=_fin, daemon=True).start()
+
     def _wait():
         stall_kill = 0 if engine else float(cfg.get("stall_kill_sec") or 0)   # ログが増えないまま長く止まっていたら止めて続きへ(2026-10-29)。代わりのAIは max_minutes だけで止める
         last_size, last_move, last_col = -1, time.time(), time.time()
@@ -1129,8 +1136,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                     run["auto_stopped"] = True
         lf.close()
         with _LOCK:
-            if _STATE["run"] is run:
-                run.update(ended_at=datetime.now().isoformat(timespec="seconds"), returncode=rc)
+            run.update(ended_at=fin.get("at") or datetime.now().isoformat(timespec="seconds"), returncode=rc)      # 次の作業がもう始まっていても、自分の終わりは必ず残す
         if rc not in (0, None) and not run.get("quota_text"):      # すぐ断られて終わった時も、枠切れなら枠切れとして扱う(「エラーで終わった」にしない)
             q = _log_quota(run.get("log"))
             if q:
@@ -1139,7 +1145,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                     _rest_opencode(q, (_quota_info({**run, "event": "end", "returncode": rc}, q) or {}).get("reset_at"))
         _STATE["after"] = t_end = time.time()
         _write_run({**run, "event": "end"})
-        mins = int((time.time() - t_start) / 60)
+        mins = int((datetime.fromisoformat(run["ended_at"]).timestamp() - t_start) / 60)
         why = run.get("stopped") or ("完了" if rc == 0 else "AIの無料枠・使用量の上限に当たった" if run.get("quota_text") else f"終了コード {rc}")
         print(f"解析AI 作業停止: {why}  約{mins}分")
         if rc not in (0, None) and "--variant" in args and time.time() - t_start < 30:
@@ -1173,7 +1179,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                                         "left": len(left)}, ensure_ascii=False) + "\n")
             except OSError:
                 pass
-            clock.done(done_now)
+            clock.done(done_now, max(clock.t, datetime.fromisoformat(run["ended_at"]).timestamp()))
             ai_usage.record({**run, "page_times": clock.times, "lag_min": round(clock.lag / 60, 1), "quota_text": run.get("quota_text") or _log_quota(run.get("log"))}, done_now, str(ai_dir(cfg)))
             if run.get("wasted"):                    # 同じ止まり方をくり返さないように、このAIは休ませる
                 ai_order.rest(run.get("engine") or "opencode", time.time() + _probe_sec(), run["stopped"])

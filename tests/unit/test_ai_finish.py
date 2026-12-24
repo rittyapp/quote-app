@@ -2,6 +2,7 @@
 import json
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,9 @@ def test_facts_are_collected_before_counting(tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(store, "sweep", lambda: {"moved": [], "back": []})
         r = ar.start("試験", ["A_p001"])
         assert r["started"], r
+        with ar._LOCK:                                                                    # 取り込みなどで待たされている間に、次の作業が始まった
+            time.sleep(2.5)
+            ar._STATE["run"] = {}
         for _ in range(100):
             if (logs / "d.jsonl").exists() and not ar._STATE.get("engine"):
                 break
@@ -44,6 +48,8 @@ def test_facts_are_collected_before_counting(tmp_path, monkeypatch, capsys):
         assert '"done": ["A_p001"]' in (logs / "d.jsonl").read_text(encoding="utf-8")
         time.sleep(0.2)
         u = json.loads((logs / "use.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+        sec = lambda x: datetime.fromisoformat(x).timestamp()  # noqa: E731
+        assert sec(u["ended_at"]) - sec(u["started_at"]) <= 1.01                           # 待たされた時間を足さない
         assert u["done"] == ["A_p001"] and u["tokens"] is None and not u["warn"]           # 記録が見つからない時は 0 と書かない
         assert not rests and "読めずに" not in capsys.readouterr().out
     finally:
