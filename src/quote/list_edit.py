@@ -190,6 +190,9 @@ def reset(rec: dict) -> None:
     rec["adjust"] = {**{k: v for k, v in old.items() if k in KEEP_ON_RESET}, "drawing_factor": 1.0}
     orig = rec.pop("list_edit_orig", None) or {}
     if "qty" in orig:
+        from . import qty_requote
+        if rec.get(qty_requote.FIELD):               # 材料屋の値段も、戻した数量の物に(取ってあればそのまま、無ければ取り直す)
+            qty_requote.put(rec, orig["qty"], True)
         rec.setdefault("header", {})["quantity"] = orig["qty"]
     rec.setdefault("adjust_history", []).append({"at": _now(), "by": "user", "fields": sorted(set(old) - set(KEEP_ON_RESET)),
                                                  "old": old, "new": rec["adjust"], "note": "一覧の「戻す」でユーザー入力を消した"})

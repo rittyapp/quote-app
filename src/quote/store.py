@@ -439,7 +439,7 @@ def _sup_prices(rec: dict) -> dict:
         refresh(rec)
     for o in ((rec.get("estimate") or {}).get("material") or {}).get("quote_options") or []:
         if o.get("supplier"):
-            out[o["supplier"]] = {k: o.get(k) for k in ("yen", "delivery", "spec", "web_no", "got", "of") if o.get(k) not in (None, "")}
+            out[o["supplier"]] = {k: o.get(k) for k in ("yen", "delivery", "spec", "web_no", "got", "of", "stale", "qty") if o.get(k) not in (None, "")}
     from . import multi
     if multi.parts(rec):                             # 材料が2つ以上: 合計(全部そろっていない時は 1/2 のように出す)
         pr = multi.prices(rec)
@@ -451,7 +451,7 @@ def _sup_prices(rec: dict) -> dict:
     w = web.get("shinx") or {}
     it = (w.get("items") or {}).get(w.get("confirmed") or "") or {}
     if it.get("ok"):
-        out["shinx"] = {"yen": it.get("unit_price"), "delivery": it.get("delivery"), "spec": it.get("spec"), "qty": it.get("qty"), "web_no": it.get("web_no"), "no_at": it.get("at")}
+        out["shinx"] = {"yen": it.get("unit_price"), "delivery": it.get("delivery"), "spec": it.get("spec"), "qty": it.get("qty"), "web_no": it.get("web_no"), "no_at": it.get("at"), **({"stale": True} if (out.get("shinx") or {}).get("stale") else {})}
     for s in ("hakudo", "shinx"):
         fl = (web.get(s) or {}).get("auto_fail") or {}
         if s not in out and fl:
@@ -508,6 +508,7 @@ def summary(rec: dict, path: Path) -> dict:
         "dimq": _dimcheck_view(rec),                                          # 図面の数字に見つからない外形寸法(2026-12-22)
         "mat_used": (e.get("material") or {}).get("used"), "mat_picked": (e.get("material") or {}).get("picked"),      # 材料費に使っている材料屋・自動か人か(一覧の色。2026-12-24)
         "mat_parts": [{"name": x.get("name"), "by": x.get("by"), "yen": None if x.get("yen") is None else x["yen"] * int(x.get("qty") or 1)} for x in (e.get("material") or {}).get("parts") or []] or None,      # 材料が2つ以上: どの材料がどこの値段か
+        "matq_qty": __import__("quote.qty_requote", fromlist=["x"]).view(rec),      # 数量を変えた後の、材料屋の値段の数量(2026-12-24)
         "mat_calc": (e.get("material") or {}).get("calc_yen_per_piece"),       # 解析結果(計算)の材料費
         "mat_source": _mat_source(e.get("material") or {}),                   # 今の材料費の元: 人 / 白銅 / 解析
         "mat_detail": {k: (e.get("material") or {}).get(k) for k in ("grade", "supply_code", "stock_dims_mm", "stock_kg", "base_yen_per_kg", "mill_fee", "cut_fee")},

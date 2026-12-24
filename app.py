@@ -2046,6 +2046,22 @@ class H(BaseHTTPRequestHandler):
                         from quote import access_log
                         access_log.action(self.client_address[0], f"自動入力(テックス)完了 {b.get('pc') or ''}", [])
                     return self._send(404 if r.get("error") else 200, r)
+                if u.path == "/api/matq/qty":             # 数量を変える前: 白銅・シンクスを取り直すか(update が無ければ、聞くかどうかだけ返す。2026-12-24 ユーザー指示)
+                    from quote import qty_requote
+                    p = store.find(b["id"])
+                    if not p:
+                        return self._send(404, {"error": "図面が見つかりません"})
+                    rec = store.load(p)
+                    if "update" not in b:
+                        return self._send(200, qty_requote.plan(rec, b.get("new")))
+                    qty_requote.put(rec, b.get("new"), bool(b["update"]))
+                    store.save(p, rec)
+                    return self._send(200, {"ok": True})
+                if u.path == "/api/matq/go":              # 数量を保存した後: 裏の見積をすぐ始める
+                    from quote import hakudo_auto, shinx_auto
+                    hakudo_auto._WAKE.set()
+                    shinx_auto._WAKE.set()
+                    return self._send(200, {"ok": True})
                 if u.path == "/api/dim_ok":               # 一覧のサイズの「寸法確認」をダブルクリック → 確かめた(2026-12-23)
                     from quote import access_log, dimcheck
                     p = store.find(b["id"])

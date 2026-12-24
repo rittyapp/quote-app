@@ -43,7 +43,7 @@ button:disabled{opacity:.45;cursor:default}
 #bPrio,#bQuote,#bBulk,#bTechs{color:#fff;font-weight:700}
 #bPrio{background:#8a6d45;border-color:#8a6d45} #bQuote{background:#45618a;border-color:#45618a}
 .mmP{border:1px solid var(--line,#d0d5dd);border-radius:8px;padding:8px 10px;margin:8px 0} .mmH{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px} .mmH label{display:inline-flex;gap:4px;align-items:center} .mmT{width:100%;table-layout:fixed} .mmT td{vertical-align:top} .mmSum{margin-top:10px} .mmNo{cursor:copy;text-decoration:underline dotted}
-.supc[data-supc]{cursor:pointer} .supc[data-supc]:hover{text-decoration:underline} td[data-copyno]{cursor:copy} td[data-copyno]:hover{text-decoration:underline;background:#eff6ff} .supc.on{font-weight:700;background:#dcfae6} .supc.on.user{background:#d5f0f7} .supc.on.part{background:#ffedd0}
+.supc[data-supc]{cursor:pointer} .supc[data-supc]:hover{text-decoration:underline} td[data-copyno]{cursor:copy} td[data-copyno]:hover{text-decoration:underline;background:#eff6ff} .supc.on{font-weight:700;background:#dcfae6} .supc.on.user{background:#d5f0f7} .supc.on.part{background:#ffedd0} .supc.wait,.supc.on.wait{background:#ebe4fb;color:#5b21b6}
 #dCorr h2 .viewsw{display:flex;flex-wrap:wrap;gap:0} #dCorr h2 .viewsw button{font-size:13px;white-space:nowrap;padding:6px 10px} #dCorr h2 button{white-space:nowrap} [data-pane=listx] .row,[data-pane=shinx] .row{justify-content:flex-start} #lxList select{width:130px} #lxList td,#lxList th{max-width:none;padding:3px 6px}
 .sxWrap{overflow-x:auto} .sxT{border-collapse:collapse;margin:6px 0} .sxT th{background:#3f5f8a;color:#fff;font-weight:600;font-size:12px;padding:4px 8px;border:1px solid #6f89ad;text-align:center} .sxT th.muted{color:#dbe5f3}
 .box .sxT td{border:1px solid var(--line);padding:6px;text-align:center;vertical-align:bottom;white-space:nowrap} .sxF{display:flex;justify-content:center;gap:8px;margin-bottom:4px}
@@ -71,7 +71,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:0;min-height:cal
 .tx.ed{background:#c2410c}
 button.mini{padding:0 6px;font-size:11px;line-height:18px;min-height:0}
 .ic{display:inline-block;margin-left:3px;min-width:15px;padding:0 3px;border-radius:4px;font-size:10px;font-weight:700;line-height:15px;text-align:center;vertical-align:1px;border:1px solid #64748b;color:#334155;background:#f1f5f9;cursor:default}
-.ic.ok{border-color:#93c5fd;color:#1d4ed8;background:#dbeafe} .ic.ok.user{border-color:#5eb8cf;color:#0e6b85;background:#c9ecf5} .ic.ok.part{border-color:#f0a63c;color:#a34a00;background:#ffe3b8}
+.ic.ok{border-color:#93c5fd;color:#1d4ed8;background:#dbeafe} .ic.ok.user{border-color:#5eb8cf;color:#0e6b85;background:#c9ecf5} .ic.wait,.ic.off.wait{border-color:#a78bfa;color:#5b21b6;background:#ebe4fb} .ic.ok.part{border-color:#f0a63c;color:#a34a00;background:#ffe3b8}
 .ic.off{color:#cbd5e1;border-color:#e2e8f0;background:#f8fafc}   /* 透明にすると行のマウスオーバーの色が透けて変わって見えるので、地の色を付ける */  /* マウスを乗せても色は変えない(2026-10-29 ユーザー指示。意味は説明で出す) */
 .lamp{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:6px;vertical-align:1px;background:#9ca3af;box-shadow:0 0 0 1px rgba(255,255,255,.6)}
 .lamp.on{background:#22c55e;box-shadow:0 0 6px #22c55e} .lamp.off{background:#f59e0b}
@@ -501,6 +501,8 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   </div>
   <div class="row" style="justify-content:flex-end"><button class="fx-close">閉じる</button></div>
 </div></dialog>
+<dialog id="dQty"><div class="in"><h2>再見積もりしますか？</h2><p id="qyMsg" style="margin:6px 0"></p><p class="small muted" id="qySub"></p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="qyNo">いいえ</button><button class="primary" id="qyYes">はい</button></div></div></dialog>
 <dialog id="dAsk"><div class="in"><h2>変更を保存しますか？</h2><p class="small" id="askWhat"></p>
   <div class="row"><button id="askBack">戻る</button><button id="askDiscard">保存しない</button><button class="primary" id="askSave">保存する</button></div>
 </div></dialog>
@@ -734,11 +736,14 @@ function supCells(r){
   const no = (k, o)=> k === "misumi" ? "" : `<td class="small"${o && o.web_no ? ` data-copyno="${esc(o.web_no)}" title="クリックでコピー ・ ${esc(SUP_NM[k])}のWeb見積の番号${o.no_at ? "(見積した日 " + esc(String(o.no_at).slice(0,10)) + ")" : ""}"` : ""}>${esc((o && o.web_no) || "")}</td>`;
   return ["hakudo","shinx","misumi"].map(k=>{ const o = (r.sup||{})[k]; return supCell(r, k, o) + no(k, o); }).join("");
 }
+// 数量を変えた後の値段の説明(2026-12-24 ユーザー指示)
+function waitTip(r, o){ const w = r.matq_qty; return o.stale ? `数量変更(${o.qty || (w||{}).used || "?"}個 → ${r.qty}個)のために更新中です。今出ているのは、変更する前の値段です&#10;` : w && !w.update && w.used ? `数量${o.qty || w.used}個の時の値段です(数量変更の時に、再見積もりしませんでした)&#10;` : ""; }
 function supCell(r, k, o){
     if(!o) return `<td class="num supc" data-supc="${k}"></td>`;
     if(o.yen == null) return `<td class="num supc small muted" data-supc="${k}" title="${esc(SUP_NM[k])}で取れませんでした: ${esc(o.note||"")}\nダブルクリックで、条件と理由を見る">取れず</td>`;
     const used = supUsed(r).includes(k), user = used && r.mat_picked === "人", mix = used ? partMix(r, k) : "";
-    return `<td class="num supc${used?" on":""}${mix?" part":user?" user":""}" data-supc="${k}" title="${esc([o.of && `材料${o.of}つのうち${o.got}つの合計`, SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?`\n材料費に使っています(${user?"人が選んだ":"自動: 安い方"})${mix?"\n"+esc(mix):""}`:""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}${o.of && o.got < o.of ? `<span class="muted" style="font-weight:400"> ${o.got}/${o.of}</span>` : ""}</td>`;
+    const wait = !!o.stale;       // 数量を変えて取り直している間 / 「いいえ」で前の数量のまま
+    return `<td class="num supc${used?" on":""}${mix?" part":user?" user":""}${wait?" wait":""}" data-supc="${k}" title="${waitTip(r, o)}${esc([o.of && `材料${o.of}つのうち${o.got}つの合計`, SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?`\n材料費に使っています(${user?"人が選んだ":"自動: 安い方"})${mix?"\n"+esc(mix):""}`:""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}${o.of && o.got < o.of ? `<span class="muted" style="font-weight:400"> ${o.got}/${o.of}</span>` : ""}</td>`;
 }
 // 材料費に使っている材料屋
 function supUsed(r){ return r.mat_used || (r.mat_quote && r.mat_source === r.mat_quote.supplier_label ? [r.mat_quote.supplier] : []); }
@@ -772,9 +777,21 @@ function extraCells(r){            // 最初は隠してある列(金額・見�
 }
 function resetCell(r){ const any = (r.user_inputs || {}).any;
   return `<td><button class="rst" data-reset="${esc(r.id)}" ${any?"":"disabled"} title="${any?"一覧・詳細で入れた見積の調整と数量を元に戻す(実績は消しません)":"戻す入力はありません"}">戻す</button></td>`; }
+// 数量を変える前: 白銅・シンクスの見積が終わっていれば、取り直すかを聞く(2026-12-24 ユーザー指示)。戻り値 = 数量を保存した後にする事
+async function qtyAsk(ids, v){
+  const ps = []; for(const id of ids){ const p = await api("/api/matq/qty", {id, new: v}); if(p.need) ps.push({id, ...p}); }
+  if(!ps.length) return ()=>{};
+  const a = ps.filter(p=>p.ask); let up = true;
+  if(a.length){ const nm = [...new Set(a.flatMap(p=>p.sups))].join("・"), d = $("#dQty");
+    $("#qyMsg").textContent = "数量変更は材料見積もりに影響します。再見積もりしますか？";
+    $("#qySub").textContent = (a.length === 1 ? `${a[0].from}個 → ${a[0].to}個。` : `${a.length} 件の図面。`) + `「はい」で${nm}の今の値段を、新しい数量の値段に更新します。「いいえ」は、前の数量の時の値段のまま使います。`;
+    up = await new Promise(ok=>{ let r = false; $("#qyYes").onclick = ()=>{ r = true; d.close(); }; $("#qyNo").onclick = ()=>d.close(); d.onclose = ()=>ok(r); d.showModal(); $("#qyYes").focus(); }); }
+  for(const p of ps) await api("/api/matq/qty", {id: p.id, new: v, update: up});
+  return ()=>{ if(up && a.length){ api("/api/matq/go", {}).catch(()=>{}); toast("数量を保存しました。材料の値段を裏で更新しています(終わるまで紫で出ます)"); } };
+}
 async function listEdit(id, field, value){
-  try{ const j = await api("/api/list_edit", {id, field, value}); const i = rows.findIndex(r=>r.id===id); if(i>=0) rows[i] = j.row;
-    render(); if(active===id) showDetail(id); toast(j.message || "保存しました"); }
+  try{ const go = field === "qty" ? await qtyAsk([id], value) : ()=>{}; const j = await api("/api/list_edit", {id, field, value}); const i = rows.findIndex(r=>r.id===id); if(i>=0) rows[i] = j.row;
+    render(); if(active===id) showDetail(id); toast(j.message || "保存しました"); go(); }
   catch(e){ toast("保存できませんでした: " + e.message); render(); }
 }
 // ---- タイル表示(図面のサムネイル)
@@ -900,9 +917,10 @@ $("#bkOk").onclick = async()=>{
   if(!Object.keys(patch).length && !status) return toast("「変える」にチェックした項目がありません");
   const ids = [...sel];
   if(!confirm(`${ids.length} 件の図面に入れます。よろしいですか?` + (status==="TODO" ? "\n(TODO = 【2】に戻して再解析します)" : status==="ARCHIVE" ? "\n(【7】archive へ移します。一覧・計算の対象から外れます。左上の表示で「【7】参考(対象外)」を選ぶと見られます)" : status==="DELETE" ? "\n(【7】archive\\_削除済み へ移します。最後にファイルを消すのは人です)" : status==="RESTORE" ? "\n(【3】へ戻します)" : ""))) return;
-  try{ const j = await api("/api/bulk", {ids, patch, status, comment:$("#bkComment").value, note:$("#bkNote").value});
+  try{ const go = "quantity" in patch ? await qtyAsk(ids, patch.quantity) : ()=>{};
+    const j = await api("/api/bulk", {ids, patch, status, comment:$("#bkComment").value, note:$("#bkNote").value});
     toast(`${j.done.length} 件を直しました` + (j.reanalyze.length ? `(再解析 ${j.reanalyze.length} 件)` : "") + (j.errors.length ? ` / できなかった ${j.errors.length} 件: ${j.errors[0]}` : ""));
-    $("#dBulk").close(); sel.clear(); load(); pollAgent(); }catch(e){ toast("一括修正できませんでした: " + e.message) } };
+    go(); $("#dBulk").close(); sel.clear(); load(); pollAgent(); }catch(e){ toast("一括修正できませんでした: " + e.message) } };
 function fxTab(t){ if(t === "mat") setTimeout(()=>{ const sb = document.querySelector('#fMat [data-supbox="shinx"]'); if(sb && !sb.hidden && sb._open) sb._open(); }, 0);   // シンクスの一覧(材質など)は、見る時に読む
   document.querySelectorAll("#dFacts [data-fx]").forEach(b=>b.classList.toggle("on", b.dataset.fx===t));
   document.querySelectorAll("#dFacts [data-fxp]").forEach(p=>p.hidden = !p.dataset.fxp.split(" ").includes(t));
@@ -920,7 +938,8 @@ async function costEdit(f, value){
     if(pDirty){ await savePricing(); }                     // 先に、ほかの欄の保存していない変更を保存
     let field = f, v = value;
     if(f === "amount"){ const q = Number((pv&&pv.estimate&&pv.estimate.qty) || 1); field = "unit_price"; v = value==="" ? "" : Math.round(Number(String(value).replace(/,/g,""))/q); }
-    const j = await api("/api/list_edit", {id: fCur.id, field, value: v});
+    const go = field === "qty" ? await qtyAsk([fCur.id], v) : ()=>{};
+    const j = await api("/api/list_edit", {id: fCur.id, field, value: v}); go();
     const i = rows.findIndex(r=>r.id===fCur.id); if(i>=0) rows[i] = j.row;
     toast(j.message || "保存しました"); render(); await loadPricing(fCur.id);
   }catch(e){ toast("保存できませんでした: " + e.message); loadPricing(fCur.id); }
@@ -954,10 +973,12 @@ function matIcons(r){              // 材料見積の1文字アイコン(2026-10
   // 薄いのを押す → その価格に切り替え。濃いのを押す → 外して 人の値(無ければ解析)に戻す(2026-11-11 2つ以上の時は1つだけ反映)
   const opts = (r.mat_quote_opts && r.mat_quote_opts.length) ? r.mat_quote_opts
              : ((r.mat_quote_avail || r.mat_quote) ? [{supplier:(r.mat_quote_avail||r.mat_quote).supplier, label:(r.mat_quote_avail||r.mat_quote).supplier_label, yen:(r.mat_quote_avail||r.mat_quote).yen}] : []);
+  const rank = s => { const i = ["hakudo","shinx","misumi","monotaro"].indexOf(s); return i < 0 ? 9 : i; };      // 印の並びは取れた順ではなく固定(2026-12-24 ユーザー指示)
+  opts.sort((a,b)=>rank(a.supplier) - rank(b.supplier) || String(a.supplier).localeCompare(String(b.supplier)));
   const usedSup = supUsed(r), user = r.mat_picked === "人";
-  for(const o of opts){ const used = usedSup.includes(o.supplier), mix = used ? partMix(r, o.supplier) : "";
-    h += `<span class="ic ${used?"ok":"off"}${mix?" part":used&&user?" user":""}" data-matq="${esc(r.id)}" data-sup="${esc(o.supplier||"")}" data-used="${used?1:""}" style="cursor:pointer"
-      title="${mix?esc(mix)+"&#10;":""}${esc(o.label||"")} ${o.yen!=null?yen(o.yen):""}${o.of && o.got < o.of?`(材料${o.of}つのうち${o.got}つ)`:""}: ${used?"材料費に反映中・"+(user?"人が選んだ":"自動で選んだ")+"(押すと外して "+(r.mat_calc!=null?"解析 "+yen(r.mat_calc):"解析の値")+" か人の値に戻す)":"反映していない(押すとこの価格を材料費にする)"}">${esc((o.label||"?").slice(0,1))}</span>`; }
+  for(const o of opts){ const used = usedSup.includes(o.supplier), mix = used ? partMix(r, o.supplier) : "", so = (r.sup||{})[o.supplier] || {};
+    h += `<span class="ic ${used?"ok":"off"}${so.stale?" wait":mix?" part":used&&user?" user":""}" data-matq="${esc(r.id)}" data-sup="${esc(o.supplier||"")}" data-used="${used?1:""}" style="cursor:pointer"
+      title="${waitTip(r, so)}${mix?esc(mix)+"&#10;":""}${esc(o.label||"")} ${o.yen!=null?yen(o.yen):""}${o.of && o.got < o.of?`(材料${o.of}つのうち${o.got}つ)`:""}: ${used?"材料費に反映中・"+(user?"人が選んだ":"自動で選んだ")+"(押すと外して "+(r.mat_calc!=null?"解析 "+yen(r.mat_calc):"解析の値")+" か人の値に戻す)":"反映していない(押すとこの価格を材料費にする)"}">${esc((o.label||"?").slice(0,1))}</span>`; }
   return h;
 }
 function techsMark(r){            // テックス入力済みの印(2026-10-29)。緑 T✔ = テックス入力済み / 橙 T✎ = テックス入力済みからの人の訂正
@@ -2259,9 +2280,10 @@ $("#fSave").onclick = async()=>{
   $("#fForm").querySelectorAll("[data-k]").forEach(el=>{ if(el.value!==el.dataset.orig) patch[el.dataset.k] = el.value; });
   const resolved = [...document.querySelectorAll("#fReasons input:checked")].map(i=>i.value);
   if(!Object.keys(patch).length && !resolved.length) return toast("変更がありません");
-  try{ const res = await api("/api/facts", {id:fCur.id, patch, resolved, note:$("#fNote").value});
+  try{ const go = "quantity" in patch ? await qtyAsk([fCur.id], patch.quantity) : ()=>{};
+    const res = await api("/api/facts", {id:fCur.id, patch, resolved, note:$("#fNote").value});
     const i = rows.findIndex(r=>r.id===fCur.id); if(i>=0) rows[i] = res.row;
-    toast(`${res.changes.length} 件を訂正して再計算しました`); $("#dFacts").close(); render(); showDetail(fCur.id);
+    go(); toast(`${res.changes.length} 件を訂正して再計算しました`); $("#dFacts").close(); render(); showDetail(fCur.id);
   }catch(e){ toast("エラー: " + e.message) }
 };
 // ---- 金額の計算と決定(ユーザー 2026-10-22: 定数や補正を変えながら原価と売価を決める。変えた値は「この図面だけ/全体のルール」を選ぶ)

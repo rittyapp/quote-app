@@ -1242,6 +1242,7 @@ def _clean_features(rec: dict) -> tuple[dict, list]:
 
 
 # ---- 材料屋の見積(回答)を材料費に使う(2026-10-29) ----------------------------------------------
+_SUPPLIER_ORDER = ("hakudo", "shinx", "misumi", "monotaro")
 _SUPPLIER_LABEL = {"hakudo": "白銅", "misumi": "ミスミ", "monotaro": "モノタロウ", "shinx": "シンクス"}
 
 
@@ -1270,8 +1271,12 @@ def web_quote_for(rec: dict, sup: str) -> Optional[dict]:
     w = ((rec.get("material_quote_web") or {}).get(sup) or {}).get("items") or {}
     if not w:
         return None
+    from .qty_requote import stale               # 数量を変えて取り直している間は、前の数量の値段を「更新中」として使う(2026-12-24)
+    conf = w.get(((rec.get("material_quote_web") or {}).get(sup) or {}).get("confirmed") or "")
+    if sup in ("hakudo", "shinx") and conf and stale(rec, sup):
+        return {**conf, "stale": True}
     if sup == "shinx":                           # シンクス: 最後に取れた条件(2026-12-22)
-        return w.get(((rec.get("material_quote_web") or {}).get(sup) or {}).get("confirmed") or "")
+        return conf
     if sup in ("misumi", "monotaro"):            # 購入品: 今の型番で取れた値(2026-11-02)
         from .purchase import info
         return w.get(f"{info(rec)['model']}|1")
@@ -1279,6 +1284,12 @@ def web_quote_for(rec: dict, sup: str) -> Optional[dict]:
     if ch.get("status") != "ok":
         return None
     return w.get(key(ch.get("code"), ch.get("process_code"), ch.get("size"), ch.get("qty")))
+
+
+def sup_rank(sup: str) -> tuple:
+    """材料屋の並び(画面の印・ボタン)。取れた順ではなく、いつも同じ順(2026-12-24 ユーザー指示)。後から増えた材料屋は、この後ろに名前の順"""
+    ks = list(_SUPPLIER_ORDER)
+    return (ks.index(sup), "") if sup in ks else (len(ks), str(sup))
 
 
 def material_quote_options(rec: dict) -> list:
@@ -1302,13 +1313,13 @@ def material_quote_options(rec: dict) -> list:
         if y is not None:
             opts.append({"supplier": sup, "supplier_label": _sup_label(sup), "yen": round(y), "web_no": w.get("web_no"),
                          "delivery": w.get("delivery") or "", "delivery_note": "", "at": w.get("at"), "source": "Web",
-                         "logged_in": w.get("logged_in")})
+                         "logged_in": w.get("logged_in"), "qty": w.get("qty"), **({"stale": True} if w.get("stale") else {})})
         if opts:
             best = dict(min(opts, key=lambda o: o["yen"]))
             best["others"] = [{"source": o["source"], "yen": o["yen"]} for o in opts if o["source"] != best["source"]]
             best["label"] = best["supplier_label"] + ("一括" if best["source"] == "CSV" else "単品")
             out.append(best)
-    return out
+    return sorted(out, key=lambda o: sup_rank(o["supplier"]))
 
 
 def material_quote_price(rec: dict, supplier: Optional[str] = None) -> Optional[dict]:

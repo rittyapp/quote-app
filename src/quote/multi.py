@@ -103,7 +103,8 @@ def sub(rec: dict, p: dict) -> dict:
     code = {"plate": {"sus": "COLD_CUT", "alu": "PLATE", "steel": "HOT_6F"}[kind], "round": "ROUND_MIGAKI", "pipe": "PIPE"}.get(sh)
     d = {"finished_sizes": list(p.get("sizes") or [])} if sh == "plate" else {"diameter_mm": p.get("dia") or p.get("od"), "length_mm": p.get("len")}
     h = rec.get("header") or {}
-    q = h.get("quantity")
+    from .qty_requote import effective
+    q = effective(rec) or h.get("quantity")
     try:
         q = int(float(q)) * int(p.get("qty") or 1)
     except (TypeError, ValueError):
@@ -202,14 +203,19 @@ def _piece(it: dict) -> Optional[float]:
 
 def prices(rec: dict) -> list:
     """材料ごとの値段 [{part, yen: {hakudo, shinx}(その材料1つ), why, no, delivery}]"""
+    from . import qty_requote as qr
     out = []
+    old = {**rec, qr.FIELD: {**(rec.get(qr.FIELD) or {}), "update": False}}              # 前の数量の図面として見る
     for p in parts(rec):
         r = {"part": p, "sup": {}}
         for sup in COND:
             c = COND[sup](rec, p)
-            it = got(rec, sup, c)
+            it, wait = got(rec, sup, c), False
+            if not it and qr.wants(rec, sup) and c.get("ok") and not failed(rec, sup, c):      # 数量を変えて取り直している間は、前の数量の値段(2026-12-24)
+                it = got(old, sup, COND[sup](old, p))
+                wait = bool(it)
             y = _piece(it) if it else None
-            r["sup"][sup] = ({"yen": round(y), "web_no": it.get("web_no"), "delivery": it.get("delivery"), "at": it.get("at"), "spec": it.get("spec") or f"{it.get('product_name') or ''} {it.get('size') or ''}".strip()}
+            r["sup"][sup] = ({"yen": round(y), "web_no": it.get("web_no"), "delivery": it.get("delivery"), "at": it.get("at"), "spec": it.get("spec") or f"{it.get('product_name') or ''} {it.get('size') or ''}".strip(), **({"stale": True} if wait else {})}
                              if y is not None else {"why": failed(rec, sup, c) or (c.get("why") if not c.get("ok") else "まだ取っていません"), "wait": bool(c.get("ok")) and not failed(rec, sup, c)})
         out.append(r)
     return out
@@ -226,7 +232,7 @@ def options(rec: dict) -> list:
         nos = list(dict.fromkeys(x["web_no"] for _, x in hit if x.get("web_no")))
         out.append({"supplier": sup, "supplier_label": _sup_label(sup), "label": _sup_label(sup), "yen": round(sum(x["yen"] * int(p.get("qty") or 1) for p, x in hit)), "got": len(hit), "of": len(pr),
                     "complete": len(hit) == len(pr), "web_no": " / ".join(nos), "delivery": " / ".join(dict.fromkeys(str(x["delivery"]) for _, x in hit if x.get("delivery"))),
-                    "delivery_note": "", "at": max(str(x.get("at") or "") for _, x in hit), "source": "Web", "multi": True})
+                    "delivery_note": "", "at": max(str(x.get("at") or "") for _, x in hit), "source": "Web", "multi": True, **({"stale": True} if any(x.get("stale") for _, x in hit) else {})})
     return out
 
 

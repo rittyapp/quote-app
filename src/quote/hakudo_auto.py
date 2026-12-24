@@ -11,11 +11,13 @@ r"""白銅の Web 見積を、アプリが裏で1件ずつ自動で取る(2026-1
 from __future__ import annotations
 
 import re
+import threading
 import time
 from datetime import datetime
 from typing import Optional
 
 SUP = "hakudo"
+_WAKE = threading.Event()                     # 数量を変えた時の取り直しは、待たずに始める(2026-12-24)
 _STATE = {"hold": None, "same_err": "", "same_n": 0, "running": False, "last": None, "last_at": None, "pause_until": 0.0, "status": None, "status_at": 0.0}
 
 
@@ -35,9 +37,11 @@ def _state_of(rec: dict) -> tuple:
         return "skip", "", {}
     if rec.get("page_kind") not in (None, "drawing", "assembly_drawing"):
         return "skip", "", {}
-    if (rec.get("adjust") or {}).get("material_yen") not in (None, ""):
+    from .qty_requote import wants
+    again = wants(rec, SUP)                          # 数量を変えて「再見積もりする」を選んだ図面
+    if (rec.get("adjust") or {}).get("material_yen") not in (None, "") and not again:
         return "user", "", {}
-    if (rec.get("material_quote_result") or {}).get(SUP):
+    if (rec.get("material_quote_result") or {}).get(SUP) and not again:
         return "done", "", {}
     from . import multi
     if multi.parts(rec):                             # 材料が2つ以上: まだの材料を1つずつ
@@ -84,11 +88,15 @@ def status(force: bool = False) -> dict:
 
 def _next() -> Optional[tuple]:
     from . import store
+    from .qty_requote import wants
+    first = None
     for p, rec in store.load_many(store.iter_json("all"), cached=True):
         st, k, ch = _state_of(rec)
         if st == "todo":
-            return p, k, ch
-    return None
+            if wants(rec, SUP):                      # 数量を変えた図面を先に
+                return p, k, ch
+            first = first or (p, k, ch)
+    return first
 
 
 def run_one(est_fn, lock, hw) -> Optional[dict]:
@@ -97,6 +105,7 @@ def run_one(est_fn, lock, hw) -> Optional[dict]:
     from . import multi as multi_mod
     from .hakudo_web import key
     from .material_quote import config as mcfg, brief
+    from .qty_requote import wants
     nx = _next()
     if not nx:
         return None
@@ -162,7 +171,7 @@ def run_one(est_fn, lock, hw) -> Optional[dict]:
             note_fail(rec, SUP, tried[0][0], tried[0][1], tried[0][2], ch["qty"], res.get("error"), "自動")
         if ch.get("part"):
             multi_mod.put(rec, SUP, k, res, got_k)
-            if res.get("ok"):
+            if res.get("ok") or wants(rec, SUP):
                 rec = est_fn().apply(rec)
         elif res.get("ok"):
             items = web.setdefault("items", {})
@@ -175,6 +184,8 @@ def run_one(est_fn, lock, hw) -> Optional[dict]:
             rec = est_fn().apply(rec)
         else:
             web["auto_fail"] = {"key": k, "error": res.get("error"), "brief": _short(res.get("error")), "at": now}
+            if wants(rec, SUP):                      # 新しい数量では取れなかった: 前の数量の値段をやめる
+                rec = est_fn().apply(rec)
         store.save(p, rec)
     try:
         from . import material_curves
@@ -254,7 +265,8 @@ def loop(est_fn, lock, hw_fn) -> None:
             _STATE["running"] = True
             r = run_one(est_fn, lock, hw_fn())
             _STATE["running"] = False
-            time.sleep(300 if r is None else c["interval_sec"])
+            _WAKE.wait(300 if r is None else c["interval_sec"])
+            _WAKE.clear()
         except Exception as ex:  # noqa: BLE001
             _STATE.update(running=False, last=f"自動見積の失敗: {type(ex).__name__}: {ex}", last_at=datetime.now().isoformat(timespec="seconds"))
             time.sleep(120)

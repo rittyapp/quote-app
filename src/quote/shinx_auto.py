@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from datetime import datetime, timedelta
 from typing import Optional
@@ -16,6 +17,7 @@ from . import shinx_web as sx
 from .paths import DATA
 
 SUP = "shinx"
+_WAKE = threading.Event()
 _ST = {"hold": None, "pause": 0.0, "last": None, "cnt": None, "cnt_at": 0.0}
 
 
@@ -253,18 +255,20 @@ def _state(rec: dict, st: dict) -> tuple:
     if (rec.get("extraction") or {}).get("status") in (None, "TODO", "SKIP") or rec.get("quote_target") is False or rec.get("page_kind") not in (None, "drawing", "assembly_drawing"):
         return "skip", {}
     from . import multi
+    from .qty_requote import wants
+    again = wants(rec, SUP)                          # 数量を変えて「再見積もりする」を選んだ図面は、古い図面でも取り直す(2026-12-24)
     if multi.parts(rec):                             # 材料が2つ以上: まだの材料を1回の見積にまとめる
         todo, ng, n = multi.missing(rec, SUP)
         if not n:
             return "nocond", {}
         if not todo:
             return ("fail" if ng else "done"), {}
-        return ("old" if _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat() else "todo"), {"multi": True}
+        return ("old" if not again and _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat() else "todo"), {"multi": True}
     c = cond(rec, st)
     if not c["ok"]:
         return "nocond", c
     w = (rec.get("material_quote_web") or {}).get(SUP) or {}
-    old = _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat()
+    old = not again and _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat()
     it = (w.get("items") or {}).get(c["key"]) or {}
     if it.get("ok"):
         return ("todo", {**c, "renum": True}) if not old and _renum(rec, w, it) else ("done", c)
@@ -309,12 +313,13 @@ def resume() -> None:
 
 def _next(st: dict) -> Optional[tuple]:
     from . import store
+    from .qty_requote import wants
     best = None
     for p, rec in store.load_many(store.iter_json("all"), cached=True):
         s, c = _state(rec, st)
         if s == "todo":
             at = _at(rec)
-            k = (not c.get("renum"), at)                     # まだ値段の無い図面が先。その中で新しい図面から
+            k = (wants(rec, SUP), not c.get("renum"), at)                     # まだ値段の無い図面が先。その中で新しい図面から
             if best is None or k > best[0]:
                 best = (k, p, c)
     return best[1:] if best else None
@@ -374,7 +379,8 @@ def run_one(est_fn, lock) -> Optional[bool]:
                 put(rec, c, res)
             if not res.get("ok"):
                 _fail(rec, c, res, "自動")
-            store.save(p, est_fn().apply(rec) if res.get("ok") else rec)
+            from .qty_requote import wants
+            store.save(p, est_fn().apply(rec) if res.get("ok") or wants(rec, SUP) else rec)
     spec = f"{c['mat_name']} {'x'.join(_num(x) for x in c['size'])} ×{c['qty']}"
     if res.get("ok"):
         msg = f"{dn} OK … {res.get('spec')} = {res['unit_price']:,}円/個 {res.get('delivery') or ''}" + (f" [注番 {' / '.join(x or '-' for x in nt)}]" + ("(番号が変わったので取り直し)" if c.get("renum") else ""))
@@ -460,7 +466,8 @@ def loop(est_fn, lock) -> None:
             if not settings()["enabled"] or not settings()["delivery"] or _ST["hold"] or _ST["pause"] > time.time() or not sx.credential_status().get("found"):
                 time.sleep(30)
                 continue
-            time.sleep(300 if run_one(est_fn, lock) is None else 15)
+            _WAKE.wait(300 if run_one(est_fn, lock) is None else 15)
+            _WAKE.clear()
         except Exception as ex:  # noqa: BLE001
             _ST["last"] = f"自動見積の失敗: {type(ex).__name__}: {ex}"
             print(f"[!] シンクス自動見積で失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")

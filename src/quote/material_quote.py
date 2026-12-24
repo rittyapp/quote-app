@@ -47,11 +47,8 @@ def _qty(rec: dict) -> Optional[int]:
 
 def _drawing_qty(rec: dict) -> Optional[int]:
     """図面から読めた数量(人が入れた数量も)。無ければ None"""
-    try:
-        q = int(float((rec.get("header") or {}).get("quantity")))
-    except (TypeError, ValueError):
-        return None
-    return q if 1 <= q <= 9999 else None
+    from .qty_requote import effective
+    return effective(rec)                        # 数量を変えて「再見積もりしない」にした図面は、前の数量(2026-12-24)
 
 
 def choice(rec: dict, supplier: str) -> dict:
@@ -91,6 +88,9 @@ def choice(rec: dict, supplier: str) -> dict:
         # 購入品(ミスミ等)も白銅の価格候補を取っておく(2026-11-11 ユーザー指示。材料費の初期値は購入品の価格)
         got = _got(rec, supplier, base)          # 取れた条件は覚えておく(2026-10-30 ユーザー指示)
         if got:
+            from .qty_requote import wants
+            if wants(rec, supplier) and pick.get("qty") in (None, ""):      # 数量を変えて「再見積もりする」: 取れた材料・加工・寸法のまま、新しい数量で
+                got["qty"] = base["qty"]
             return got
         try:
             base = _rod_pick(rec, cfg, base)
