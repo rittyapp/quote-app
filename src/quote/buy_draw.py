@@ -93,6 +93,21 @@ def sent() -> dict:
     return _read(SENT, lambda r: (r["k"], int(r["p"])))
 
 
+def dup_files(human: set, now: Optional[set] = None) -> dict:
+    """中身が全く同じ資料 {数えない方: 残す方}。残すのは 人が直した行がある物 → 画面から入れた物 → 名前の短い物(「- コピー」でない方)。ファイルは消さない(2026-12-24 ユーザー指示: 重複して数えない)。now = 今あるファイル(もう無い物を残す方に選ばない)"""
+    pg, by = bq.buy5_progress(), {}
+    for k, d in docs().items():
+        s = d.get("s") or (pg.get(Path(k).name) or {}).get("sha")
+        if s:
+            by.setdefault(s, []).append(k)
+    out = {}
+    for ks in by.values():
+        if len(ks) > 1:
+            ks.sort(key=lambda k: (now is not None and k not in now, k not in human, not k.startswith(bq.IMPORT_DIR_NAME + "/"), not k.startswith(bq.DONE_DIR_NAME + "/"), len(k), k))
+            out.update({k: ks[0] for k in ks[1:] if not (now is not None and k not in now and k in human)})
+    return out
+
+
 def sig() -> tuple:
     return fresh.mtime_ns(PAGES), fresh.mtime_ns(SENT)
 
@@ -100,8 +115,9 @@ def sig() -> tuple:
 # ───────── まだ見ていない資料を見る ─────────
 def _todo() -> list:
     from . import buy5_batch as b5
-    have = docs()
-    fs = b5._files(bq.BUY, False) + b5._files(bq.BUY / bq.IMPORT_DIR_NAME, True)     # 取込済 は、読み方が決まっている見積書だけなので見ない
+    pg = bq.buy5_progress()
+    have = {k for k, d in docs().items() if "s" in d or (pg.get(Path(k).name) or {}).get("sha")}       # 中身の印(sha)がどこにも無い物は、もう一度見る
+    fs = b5._files(bq.BUY, False) + b5._files(bq.BUY / bq.IMPORT_DIR_NAME, True) + b5._files(bq.BUY / bq.DONE_DIR_NAME, True)
     out = [(p.relative_to(bq.BUY).as_posix(), p) for n, p in fs if n.lower().endswith(".pdf")]
     return sorted((x for x in out if x[0] not in have), key=lambda x: b5.stamp(x[1].name) or "", reverse=True)
 
@@ -120,7 +136,7 @@ def look(todo: list) -> int:
         rows = [json.loads(x) for x in r.stdout.splitlines() if x.startswith("{") and x.endswith("}")]
         if len(rows) < len(part):                                        # 途中で落ちた: 落とした資料は飛ばして、次から続ける
             bad = part[len(rows)]
-            rows.append({"k": bad[0], "n": 0, "d": [], "error": "読んでいる途中で止まった"})
+            rows.append({"k": bad[0], "n": 0, "d": [], "s": "", "error": "読んでいる途中で止まった"})
         _append(PAGES, rows)
         n += len(rows)
         time.sleep(.2)

@@ -1,4 +1,5 @@
 """資料のページが図面かを見る別のプログラム(2026-12-24)。1行に1件 [名前, 場所] を受け、{"k","n","d"} を1行で返す。DB には書かない"""
+import hashlib
 import json
 import os
 import sys
@@ -18,9 +19,10 @@ if __name__ == "__main__":
     for ln in sys.stdin:
         k, p = json.loads(ln)
         try:
-            with fitz.open(p) as d:
-                r = {"k": k, "n": d.page_count, "d": [i + 1 for i in range(d.page_count) if is_drawing(d[i])]}
+            data = Path(p).read_bytes()
+            with fitz.open(stream=data, filetype="pdf") as d:
+                r = {"k": k, "s": hashlib.sha256(data).hexdigest(), "n": d.page_count, "d": [i + 1 for i in range(d.page_count) if is_drawing(d[i])]}
         except Exception as ex:  # noqa: BLE001
-            r = {"k": k, "n": 0, "d": [], "error": f"{type(ex).__name__}: {ex}"[:200]}
+            r = {"k": k, "n": 0, "d": [], "s": "", "error": f"{type(ex).__name__}: {ex}"[:200]}
         out.write(json.dumps(r) + "\n")
         out.flush()

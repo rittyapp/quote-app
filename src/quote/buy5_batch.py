@@ -160,7 +160,8 @@ def scan(fresh: bool = False) -> dict:
         if not fresh and _SCAN["v"] and _SCAN.get("sig") == sig and time.time() - _SCAN.get("full", 0) < 1800:
             _SCAN["at"] = time.time()
             return _SCAN["v"]
-    root = [x for x in _files(bq.BUY, False) if x[0].lower().endswith(".pdf")]
+    top = _files(bq.BUY, False)
+    root = [x for x in top if x[0].lower().endswith(".pdf")]
     done, drop = _files(bq.BUY / bq.DONE_DIR_NAME, True), _files(bq.BUY / bq.IMPORT_DIR_NAME, True)
     pg, old = bq.buy5_progress(), _old_reads()
     drop_last, _RUN["shas"] = _store_info()
@@ -181,7 +182,8 @@ def scan(fresh: bool = False) -> dict:
             todo.append((name, p))
     ts = sorted(x for x in (stamp(a, b) for a, b in root + done) if x)
     todo.sort(key=lambda x: stamp(*x) or "", reverse=True)              # 新しい資料から
-    v = {"total": len(root) + len(done), "todo": len(root) - sum(n.values()), "read": n[OK] + len(done), "none": n[NONE], "ng": n[NG], "oldest": ts[0] if ts else None, "newest": ts[-1] if ts else None,
+    rels = {Path(p).relative_to(bq.BUY).as_posix() for _, p in top + done + drop}
+    v = {"_files": rels, "_fv": hashlib.md5("\n".join(sorted(rels)).encode()).hexdigest()[:12], "total": len(root) + len(done), "todo": len(root) - sum(n.values()), "read": n[OK] + len(done), "none": n[NONE], "ng": n[NG], "oldest": ts[0] if ts else None, "newest": ts[-1] if ts else None,
          "last": max((str(x.get("at") or "") for x in pg.values()), default="") or None, "drop": {"n": len(drop), "last": drop_last}, "_todo": todo}
     with _LOCK:
         _SCAN.update(at=time.time(), full=time.time(), v=v, sig=sig)
@@ -210,11 +212,21 @@ def view(ver: str = "") -> dict:
     return {"same": True, "v": d["v"], "state": d["state"]} if ver == d["v"] else d
 
 
+def files_now() -> Optional[set]:
+    """【5】に今あるファイル。まだ数えていない時は None"""
+    return (_SCAN["v"] or {}).get("_files")
+
+
+def files_ver() -> str:
+    """今あるファイルの版(増減した時だけ変わる)"""
+    return (_SCAN["v"] or {}).get("_fv") or ""
+
+
 def status(v: Optional[dict] = None) -> dict:
     s, v = dict(_load()), v or scan()
     sec = sorted(_RUN["secs"][-30:])
-    return {**{k: x for k, x in v.items() if k != "_todo"}, "state": s["state"], "night": s["night"], "at": s["at"], "by": s["by"], "now": _RUN["now"],
-            "sec": round(sum(sec) / len(sec), 1) if sec else None, "night_from": NIGHT_FROM, "night_to": NIGHT_TO}
+    return {**{k: x for k, x in v.items() if k[0] != "_"}, "state": s["state"], "night": s["night"], "at": s["at"], "by": s["by"], "now": _RUN["now"],
+            "pg": bq.page_counts(v.get("_files")), "sec": round(sum(sec) / len(sec), 1) if sec else None, "night_from": NIGHT_FROM, "night_to": NIGHT_TO}
 
 
 # ───────── 負荷 ─────────

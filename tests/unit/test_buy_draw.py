@@ -100,3 +100,21 @@ def test_folder_is_not_read_when_nothing_changed(env, monkeypatch):
 def test_grade_from_name():
     f = bq.grade_in
     assert [f("52S 切板 5x42"), f("304(NO1)切板"), f("アル(A5052P-H112) 10.00 X"), f("C1100P-1/4H 8.00"), f("ガイドPOM帯電"), f("支柱")] == ["52S", "SUS304", "A5052P-H112", "C1100P-1/4H", "POM", ""]
+
+
+def test_same_content_is_counted_once(env):
+    """中身が同じ資料は片方だけ。数はページで数え、一覧の数と合う"""
+    import shutil
+    buy, _ = env
+    (buy / "取込" / "202601").mkdir(parents=True)
+    shutil.copy(buy / K, buy / "copy - コピー.pdf"); shutil.copy(buy / K, buy / "取込" / "202601" / K)
+    bd.look(bd._todo())
+    v = b5.scan(True)
+    rows = bq.list_rows()
+    assert {r["file"] for r in rows} == {f"取込/202601/{K}"} and len(rows) == 2 and rows[0]["pn"] == 4 and rows[0]["doc_url"].endswith("&p=1")
+    assert bq.page_counts(v["_files"]) == {"docs": 1, "pages": 4, "shown": 2, "rest": 2, "multi": 1, "dup": 2, "dup_pages": 8, "wait": 0}
+    bq.edit_rows([(f"d:1:取込/202601/{K}", {"unit_price": 3})])
+    assert {r["file"] for r in bq.list_rows()} == {f"取込/202601/{K}"}
+    (buy / "取込" / "202601" / K).unlink()
+    b5.scan(True)
+    assert bq.page_counts(b5.files_now())["pages"] >= 4

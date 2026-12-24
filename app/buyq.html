@@ -67,8 +67,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <h1>仕入先FAX一括解析</h1>
   <div class="tabs" id="tabs">
     <button data-t="in" class="on">取り込み</button>
-    <button data-t="rev">要確認<span class="n" id="nRev">-</span></button>
-    <button data-t="all">全件<span class="n" id="nAll">-</span></button>
+    <button data-t="all">全件<span class="n" id="nAll" title="一覧に出しているページの数">-</span></button>
     <button data-t="sup">仕入先<span class="n" id="nSup">-</span></button>
   </div>
   <div class="right"><span class="sub" id="busy"></span><a href="/" target="_blank">見積アプリを開く</a></div>
@@ -94,11 +93,8 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   </div>
   <div class="card" id="wt">
     <h2>フォルダの監視 <span class="sub" style="font-weight:400">30分ごとに見て、新しい資料だけを【5】へコピーします(元のフォルダは変えません)</span></h2>
-    <div class="row">
-      <label><input type="checkbox" id="wOn"> 監視する</label>
-      <input type="text" id="wDir" placeholder="新しい資料が入るフォルダ(例 \\サーバー名\FAX受信)" style="flex:1;min-width:260px;max-width:640px"><button id="wPick">フォルダを選ぶ</button>
-      <label><input type="checkbox" id="wSub"> 中のフォルダも見る</label>
-      <label title="これより古い資料はコピーしません。空なら全部"><input type="date" id="wSince"> より新しい資料だけ</label>
+    <div id="wList"></div>
+    <div class="row" style="margin-top:8px"><button id="wAdd">＋フォルダを追加</button><label><input type="checkbox" id="wOn"> 監視する</label>
       <button class="primary" id="wSave" disabled>保存</button><button id="wNow">今すぐ確認</button></div>
     <div id="wSt" class="small muted" style="margin-top:8px"></div>
   </div>
@@ -112,7 +108,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <section data-p="list" hidden>
   <div class="toolbar">
     <input type="text" id="q" placeholder="検索(図番・品名・材質・サイズ・仕入先・資料)" style="width:300px">
-    <select id="fStatus" title="状態"><option value="">状態: すべて</option><option title="図番が合う図面があり、原価に使っている行">一致</option><option title="人が値を確かめる行">要確認</option><option value="図面なし" title="自動見積もりに、同じ図番の図面が無い行">合う図番なし</option><option title="材料の見積(シンクスなど)。図番が無くてよい行">材料</option><option title="図面と見分けたが、単価を読み取れていないページ">単価なし</option><option value="使わない" title="「選んだ行を使わない」にした行。消さずに残してあり、原価には使いません">使わない(原価に入れない)</option></select>
+    <select id="fStatus" title="状態"><option value="">状態: すべて</option><option title="図番が合う図面があり、原価に使っている行">一致</option><option value="要確認" title="人が値を確かめる行">要確認</option><option value="図面なし" title="自動見積もりに、同じ図番の図面が無い行">合う図番なし</option><option title="材料の見積(シンクスなど)。図番が無くてよい行">材料</option><option title="図面と見分けたが、単価を読み取れていないページ">単価なし</option><option value="使わない" title="「選んだ行を使わない」にした行。消さずに残してあり、原価には使いません">使わない(原価に入れない)</option></select>
     <select id="fKind" title="資料の種類"><option value="">種類: すべて</option><option value="draw">図面</option><option value="new">図面(自動見積に入れていない)</option><option value="sent">自動見積に入れた図面</option><option value="doc">図面ではない資料</option></select>
     <select id="fSup" title="仕入先"><option value="">仕入先: すべて</option></select>
     <span class="sw"><button data-v="list">リスト</button><button data-v="tile">タイル</button></span>
@@ -204,7 +200,7 @@ async function load(){       // 一覧は、要確認・全件・仕入先を開
   try{
     const l = await api("/api/buyq/list?" + (lite ? "jobs_only=1" : "v=" + VER));
     JOBS = l.jobs || []; QUEUE = l.queue || {}; LOOKING = l.looking || 0;
-    $("#nRev").textContent = l.count.rev; $("#nAll").textContent = l.count.all; $("#nSup").textContent = l.count.sup;
+    { const o = [...$("#fStatus").options].find(x => x.value === "要確認"); o.textContent = `要確認(${l.count.rev} 行)`; } $("#nAll").textContent = l.count.all; $("#nSup").textContent = l.count.sup;
     drawJobs();
     if(l.rows){ ROWS = l.rows; SUPS = l.suppliers || []; VER = l.v;
       if(TAB === "rev" || TAB === "all") drawList(); if(TAB === "sup") drawSups(); }
@@ -227,13 +223,15 @@ function f5draw(j){
     : j.state === "pause" ? `<b class="warn">中断しています</b>(${dtf(j.at)} ${esc(j.by)})。${j.night_from}:00 を過ぎて、10分以上だれも使わず負荷が低ければ自動で再開し、朝 ${j.night_to}:00 に止めます`
     : `「解析する」を押すと、新しい資料から1件ずつ読みます`;
   $("#f5b").innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;color:var(--text)">
-      ${box("資料の数", n(j.total) + " 件", "")}
-      ${box("解析していない", n(j.todo) + " 件", left ? `残り およそ ${left >= 1 ? left.toFixed(1) + " 時間" : Math.max(1, Math.round(left*60)) + " 分"}` : "", j.todo ? "warn" : "ok")}
-      ${box("解析済み", n(j.read + j.none + j.ng) + " 件", `明細あり ${n(j.read)}・明細なし ${n(j.none)}${j.ng ? `・読めず ${n(j.ng)}` : ""}`)}
+      ${box("ページの数", n(j.pg.pages) + " ページ", `資料 ${n(j.pg.docs)} 件${j.pg.multi ? `(複数ページ ${n(j.pg.multi)} 件はページごとに分けて数えます)` : ""}`)}
+      ${box("一覧に出しているページ", n(j.pg.shown) + " ページ", "明細か図面があるページ。「全件」の数と同じ")}
+      ${box("出していないページ", n(j.pg.rest) + " ページ", `広告・お知らせ・注文書など。フォルダに置いたまま${j.pg.dup ? `<br>中身が同じ資料 ${n(j.pg.dup)} 件は、片方だけ数えています` : ""}${j.pg.wait ? `<br>まだページを数えていない資料 ${n(j.pg.wait)} 件` : ""}`)}
+      ${box("解析していない資料", n(j.todo) + " 件", left ? `残り およそ ${left >= 1 ? left.toFixed(1) + " 時間" : Math.max(1, Math.round(left*60)) + " 分"}` : "", j.todo ? "warn" : "ok")}
+      ${box("解析済みの資料", n(j.read + j.none + j.ng) + " 件", `明細あり ${n(j.read)}・明細なし ${n(j.none)}${j.ng ? `・読めず ${n(j.ng)}` : ""}`)}
       ${box("資料の日時", dtf(j.newest), `最新。一番古い資料: ${dtf(j.oldest)}`)}
       ${box("最後に解析した日時", dtf(j.last), "")}</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">${on ? `<button data-f5="pause">中断する</button>` : `<button class="primary" data-f5="start">${j.state === "pause" ? "解析を続ける" : "解析する"}</button>`}<span>${st}</span></div>
-    <div class="small muted" style="margin-top:8px">資料の日時は、ファイル名の受信日時です。図番が図面と合った行は「要確認」に出ます。値を確かめて「選んだ行を使う」を押すと、原価に使います(押すまでは使いません)。合わない行は「全件」に「合う図番なし」で残ります。</div>`;
+    <div class="small muted" style="margin-top:8px">資料の日時は、ファイル名の受信日時です。図番が図面と合った行は、「全件」に「要確認」の印で出ます。値を確かめて「選んだ行を使う」を押すと、原価に使います(押すまでは使いません)。合わない行は「全件」に「合う図番なし」で残ります。</div>`;
   $("#dropLast").textContent = `個別に入れた資料 ${n(j.drop.n)} 件 ・ 最後に解析した日時 ${dtf(j.drop.last)}`;
   $("#f5b [data-f5]").onclick = e => { const b = e.currentTarget; b.disabled = true; f5load({do: b.dataset.f5}); };
 }
@@ -247,9 +245,9 @@ function drawJobs(){
     : "まだありません(アプリを起動し直すと消えます。取り込んだ行は「全件」に残ります)");
 }
 // ---------- 一覧(資料ごとにまとめる)
-function supOpts(){       // 会社名の横に件数(行の数)。今の状態・種類・検索に合う物だけを数える(2026-12-24 ユーザー指示)
-  const n = {}, cur = $("#fSup").value, all = filtered(true); all.forEach(r => { if(r.supplier) n[r.supplier] = (n[r.supplier]||0) + 1; }); if(cur && !(cur in n)) n[cur] = 0;
-  const h = `<option value="">仕入先: すべて(${all.length.toLocaleString()} 件)</option>` + Object.keys(n).sort().map(x => `<option value="${esc(x)}">${esc(x)}(${n[x].toLocaleString()} 件)</option>`).join("");
+function supOpts(){       // 会社名の横に件数(ページの数)。今の状態・種類・検索に合う物だけを数える(2026-12-24 ユーザー指示)
+  const n = {}, cur = $("#fSup").value, all = filtered(true); { const m = {}; all.forEach(r => { if(r.supplier) (m[r.supplier] ||= new Set()).add(r.file + "|" + (r.page||1)); }); for(const k in m) n[k] = m[k].size; } if(cur && !(cur in n)) n[cur] = 0;
+  const h = `<option value="">仕入先: すべて(${new Set(all.map(r => r.file + "|" + (r.page||1))).size.toLocaleString()} 件)</option>` + Object.keys(n).sort().map(x => `<option value="${esc(x)}">${esc(x)}(${n[x].toLocaleString()} 件)</option>`).join("");
   if(supOpts.h !== h){ supOpts.h = h; $("#fSup").innerHTML = h; $("#fSup").value = cur; } }
 function filtered(noSup){
   const q = nfkc($("#q").value).toLowerCase().trim(), kd = TAB === "rev" ? "" : $("#fKind").value, st = TAB === "rev" ? "要確認" : $("#fStatus").value, sp = noSup ? "" : $("#fSup").value;
@@ -283,7 +281,7 @@ function drawTiles(show){
     return `<div class="tile ${on?"picked":""}" data-g="${esc(g.k)}">${pdf ? `<a class="th" href="${g.url}" target="_blank" title="資料を開く"><img loading="lazy" alt="" src="/mimg/s/${encodeURIComponent(g.file)}/${pg}"></a>` : `<a class="th" href="${g.url||"#"}" target="_blank"></a>`}
       <input type="checkbox" data-tsel ${on?"checked":""} title="選ぶ"><div class="bs">${f.draw?`<span class="badge b-draw">図面</span>`:""}${badge(st)}</div>
       <div class="bd"><b class="ell" title="${esc(ds.join("、"))}">${esc(ds[0] || "(図番なし)")}${ds.length > 1 ? ` ほか ${ds.length-1}` : ""}</b><div class="ell">${esc(f.supplier||"(仕入先不明)")}</div>
-        <div class="small muted">${esc(f.date||"")}${g.page ? ` ・ ${g.page} ページ` : ""}</div>${f.grade||f.size?`<div class="small ell">${esc([val(f,"grade"), val(f,"size")].filter(Boolean).join(" ・ "))}</div>`:""}<div>${ps.length ? yen(ps[0]) + (ps.length > 1 ? ` ほか ${ps.length-1} 行` : "") : `<span class="muted small">単価なし</span>`}</div>
+        <div class="small muted">${esc(f.date||"")}${g.page ? ` ・ ${g.page}${g.n > 1 ? " / " + g.n : ""} ページ` : ""}</div>${f.grade||f.size?`<div class="small ell">${esc([val(f,"grade"), val(f,"size")].filter(Boolean).join(" ・ "))}</div>`:""}<div>${ps.length ? yen(ps[0]) + (ps.length > 1 ? ` ほか ${ps.length-1} 行` : "") : `<span class="muted small">単価なし</span>`}</div>
         <div class="small muted ell" title="${esc(g.label)}">${esc(g.label)}</div>${sendHtml(f)}</div></div>`; }).join("") || `<div class="sub" style="padding:20px">資料がありません</div>`;
   document.querySelectorAll("#tiles .tile").forEach((t, i) => { const g = show[i]; if(!g) return;
     t.querySelector("[data-tsel]").onchange = e => { g.rows.forEach(r => e.target.checked ? SEL.add(r.id) : SEL.delete(r.id)); t.classList.toggle("picked", e.target.checked); updBtns(); };
@@ -293,15 +291,15 @@ function drawList(reset){
   if(reset) SHOWN = 60;
   supOpts(); const rows = filtered();
   const groups = []; const gi = {};
-  for(const r of rows){ const k = (r.file||"") + "|" + (r.page||""); if(!(k in gi)){ gi[k] = groups.length; groups.push({k, file: r.file, page: r.page, label: r.file_label, url: r.doc_url, rows: []}); } groups[gi[k]].rows.push(r); }
+  for(const r of rows){ const k = (r.file||"") + "|" + (r.page||""); if(!(k in gi)){ gi[k] = groups.length; groups.push({k, n: r.pn, file: r.file, page: r.page, label: r.file_label, url: r.doc_url, rows: []}); } groups[gi[k]].rows.push(r); }
   const show = groups.slice(0, SHOWN);
-  $("#cnt").textContent = `${rows.length} 行・資料 ${groups.length} 件` + (groups.length > SHOWN ? `(${SHOWN} 件まで表示)` : "") + (LOOKING ? ` ・ 図面のページを見分けています(残り ${LOOKING} 資料)` : "");
+  $("#cnt").textContent = `${groups.length.toLocaleString()} ページ(明細 ${rows.filter(r => r.status !== "単価なし").length.toLocaleString()} 行)` + (groups.length > SHOWN ? `(${SHOWN} ページまで表示)` : "") + (LOOKING ? ` ・ 図面のページを見分けています(残り ${LOOKING} 資料)` : "");
   $("#more").hidden = groups.length <= SHOWN;
   if(VIEW === "tile"){ $("#tbl tbody").innerHTML = ""; drawTiles(show); updBtns(); return; } $("#tiles").innerHTML = "";
   $("#tbl tbody").innerHTML = show.map(g => {
     const f = g.rows[0], gsup = val(f, "supplier"), gdt = val(f, "date");
     return `<tr class="grp" data-g="${esc(g.k)}"><td><input type="checkbox" data-gsel title="この資料の行を全部選ぶ"></td>
-      <td colspan="3"><span class="doc">${g.url?`<a href="${g.url}" target="_blank" title="資料を開く">${esc(g.label||"(資料なし)")}</a>`:esc(g.label||"(資料なし)")}</span>${g.page?` <span class="muted">${g.page} ページ</span>`:""} ${f.draw?`<span class="badge b-draw">図面</span>`:""} ${sendHtml(f)}
+      <td colspan="3"><span class="doc">${g.url?`<a href="${g.url}" target="_blank" title="資料を開く">${esc(g.label||"(資料なし)")}</a>`:esc(g.label||"(資料なし)")}</span>${g.page?` <span class="muted">${g.page}${g.n > 1 ? ` / <a href="/api/buyq/doc?f=${encodeURIComponent(g.file)}" target="_blank" title="元の資料(全 ${g.n} ページ)を開く">${g.n}</a>` : ""} ページ</span>`:""} ${f.draw?`<span class="badge b-draw">図面</span>`:""} ${sendHtml(f)}
         ${f.supplier_raw && nfkc(f.supplier_raw) !== f.supplier ? `<span class="muted small"> ・ 読み取り: ${esc(nfkc(f.supplier_raw))}</span>` : ""}</td>
       <td colspan="6"><div class="row" style="gap:6px;flex-wrap:nowrap">
         <span class="muted small">仕入先</span><input type="text" data-gf="supplier" value="${esc(gsup||"")}" style="width:220px" placeholder="仕入先">
@@ -489,21 +487,30 @@ $("#supFile").onchange = async () => {
 };
 $("#sq").oninput = drawSups; $("#onlyNone").onchange = drawSups; $("#onlyUsed").onchange = drawSups;
 // ---------- フォルダの監視・CSV出力(2026-12-24 ユーザー指示)
-let WT = null, WTM = null;
-const wDirty = () => { $("#wSave").disabled = !WT || !WT.local || (WT.on === $("#wOn").checked && WT.folder === $("#wDir").value.trim() && WT.sub === $("#wSub").checked && WT.since === $("#wSince").value); };
+let WT = null, WTM = null, WF = [];
+const wNorm = l => JSON.stringify(l.filter(f => f.folder.trim()).map(f => [f.folder.trim(), f.sub, f.since])), wDirty = () => { $("#wSave").disabled = !WT || !WT.local || (WT.on === $("#wOn").checked && wNorm(WT.folders) === wNorm(WF)); };
+function wRows(){
+  const last = Object.fromEntries((((WT||{}).last||{}).folders||[]).map(x => [x.folder, x])), n = v => Number(v||0).toLocaleString(), ro = WT && WT.local ? "" : "disabled";
+  $("#wList").innerHTML = WF.map((f, i) => { const l = last[f.folder];
+    return `<div data-i="${i}" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px"><div class="row">
+      <input type="text" data-w="folder" value="${esc(f.folder)}" ${ro} placeholder="新しい資料が入るフォルダ(例 \\\\サーバー名\\FAX受信)" style="flex:1;min-width:260px">${ro ? "" : `<button data-wp>フォルダを選ぶ</button>`}
+      <label><input type="checkbox" data-w="sub" ${f.sub?"checked":""} ${ro}> 中のフォルダも見る</label><label title="これより古い資料はコピーしません。空なら全部"><input type="date" data-w="since" value="${esc(f.since)}" ${ro}> より新しい資料だけ</label>${ro ? "" : `<button data-wx title="このフォルダを監視から外します(フォルダとコピー済みの資料はそのまま)">外す</button>`}</div>
+      ${l && WT.on ? `<div class="small muted" style="margin-top:4px">${l.error ? `<b class="bad">${esc(l.error)}</b>` : `コピーした <b class="ok">${n(l.new)}</b> 件 ・ もうある ${n(l.same)} 件${l.old ? ` ・ 日付より古い ${n(l.old)} 件` : ""}${l.wait ? ` ・ 書きかけなどで次の回に見る ${n(l.wait)} 件` : ""}`}</div>` : ""}</div>`; }).join("");
+  $("#wList").querySelectorAll("[data-i]").forEach(d => { const f = WF[d.dataset.i];
+    d.querySelectorAll("[data-w]").forEach(x => { x.oninput = x.onchange = () => { f[x.dataset.w] = x.type === "checkbox" ? x.checked : x.value; wDirty(); }; });
+    const p = d.querySelector("[data-wp]"), r = d.querySelector("[data-wx]"); if(r) r.onclick = () => { WF.splice(d.dataset.i, 1); wRows(); wDirty(); };
+    if(p) p.onclick = async () => { p.disabled = true; try{ const j = await api("/api/buyq/watch", {pick: 1, initial: f.folder}); if(j.folder){ f.folder = j.folder; $("#wOn").checked = true; wRows(); wDirty(); } }catch(e){ say(e.message, false); } p.disabled = false; }; });
+}
 function wDraw(j, keep){
-  WT = j; if(!keep){ $("#wOn").checked = j.on; $("#wDir").value = j.folder; $("#wSub").checked = j.sub; $("#wSince").value = j.since; }
-  ["#wOn","#wDir","#wSub","#wSince"].forEach(s => $(s).disabled = !j.local); $("#wPick").hidden = $("#wSave").hidden = !j.local; $("#wNow").disabled = !j.on || j.busy; wDirty();
-  const l = j.last, n = v => Number(v||0).toLocaleString();
-  $("#wSt").innerHTML = (j.busy ? `<b class="ok">確認しています…</b> ` : j.on ? "" : "監視していません。フォルダを選び、「監視する」にチェックを入れて保存してください。") +
-    (l && j.on ? (l.error ? `<b class="bad">${esc(l.error)}</b>(${dtf(l.at)})` : `最後に見た日時 ${dtf(l.at)} ・ コピーした <b class="ok">${n(l.new)}</b> 件 ・ もうある ${n(l.same)} 件${l.old ? ` ・ 日付より古い ${n(l.old)} 件` : ""}${l.wait ? ` ・ 書きかけなどで次の回に見る ${n(l.wait)} 件` : ""}`) : "") +
+  const edit = keep && !$("#wSave").disabled; WT = j; if(!edit){ $("#wOn").checked = j.on; WF = j.folders.map(f => ({...f})); if(!WF.length && j.local) WF = [{folder: "", sub: true, since: ""}]; wRows(); }
+  $("#wOn").disabled = !j.local; $("#wAdd").hidden = $("#wSave").hidden = !j.local; $("#wNow").disabled = !j.on || j.busy; wDirty();
+  $("#wSt").innerHTML = (j.busy ? `<b class="ok">確認しています…</b> ` : j.on ? "" : "監視していません。フォルダを選び、「監視する」にチェックを入れて保存してください。") + (j.last && j.on ? `最後に見た日時 ${dtf(j.last.at)}` : "") +
     (j.on && j.next && !j.busy ? ` ・ 次は ${dtf(j.next)} ごろ` : "") + (j.local ? "" : " ・ 設定はサーバーPCの画面から変えられます");
   clearTimeout(WTM); if(j.busy) WTM = setTimeout(() => wLoad(true), 3000);
 }
 async function wLoad(keep){ try{ wDraw(await api("/api/buyq/watch"), keep); }catch(e){ $("#wSt").textContent = "読み込めませんでした: " + e.message; } }
-["#wOn","#wSub","#wSince"].forEach(s => $(s).onchange = wDirty); $("#wDir").oninput = wDirty;
-$("#wPick").onclick = async () => { const b = $("#wPick"); b.disabled = true; try{ const j = await api("/api/buyq/watch", {pick: 1, initial: $("#wDir").value}); if(j.folder){ $("#wDir").value = j.folder; $("#wOn").checked = true; wDirty(); } }catch(e){ say(e.message, false); } b.disabled = false; };
-$("#wSave").onclick = async () => { try{ const j = await api("/api/buyq/watch", {on: $("#wOn").checked, folder: $("#wDir").value.trim(), sub: $("#wSub").checked, since: $("#wSince").value}); wDraw({...j, busy: j.on}); say(j.on ? "保存しました。今から1回確認します" : "保存しました(監視は止めています)"); }catch(e){ say("保存できませんでした: " + e.message, false); } };
+$("#wOn").onchange = wDirty; $("#wAdd").onclick = () => { WF.push({folder: "", sub: true, since: ""}); wRows(); wDirty(); };
+$("#wSave").onclick = async () => { try{ const j = await api("/api/buyq/watch", {on: $("#wOn").checked, folders: WF}); $("#wSave").disabled = true; wDraw({...j, busy: j.on}); say(j.on ? `保存しました(${j.folders.length} フォルダ)。今から1回確認します` : "保存しました(監視は止めています)"); }catch(e){ say("保存できませんでした: " + e.message, false); } };
 $("#wNow").onclick = async () => { try{ wDraw(await api("/api/buyq/watch", {now: 1}), true); }catch(e){ say(e.message, false); } };
 $("#csvOut").onclick = async () => {
   const st = TAB === "rev" ? "要確認" : $("#fStatus").value, rows = filtered().filter(r => st || !["使わない","単価なし"].includes(r.status)), b = $("#csvOut");
@@ -517,7 +524,7 @@ $("#csvOut").onclick = async () => {
   b.disabled = false; b.textContent = "CSV出力"; };
 wLoad();
 // ---------- 起動
-let t0 = "in"; try{ t0 = localStorage.getItem("buyqTab") || "in"; }catch(e){}
+let t0 = "in"; try{ t0 = localStorage.getItem("buyqTab") || "in"; }catch(e){} if(t0 === "rev") t0 = "all";
 showTab(t0); BOOT = true; load(); f5load();
 // OCR が動いている間は、取り込みの状況だけを軽く見に行く(一覧は終わった時・タブを開いた時に読み直す)
 setInterval(async () => {

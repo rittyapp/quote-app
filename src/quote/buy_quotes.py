@@ -34,7 +34,7 @@ SCOPE_KEYS = ("material", "machining", "heat", "surface")
 FLAG_LABEL = {"customer": "お客様", "welding": "溶接", "assembly": "組立", "purchase": "購入品", "electric": "電機", "design": "設計", "trading": "商社"}      # 範囲(原価の計算に使う4つ)のほかの印
 SCOPE_LABEL = {"material": "材料", "machining": "加工", "heat": "熱処理", "surface": "表面処理"}
 _LOCK = threading.Lock()
-_CACHE: dict = {"sig": None, "rows": []}
+_CACHE: dict = {"sig": None, "rows": [], "dup": {}}
 
 
 # ---------------------------------------------------------------- 文字をそろえる
@@ -150,9 +150,14 @@ def _fix_ocr(r: dict) -> None:
 
 def all_quotes() -> list[dict]:
     """取り込んだ見積 + 【5】の読み取り済み明細(変わった時だけ読み直す)"""
-    sig = tuple(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT))
+    from . import buy5_batch, buy_draw
+    sig = (buy5_batch.files_ver(), *(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT, buy_draw.PAGES)))
     if _CACHE["sig"] != sig:
         mine = _load_store()
+        dup = buy_draw.dup_files({r.get("file") for r in mine if r.get("human_fields")}, buy5_batch.files_now())
+        _CACHE["dup"] = dup
+        if dup:                                                             # 中身が同じ資料の行は、片方だけ使う
+            mine = [r for r in mine if r.get("file") not in dup]
         moved = {r.get("src_name") for r in mine if r.get("src_name")}      # 【5】から取り込んだ資料は、前の読み取り(market)を出さない(2重)
         rows = mine + [r for r in _market_rows() if Path(str(r.get("file") or "")).name not in moved]
         ed, names = _scope_edits(), {}
@@ -937,8 +942,12 @@ def _drawing_rows(have: set) -> list[dict]:
     """図面と見分けたページのうち、単価の行が無い物(手書きの単価など、OCR で明細にならなかった図面)。have = 行がある (資料, ページ)"""
     from . import buy_draw
     from .market import SupplierBook
-    out, book, names = [], None, {}
+    from . import buy5_batch
+    out, book, names, now = [], None, {}, buy5_batch.files_now()
+    all_quotes()
     for k, d in buy_draw.docs().items():
+        if k in _CACHE["dup"] or (now is not None and k not in now):         # 同じ中身の片方・もう無いファイル
+            continue
         ps = [p for p in d.get("d") or [] if (k, p) not in have]
         if not ps:
             continue
@@ -990,7 +999,9 @@ def list_rows() -> list[dict]:
     for r in out:
         f, p = str(r.get("file") or ""), r.get("page") or 1
         r.update(doc_url=doc_url(r), supplier=unicodedata.normalize("NFKC", str(r.get("supplier") or "")) or None, file_label=unicodedata.normalize("NFKC", Path(f).name),
-                 draw=p in ((ds.get(f) or {}).get("d") or ()) or None)
+                 draw=p in ((ds.get(f) or {}).get("d") or ()) or None, pn=(ds.get(f) or {}).get("n") or None)
+        if (r["pn"] or 0) > 1 and r.get("doc_url"):                          # 複数ページの資料は、そのページだけを開く(元のファイルは分けない)
+            r["doc_url"] = r["doc_url"].split("#")[0] + f"&p={p}"
         s = sent.get((f, p))
         if s:
             r["sent"] = {k: s.get(k) for k in ("at", "by", "id")}
@@ -1001,6 +1012,19 @@ def list_rows() -> list[dict]:
     return out
 
 
+def page_counts(now: Optional[set]) -> dict:
+    """ページ単位の数(2026-12-24 ユーザー指示: 複数ページの資料はページごとに1件)。now = 【5】に今あるファイル"""
+    from . import buy_draw
+    rows = view()["rows"]
+    ds, dup = buy_draw.docs(), _CACHE["dup"]
+    ks = set(now if now is not None else ds)
+    n = {k: (ds.get(k) or {}).get("n") or 1 for k in ks}
+    shown = {(r.get("file"), r.get("page") or 1) for r in rows}
+    total = sum(v for k, v in n.items() if k not in dup)
+    return {"docs": sum(k not in dup for k in ks), "pages": total, "shown": len(shown), "rest": max(0, total - len(shown)), "multi": sum(v > 1 for k, v in n.items() if k not in dup), "dup": sum(k in dup for k in ks), "dup_pages": sum(v for k, v in n.items() if k in dup),
+            "wait": sum(k not in ds and k.lower().endswith(".pdf") for k in ks)}
+
+
 _VIEW: dict = {"sig": None, "v": "", "rows": [], "sup": []}
 _VIEW_LOCK = threading.Lock()
 
@@ -1008,10 +1032,10 @@ _VIEW_LOCK = threading.Lock()
 def view() -> dict:
     """画面用の一覧と仕入先。元のファイルが変わっていなければ、前に作った物をそのまま返す(2026-12-24 ユーザー指示)。{"v": 版, "rows", "sup"}"""
     import hashlib
-    from . import buy_draw
+    from . import buy5_batch, buy_draw
     with _VIEW_LOCK:
         known_drawings()
-        sig = (_KNOWN.get("ver"), *(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT, MARKET / "suppliers.csv")), *buy_draw.sig())
+        sig = (_KNOWN.get("ver"), buy5_batch.files_ver(), *(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT, MARKET / "suppliers.csv")), *buy_draw.sig())
         if _VIEW["sig"] != sig:
             rows, sup = list_rows(), supplier_table()
             _VIEW.update(sig=sig, v=hashlib.md5(repr(sig).encode()).hexdigest()[:12], rows=rows, sup=sup)

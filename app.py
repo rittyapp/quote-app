@@ -819,7 +819,7 @@ class H(BaseHTTPRequestHandler):
                 w = bq.view()
                 full = not q.get("jobs_only") and q.get("v") != w["v"]
                 return self._send(200, {"v": w["v"], "rows": w["rows"] if full else None, "suppliers": w["sup"] if full else None, "looking": buy_draw.RUN["left"],
-                                        "count": {"rev": sum(r["status"] == "要確認" for r in w["rows"]), "all": len(w["rows"]), "sup": len(w["sup"])}, "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
+                                        "count": {"rev": sum(r["status"] == "要確認" for r in w["rows"]), "all": len({(r.get("file"), r.get("page") or 1) for r in w["rows"]}), "sup": len(w["sup"])}, "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
                                         "queue": {"wait": sum(1 for j in _BUYQ_JOBS if j["status"] == "待ち"), "running": sum(1 for j in _BUYQ_JOBS if j["status"] == "OCR中"),
                                                   "done": sum(1 for j in _BUYQ_JOBS if j["status"] == "済み"), "fail": sum(1 for j in _BUYQ_JOBS if j["status"] == "読めませんでした")}})
             if u.path == "/api/buyq/suppliers.xlsx":    # 仕入先の画面を Excel に(2026-12-23)
@@ -841,6 +841,14 @@ class H(BaseHTTPRequestHandler):
                 src = (BUY_PDF / rel).resolve()
                 if BUY_PDF.resolve() not in src.parents or not src.is_file():
                     return self._send(404, {"error": "資料が見つかりません"})
+                if q.get("p") and src.suffix.lower() == ".pdf":              # 複数ページの資料の1ページだけ(2026-12-24)
+                    import fitz
+                    from quote.pdf_lock import PDF
+                    with PDF, fitz.open(src) as d, fitz.open() as one:
+                        n = min(max(int(q["p"]), 1), d.page_count) - 1
+                        one.insert_pdf(d, from_page=n, to_page=n)
+                        data = one.tobytes()
+                    return self._send(200, data, "application/pdf")
                 return self._send(200, src.read_bytes(), mimetypes.guess_type(src.name)[0] or "application/octet-stream")
             if u.path in ("/accounts", "/accounts.html"):   # 解析AIのアカウント設定(トレイから。2026-12-09)
                 return self._send(200, (ROOT / "app" / "accounts.html").read_bytes(), "text/html; charset=utf-8")

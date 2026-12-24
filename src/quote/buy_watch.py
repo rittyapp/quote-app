@@ -24,15 +24,21 @@ KINDS = (".pdf", ".tif", ".tiff")
 AUTO_MAX = 30                                   # これ以下なら、夜を待たずにすぐ読む
 _LOCK = threading.Lock()
 _WAKE = threading.Event()
-_S: dict = {"busy": False, "seen": None, "fail": 0, "next": None}
-_DEF = {"on": False, "folder": "", "sub": True, "since": "", "last": None}
+_S: dict = {"busy": False, "seen": None, "fail": {}, "next": None}
+_DEF: dict = {"on": False, "folders": [], "last": None}
+MAX_FOLDERS = 20
 
 
 def conf() -> dict:
+    """{"on", "folders": [{"folder", "sub", "since"}], "last"}"""
     try:
-        return {**_DEF, **json.loads(CONF.read_text(encoding="utf-8"))}
+        c = {**_DEF, **json.loads(CONF.read_text(encoding="utf-8"))}
     except (OSError, ValueError):
-        return dict(_DEF)
+        return {**_DEF, "folders": []}
+    old = c.pop("folder", None), bool(c.pop("sub", True)), c.pop("since", "") or ""        # 前の版は1つだけだった
+    if old[0] and not c["folders"]:
+        c.update(folders=[dict(zip(("folder", "sub", "since"), old))], last=None)
+    return c
 
 
 def _save(c: dict) -> None:
@@ -58,14 +64,25 @@ def check(folder: str) -> Path:
 
 def set_conf(b: dict) -> dict:
     c = conf()
-    on = bool(b.get("on", c["on"]))
-    folder = str(b.get("folder", c["folder"]) or "").strip().strip('"')
-    if on:
-        check(folder)
-    since = str(b.get("since", c["since"]) or "")
-    if since:
-        datetime.strptime(since, "%Y-%m-%d")
-    c.update(on=on, folder=folder, sub=bool(b.get("sub", c["sub"])), since=since)
+    on, fs, seen = bool(b.get("on", c["on"])), [], set()
+    for x in b.get("folders", c["folders"]):
+        f = str(x.get("folder") or "").strip().strip('"')
+        if not f or os.path.normcase(os.path.normpath(f)) in seen:              # 空の行・同じフォルダは1つに
+            continue
+        seen.add(os.path.normcase(os.path.normpath(f)))
+        since = str(x.get("since") or "")
+        if since:
+            datetime.strptime(since, "%Y-%m-%d")
+        if on:
+            check(f)
+        fs.append({"folder": f, "sub": bool(x.get("sub", True)), "since": since})
+    if len(fs) > MAX_FOLDERS:
+        raise ValueError(f"登録できるフォルダは {MAX_FOLDERS} 個までです")
+    if on and not fs:
+        raise ValueError("フォルダを1つ以上入れてください")
+    if [f["folder"] for f in fs] != [f["folder"] for f in c["folders"]]:
+        c["last"] = None
+    c.update(on=on, folders=fs)
     _save(c)
     if on:
         now()
@@ -114,10 +131,9 @@ def _walk(d: Path, deep: bool) -> list:
     return out
 
 
-def run_once(at: Optional[float] = None) -> dict:
-    """1回分。{"new": コピーした数, "same": もうあった数, "old": 指定の日より古い数, "wait": 書きかけの数}"""
+def run_once(c: dict, at: Optional[float] = None) -> dict:
+    """1つのフォルダの1回分。c = {"folder", "sub", "since"}。{"new": コピーした数, "same": もうあった数, "old": 指定の日より古い数, "wait": 書きかけの数}"""
     from . import buy5_batch as b5
-    c = conf()
     src = check(c["folder"])
     at = at or time.time()
     seen, r = _seen(), {"new": 0, "same": 0, "old": 0, "wait": 0, "total": 0}
@@ -205,22 +221,27 @@ def tick() -> None:
         c = conf()
         if not c["on"]:
             return
-        _S["busy"] = True
+        _S["busy"], out = True, []
         try:
-            r = run_once()
-            _S["fail"] = 0
-            if r["new"]:
-                print(f"監視しているフォルダから、新しい資料を {r['new']} 件コピーしました")
-                _after(r["new"])
-        except Exception as ex:  # noqa: BLE001
-            _S["fail"] += 1
-            r = {"error": str(ex) if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}"}
-            if _S["fail"] == 2:                                          # 1回だけの通信切れでは出さない。続いた時に1回だけ
-                print(f"監視しているフォルダを読めません(人の確認が必要): {r['error']}")
+            for x in c["folders"]:                                       # 1つが開けなくても、ほかは続ける
+                f = x["folder"]
+                try:
+                    r = run_once(x)
+                    _S["fail"].pop(f, None)
+                except Exception as ex:  # noqa: BLE001
+                    r = {"error": str(ex) if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}"}
+                    _S["fail"][f] = _S["fail"].get(f, 0) + 1
+                    if _S["fail"][f] == 2:                               # 1回だけの通信切れでは出さない。続いた時に1回だけ
+                        print(f"監視しているフォルダを読めません(人の確認が必要): {r['error']}")
+                out.append({"folder": f, **r})
+            n = sum(r.get("new", 0) for r in out)
+            if n:
+                print(f"監視しているフォルダから、新しい資料を {n} 件コピーしました")
+                _after(n)
         finally:
             _S["busy"] = False
         c = conf()                                                       # 見ている間に設定が変わっていても消さない
-        c["last"] = {**r, "at": datetime.now().isoformat(timespec="seconds")}
+        c["last"] = {"at": datetime.now().isoformat(timespec="seconds"), "folders": out}
         _save(c)
 
 

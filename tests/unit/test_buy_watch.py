@@ -29,11 +29,11 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(bq, "BUY", buy)
     monkeypatch.setattr(bq, "STORE", db / "q"); monkeypatch.setattr(bq, "PROGRESS", db / "p"); monkeypatch.setattr(b5, "STATE", db / "st")
     monkeypatch.setattr(bw, "CONF", db / "w.json"); monkeypatch.setattr(bw, "SEEN", db / "w.jsonl")
-    bw._S.update(seen=None, fail=0)
+    bw._S.update(seen=None, fail={})
     b5._RUN["loaded"] = False
     b5._SCAN.update(at=0.0, full=0.0, v=None)
     b5._S.update(state="off", night=False, at=None, by="", retry_from="")
-    bw._save({**bw._DEF, "on": True, "folder": str(src)})
+    bw._save({"on": True, "folder": str(src), "sub": True, "since": "", "last": None})      # 前の版の設定(1つだけ)も読める
     yield src, buy
     b5._SCAN.update(at=0.0, full=0.0, v=None)
 
@@ -47,27 +47,27 @@ def test_copies_only_new(env):
     pdf(buy / "a.pdf", b"AAA"); pdf(buy / "取込済" / "x" / "moved.pdf", b"MMM")
     pdf(src / "a.pdf", b"AAA"); pdf(src / "b.pdf", b"BBB"); pdf(src / "sub" / "c.pdf", b"CCCC"); pdf(src / "renamed.pdf", b"MMM")      # renamed = 取込済 と同じ中身
     pdf(src / "b copy.pdf", b"BBB"); pdf(src / "now.pdf", b"N", time.time()); (src / "half.pdf").write_bytes(b"%PDF-1 xx"); os.utime(src / "half.pdf", (OLD, OLD)); (src / "memo.txt").write_text("x")
-    r = bw.run_once()
+    r = bw.run_once(bw.conf()["folders"][0])
     assert names(buy) == ["a.pdf", "b.pdf", "c.pdf"] or names(buy) == ["a.pdf", "b copy.pdf", "c.pdf"]
     assert (r["new"], r["same"], r["wait"]) == (2, 3, 2) and len(names(src)) == 7                       # 元は変えない
     assert abs((buy / "c.pdf").stat().st_mtime - OLD) < 2
     (buy / "c.pdf").unlink()
     bw._S["seen"] = None                                                                              # 起動し直しても
-    assert bw.run_once()["new"] == 0 and "c.pdf" not in names(buy)                                    # 【5】から消した物は、もう入らない
+    assert bw.run_once(bw.conf()["folders"][0])["new"] == 0 and "c.pdf" not in names(buy)                                    # 【5】から消した物は、もう入らない
     pdf(src / "a.pdf", b"AAA-2", OLD + 5)
-    assert bw.run_once()["new"] == 1 and "a_2.pdf" in names(buy)                                       # 同じ名前で中身が違う
+    assert bw.run_once(bw.conf()["folders"][0])["new"] == 1 and "a_2.pdf" in names(buy)                                       # 同じ名前で中身が違う
 
 
 def test_since_and_bad_folder(env, tmp_path):
     src, buy = env
     pdf(src / "x-20240101000000000.pdf", b"1"); pdf(src / "x-20261201000000000.pdf", b"22")
-    bw.set_conf({"since": "2026-01-01"})
-    assert bw.run_once()["old"] == 1 and names(buy) == ["x-20261201000000000.pdf"]
-    bw.set_conf({"since": ""})
-    assert bw.run_once()["new"] == 1
+    bw.set_conf({"folders": [{"folder": str(src), "since": "2026-01-01"}]})
+    assert bw.run_once(bw.conf()["folders"][0])["old"] == 1 and names(buy) == ["x-20261201000000000.pdf"]
+    bw.set_conf({"folders": [{"folder": str(src)}]})
+    assert bw.run_once(bw.conf()["folders"][0])["new"] == 1
     for bad in ("", str(tmp_path / "none"), str(buy), str(buy.parent), str(buy / "取込")):
         with pytest.raises(ValueError):
-            bw.set_conf({"on": True, "folder": bad})
+            bw.set_conf({"on": True, "folders": [{"folder": bad}]})
 
 
 def test_reads_soon_but_respects_pause(env, monkeypatch):
@@ -77,11 +77,25 @@ def test_reads_soon_but_respects_pause(env, monkeypatch):
     pdf(src / "n.pdf", b"9")
     b5._set(state="pause", by="pc")
     bw.tick()
-    assert b5._load()["state"] == "pause" and bw.conf()["last"]["new"] == 1                            # 人が中断した時は、そのまま
+    assert b5._load()["state"] == "pause" and bw.conf()["last"]["folders"][0]["new"] == 1                            # 人が中断した時は、そのまま
     b5._set(state="pause", by="朝になったので自動で中断")
     pdf(src / "m.pdf", b"88")
     bw.tick()
     assert b5._load()["state"] == "run"
+
+
+def test_many_folders(env, tmp_path, monkeypatch):
+    from quote import buy_draw
+    src, buy = env
+    monkeypatch.setattr(buy_draw, "wake", lambda: None)
+    b, c = tmp_path / "scan", tmp_path / "gone"
+    pdf(src / "a.pdf", b"A"); pdf(b / "b.pdf", b"BB"); pdf(b / "a2.pdf", b"A"); c.mkdir()
+    v = bw.set_conf({"on": True, "folders": [{"folder": str(src)}, {"folder": str(c)}, {"folder": str(b)}, {"folder": str(b) + "/"}, {"folder": " "}]})
+    assert [f["folder"] for f in v["folders"]] == [str(src), str(c), str(b)]                          # 同じフォルダ・空の行は入らない
+    c.rmdir()
+    bw.tick()
+    r = bw.conf()["last"]["folders"]
+    assert (r[0]["new"], r[2]["new"], r[2]["same"]) == (1, 1, 1) and "開けません" in r[1]["error"] and names(buy) == ["a.pdf", "b.pdf"]      # 1つが開けなくても続ける
 
 
 def test_csv(monkeypatch):
