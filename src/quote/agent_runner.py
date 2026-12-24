@@ -23,7 +23,7 @@ from typing import Optional
 
 import yaml
 
-from . import ai_names, ai_order, ai_setup, ai_usage
+from . import ai_names, ai_order, ai_setup, ai_usage, ai_window
 from .paths import BASE, CONFIG, DATA, LOGS, WORK
 
 CFG = CONFIG / "agent.yaml"
@@ -462,7 +462,7 @@ def _oc_evidence(since) -> str:
 def _quota_hit(text: str) -> Optional[str]:
     """無料枠・使用量の上限に当たったら、その行を返す"""
     import re as _re
-    m = _re.search(r"[^\n]*(?:usage exceeded|subscribe to go|rate limit exceeded|quota exceeded|quota reached|too many requests|resource_exhausted|exhausted your capacity|usage limit reached|limit reached|hit your limit|hit your usage limit|credit balance is too low)[^\n]*", text or "", _re.I)
+    m = _re.search(r"[^\n]*(?:usage exceeded|subscribe to go|rate limit exceeded|quota exceeded|quota reached|too many requests|resource_exhausted|exhausted your capacity|usage limit reached|limit reached|(?:hit|reached) your [\w' ]{0,30}limit|hit your limit|credit balance is too low)[^\n]*", text or "", _re.I)
     return m.group(0).strip()[:400] if m else None
 
 
@@ -892,7 +892,8 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
         if not k:
             return {"started": False, "message": "自動で使う解析AIがありません(常駐モニターの「解析AI → AIの優先順位とアカウント」で「自動」のAIを決めるか、休み中のAIが戻るのを待ってください)"}
         _STATE["alt"] = None if k == "opencode" else k
-        engine = None if k == "opencode" else "low"
+        w = ai_window.now()
+        engine = None if k == "opencode" else w["level"] if w and w["key"] == k else "low"
     # engine: None = OpenCode / "low" "medium" = Claude(Sonnet)で代わりに(人がターミナルで選んだ時だけ。2026-11-11)
     exe = find_claude(cfg) if engine else find_command(cfg)
     if not exe:
@@ -903,7 +904,8 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
     if engine:
         an, nm = _alt(cfg), _alt_label(cfg)
         lim = int((cfg.get(an) or {}).get("daily_runs") or 0)
-        if lim and alt_used_today(an) >= lim:
+        booked = (ai_window.now() or {}).get("key") == an          # 時間を決めた解析: 1日の回数に数えない・上限で止めない
+        if lim and not booked and alt_used_today(an) >= lim:
             _STATE["engine"] = None
             _STATE["alt"] = None
             if an == "gemini":
@@ -912,7 +914,9 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             return start(reason, pages, _tried)
         if an == "gemini":
             _gem_cost_say("解析AI料金: Gemini を起動します。ここまで")
-        _alt_count(an)
+        if not booked:
+            _alt_count(an)
+        nth = "時間指定" if booked else f"今日 {alt_used_today(an)}回目"
     with _LOCK:
         if _STATE["proc"] and _STATE["proc"].poll() is None:
             return {"started": False, "message": "読み取りAIは作業中です(終わってから)", "running": True}
@@ -1002,7 +1006,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             return {"started": False, "message": f"起動できませんでした: {ex}"}
         run = {"started_at": now.isoformat(timespec="seconds"), "reason": reason, "pages": pages or [],
                "command": (" ".join(args[:-1]) + " <依頼>") if isinstance(args, list) else ("chcp 65001 & " + (_alt(cfg) if engine else "opencode") + " … <依頼>"),
-               "model": ((f"Gemini {(cfg.get('gemini') or {}).get('model') or '(既定)'}(今日 {gemini_used_today()}回目)" if _alt(cfg) == "gemini" else f"ChatGPT {(cfg.get('chatgpt') or {}).get('model') or '(既定)'}(今日 {alt_used_today('chatgpt')}回目)" if _alt(cfg) == "chatgpt" else f"Claude {(cfg.get('claude') or {}).get('model') or 'sonnet'}(考える深さ {engine}・今日 {alt_used_today('claude')}回目)") if engine else (cfg.get("model") or "(OpenCode の設定のまま)")), "engine": _alt(cfg) if engine else "opencode", "gem_model": ((cfg.get("gemini") or {}).get("model") or "(既定)") if engine and _alt(cfg) == "gemini" else None, "prompt_file": prompt_file.relative_to(DATA).as_posix(),
+               "model": ((f"Gemini {(cfg.get('gemini') or {}).get('model') or '(既定)'}({nth})" if _alt(cfg) == "gemini" else f"ChatGPT {(cfg.get('chatgpt') or {}).get('model') or '(既定)'}({nth})" if _alt(cfg) == "chatgpt" else f"Claude {(cfg.get('claude') or {}).get('model') or 'sonnet'}(考える深さ {engine}・{nth})") if engine else (cfg.get("model") or "(OpenCode の設定のまま)")), "engine": _alt(cfg) if engine else "opencode", "gem_model": ((cfg.get("gemini") or {}).get("model") or "(既定)") if engine and _alt(cfg) == "gemini" else None, "prompt_file": prompt_file.relative_to(DATA).as_posix(),
                "log": log.relative_to(DATA).as_posix(), "pid": proc.pid}
         _STATE.update(proc=proc, run=run, restored=False)
     _write_run({**run, "event": "start"})
@@ -1182,7 +1186,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             clock.done(done_now, max(clock.t, datetime.fromisoformat(run["ended_at"]).timestamp()))
             ai_usage.record({**run, "page_times": clock.times, "lag_min": round(clock.lag / 60, 1), "quota_text": run.get("quota_text") or _log_quota(run.get("log"))}, done_now, str(ai_dir(cfg)))
             if run.get("wasted"):                    # 同じ止まり方をくり返さないように、このAIは休ませる
-                ai_order.rest(run.get("engine") or "opencode", time.time() + _probe_sec(), run["stopped"])
+                ai_order.rest(run.get("engine") or "opencode", _back_at(run.get("engine")), run["stopped"])
             hold = ai_usage.held()
             left = [pg for pg in left if pg not in hold]
             gem_q = None
@@ -1192,11 +1196,11 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             if eng_nm:                              # 終わった時のログに枠切れ・上限の文言があれば、読めたページがあってもすぐ OpenCode へ(2026-11-26。Claude も 2026-12-09)
                 gem_q = _log_quota(run.get("log")) or run.get("quota_text")
             if eng_nm and (gem_q or (not done_now and pages)) \
-                    and not str(run.get("stopped") or "").startswith("ボタン"):
+                    and not str(run.get("stopped") or "").startswith(("ボタン", "時間指定")):
                 if run.get("engine") == "gemini":
                     _gem_rest(gem_q)
                 else:
-                    ai_order.rest(run["engine"], time.time() + _probe_sec(), gem_q or "1ページも読めずに終わった")
+                    ai_order.rest(run["engine"], _back_at(run["engine"], gem_q), gem_q or "1ページも読めずに終わった")
                 _STATE["engine"] = None                                   # ボタンで選んだ分はここまで。続きは優先順位の次のAI
                 _STATE["alt"] = None
                 print(f"解析AI: {eng_nm} が{'上限・枠切れ・残高切れ' if gem_q else '1ページも読めずに終わった'}ので、優先順位の次のAIで続けます" + (f"({gem_q})" if gem_q else ""))
@@ -1213,7 +1217,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                     print("解析AI: 1分後に、もう一度だけ頼みます")
                     _later(60, lambda: start("時間がかかり過ぎたため出し直し", left))
                 else:
-                    ai_order.rest(run.get("engine") or "opencode", time.time() + _probe_sec(), run["stopped"])
+                    ai_order.rest(run.get("engine") or "opencode", _back_at(run.get("engine")), run["stopped"])
                     _STATE["engine"] = _STATE["alt"] = None
                     ask_claude("2回続けて時間がかかり過ぎました")
             elif left and run.get("stall_killed") and cfg.get("auto_continue", True):   # 5分無反応で止めた → 1ページも進んでいなくても出し直す(ユーザー指示 2026-10-29)
@@ -1407,6 +1411,16 @@ def _probe_sec() -> float:
         return 900.0
 
 
+def _back_at(key: Optional[str], quota: Optional[str] = None) -> float:
+    """休ませたAIを、いつ順番に戻すか: 上限の文言に戻る時刻があればその時刻。無ければ probe_min 後(予約の時間の中は15分後)"""
+    t = ai_window.reset_at(quota or "")
+    if t:
+        print(f"解析AI: {ai_order.LABEL.get(key or 'opencode', '')} の上限が戻るのは {datetime.fromtimestamp(t):%m/%d %H:%M} ごろです")
+        return t
+    w = ai_window.now()
+    return time.time() + (min(900.0, _probe_sec()) if w and w["key"] == key else _probe_sec())
+
+
 def _probe_ok() -> bool:
     """止まっている間、probe_min(既定15分)に1回だけ裏で check_token(OpenCode に1行だけ聞く)。返事が来ていれば True(使うと False に戻す)。
     「本日の解析枚数制限」と書いて何時間も止まったままになるのを防ぐ(2026-11-19)"""
@@ -1494,7 +1508,7 @@ def adopt() -> Optional[dict]:
             rest = [pg for pg in todo if pg not in hold]
             if quota or (end.get("pages") and not done_now):
                 if last["engine"] != "gemini":
-                    ai_order.rest(last["engine"], time.time() + _probe_sec(), quota or "1ページも読めずに終わった")
+                    ai_order.rest(last["engine"], _back_at(last["engine"], quota), quota or "1ページも読めずに終わった")
                 _STATE["engine"] = _STATE["alt"] = None
                 print("解析AI: 選んだAIが上限・枠切れか、1ページも読めずに終わったので、優先順位の次のAIで続けます")
             elif not rest:
@@ -1622,11 +1636,11 @@ def _logged_in(key: str) -> bool:
     return True
 
 
-def _ready(key: str, cfg: dict) -> bool:
+def _ready(key: str, cfg: dict, limit: bool = True) -> bool:
     """そのAIを今 使えるか(コマンドがある・ログイン済み・1日の上限の前)"""
     if key == "opencode":
         return bool(find_command(cfg))
-    lim = int((cfg.get(key) or {}).get("daily_runs") or 0)
+    lim = int((cfg.get(key) or {}).get("daily_runs") or 0) if limit else 0
     if key == "gemini" and time.time() < _gem_off_until():
         return False
     if key == "gemini":                            # 有料: 今月の目安を超えたら、自動では使わない(ボタンでは使える)
@@ -1639,6 +1653,9 @@ def _ready(key: str, cfg: dict) -> bool:
 def next_ai(cfg: Optional[dict] = None) -> Optional[str]:
     """次に自動で使うAI(優先順位と動作から。2026-12-22 ユーザー指示)。使える物が無ければ None"""
     cfg = cfg or config()
+    w = ai_window.now()                            # 時間を決めた解析の間は、選んだAIが先(「ボタンを押した時だけ」・1日の上限があっても)
+    if w and ai_order.load(cfg)["mode"][w["key"]] != "off" and not ai_order.rest_until(w["key"]) and _ready(w["key"], cfg, False):
+        return w["key"]
     return ai_order.pick(lambda k: _ready(k, cfg), cfg)
 
 
@@ -2057,7 +2074,7 @@ def order_view() -> dict:
     st = status(lite=True)
     run = st.get("last") or {}
     gc = gem_cost_summary() if (cfg.get("gemini") or {}).get("command") else None
-    return {"rows": rows, "next": next_ai(cfg), "todo": st.get("todo_left"),
+    return {"window": ai_window.view(), "rows": rows, "next": next_ai(cfg), "todo": st.get("todo_left"),
             "running": {"label": ai_order.LABEL.get(run.get("engine") or "opencode"), "model": run.get("model"), "since": str(run.get("started_at") or "")[11:16],
                         "progress": st.get("progress")} if st.get("running") else None,
             "num": {"batch_pages": int(cfg.get("batch_pages") or 0), "probe_min": round(_probe_sec() / 60), "budget_usd": float((cfg.get("gemini") or {}).get("budget_usd") or 0)},

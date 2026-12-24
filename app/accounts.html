@@ -30,6 +30,7 @@ a{color:#8fb4ff}
 #ordNow button{font:inherit;color:#fff;background:#b42318;border:0;border-radius:6px;padding:5px 16px;cursor:pointer;font-weight:700}
 .nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 18px;border-top:1px solid var(--line);padding:12px 0} .nums label{display:flex;flex-direction:column;gap:4px;font-weight:700;min-width:0} .nums small{font-weight:400;color:var(--sub)}
 .nums select{font:inherit;font-weight:400;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:4px 6px;width:100%;min-width:0} .nums span{font-weight:400}
+.wf{display:flex;gap:10px 14px;align-items:flex-end;flex-wrap:wrap;margin-top:10px} .wf label{display:flex;flex-direction:column;gap:4px;font-weight:700} .wf>b{padding-bottom:6px} .wf input,.wf select{font:inherit;font-weight:400;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;color-scheme:dark}
 .ord select{padding:6px 8px} .ord button.lk{font-size:12px;padding:2px 8px}
 </style></head>
 <body><main>
@@ -76,6 +77,13 @@ a{color:#8fb4ff}
 <label>止まった時に休む時間<span><input type="number" data-num="probe_min" min="5" max="720"> 分</span><small>トークンが戻る時刻が分からない時だけ使います</small></label>
 <label>Gemini の今月の目安<span><input type="number" data-num="budget_usd" min="0" max="1000" step="0.5"> ドル</span><small id="costNote"></small></label></div>
 <div class="sub">自動で使うと、図面がそのAIの会社へ送られます。Gemini は有料のAPIキーで動くので料金がかかります。今月の目安を超えると、自動では使いません(0 = 目安なし)。</div></div>
+<div class="card" id="win"><h2>時間を決めて解析 <span class="tag" id="winTag"></span></h2>
+<div class="sub">決めた時間の間、選んだAIが読み取り待ちの図面を読み続けます。その間は「ボタンを押した時だけ」や1日の上限の回数があっても動きます。終わりの時刻に止めます(上の動作が「自動で使う」のAIは、その後も動きます)。</div>
+<div class="wf"><label>始まり<input type="datetime-local" id="winFrom"></label><b>〜</b><label>終わり<input type="datetime-local" id="winTo"></label>
+<label>使うAI<select id="winKey"></select></label><label id="winLvBox">考える深さ<select id="winLv"><option value="low">低(速い・トークンが少ない)</option><option value="medium">中(遅い・トークンが多い)</option></select></label></div>
+<button class="btn" id="winSave">予約する</button> <button class="btn" id="winDel" style="background:#555" hidden>予約を取り消す</button>
+<div id="winNow" style="margin-top:8px"></div><div id="winMsg" style="font-weight:700;min-height:1.6em" role="status"></div>
+<div class="sub">・サーバーPCの電源とこのアプリは、つけたままにしてください(スリープすると動きません)。<br>・Claude は1週間の分とは別に、5時間ごとの上限もあります。当たると戻る時刻まで待ち、その間は上の「自動」のAIが読みます。<br>・Claude で追加の従量料金を使う設定にしていると、上限を超えた分に料金がかかります。</div></div>
 <div class="card" id="ocr"><h2>下読み(アプリの OCR) <span class="tag" id="ocrTag"></span></h2>
 <div class="sub">AIより先に、表題欄の図番と材質だけを読んで一覧に出します。トークンは使いません。寸法・穴・公差は読めないので、AIの代わりに解析を終わらせることはできません。</div>
 <label style="display:inline-flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ocrOn"> 使う</label><div class="sub" id="ocrSt"></div></div>
@@ -137,12 +145,38 @@ function ordShow(o){
   ms.onchange = () => ordSave({model: ms.value}, "モデルを変えました(次に始める解析から)");
   document.getElementById("modelNote").textContent = ((o.models.find(m => m.id === o.model) || {}).note || "") + "。" + (o.model_auto ? "今は、学習に使われないモデルをアプリが自動で選んでいます" : "人が選んだモデルで固定しています");
   document.getElementById("costNote").textContent = o.cost ? `見込み: 今日 ${o.cost.today} ・ 今月 ${o.cost.month}` : "";
+  winShow(o);
   const p = o.preread_state || {}, on = document.getElementById("ocrOn"), tg = document.getElementById("ocrTag"), has = (p.parts || []).length, l = p.last;
   on.checked = !!o.preread; on.disabled = !LOCAL; on.onchange = () => ordSave({preread: on.checked}, on.checked ? "下読みを使います" : "下読みを止めました");
   tg.className = "tag " + (!has ? "bad" : o.preread ? "ok" : ""); tg.textContent = !has ? "部品が入っていません" : o.preread ? "使用中" : "止めています";
   document.getElementById("ocrSt").textContent = !has ? "サーバーPCで 自動見積もりアプリサーバー初期設定.bat を実行すると、OCR の部品が入ります。"
     : l ? `最後に読んだ図面: ${l.id} 図番 ${l.dno || "読めず"} ・ 材質 ${l.mat || "読めず"}(${String(l.at || "").replace("T", " ")})${l.error ? " " + l.error : ""}` : "起動してからは、まだ読んでいません(新しい図面が入ると読みます)。";
 }
+/* 時間を決めて解析(2026-12-24)。入力の途中は書き換えない */
+let WIN = "";
+function winShow(o){
+  const g = id => document.getElementById(id), w = o.window || {}, live = ["wait","on","last"].includes(w.state), p2 = n => String(n).padStart(2, "0");
+  const loc = d => `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`, jp = s => String(s).replace(/^(\d+)-(\d+)-(\d+)T/, "$1年$2月$3日 ");
+  const sig = JSON.stringify([w.key, w.level, w.from, w.to, live, o.rows.map(x => x.key + x.mode)]);
+  if(sig !== WIN){ WIN = sig;
+    const a = new Date(); a.setHours(24, 0, 0, 0); const b = new Date(a); b.setHours(5);
+    g("winKey").innerHTML = o.rows.map(x => `<option value="${x.key}" ${x.mode === "off" ? "disabled" : ""}>${esc(x.label)}${x.mode === "off" ? "(使わない)" : ""}</option>`).join("");
+    g("winKey").value = w.key || "claude"; g("winLv").value = w.level || "low"; g("winFrom").value = live ? w.from : loc(a); g("winTo").value = live ? w.to : loc(b); }
+  g("winLvBox").hidden = g("winKey").value !== "claude"; g("winKey").onchange = () => g("winLvBox").hidden = g("winKey").value !== "claude";
+  ["winFrom","winTo","winKey","winLv","winSave","winDel"].forEach(i => g(i).disabled = !LOCAL);
+  g("winTag").className = "tag " + (live ? "ok" : ""); g("winTag").textContent = {wait: "予約中", on: "実行中", last: "まもなく終わり"}[w.state] || "予約なし";
+  g("winSave").textContent = live ? "予約を変える" : "予約する"; g("winDel").hidden = !live;
+  const n = w.state && w.state !== "wait" ? ` ・ ${esc(w.label)} で <b>${w.pages}</b> 枚(${w.runs}回)・トークン ${Math.round(w.new / 1000) / 10}万` : "";
+  g("winNow").innerHTML = !w.state ? "" : `${live ? "予約" : "前回"}: ${esc(w.label)} ・ ${jp(w.from)} 〜 ${jp(w.to)}${n}` + (live ? ` ・ 読み取り待ち <b>${o.todo ?? "?"}</b> ページ` : "");
+}
+async function winPost(v, ok){
+  const m = document.getElementById("winMsg");
+  try{ const r = await fetch("/api/ai/order", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({window: v})}), j = await r.json();
+    if(!r.ok) throw new Error(j.error || r.status); WIN = ""; ordShow(j.order); m.className = "ok"; m.textContent = ok; }
+  catch(e){ m.className = "bad"; m.textContent = "保存できませんでした: " + e.message; }
+}
+document.getElementById("winSave").onclick = () => { const v = i => document.getElementById(i).value; winPost({key: v("winKey"), level: v("winLv"), from: v("winFrom"), to: v("winTo")}, "予約しました"); };
+document.getElementById("winDel").onclick = () => winPost(null, "予約を取り消しました(動いている解析は、その回で終わります)");
 async function ordSave(b, ok){
   const m = document.getElementById("ordMsg");
   try{ const r = await fetch("/api/ai/order", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(b)}), j = await r.json();

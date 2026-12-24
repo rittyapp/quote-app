@@ -1527,6 +1527,13 @@ class H(BaseHTTPRequestHandler):
                     print(f"解析AI: OpenCode のモデルを {b['model']} にしました(次に始める解析から)")
             except ValueError as ex:
                 return self._send(400, {"error": str(ex)})
+            if "window" in b:                                 # 時間を決めて解析(予約・取り消し。2026-12-24)
+                from quote import ai_window as _aw
+                w = b["window"]
+                try:
+                    _aw.save(str(w.get("key") or ""), str(w.get("from") or ""), str(w.get("to") or ""), str(w.get("level") or "")) if isinstance(w, dict) else _aw.cancel()
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
             if b.get("wake") in _ao.KEYS:
                 _ar.wake(b["wake"])
             return self._send(200, {"order": _ar.order_view()})
@@ -2727,6 +2734,8 @@ def main(open_browser: bool = True) -> None:
     except Exception as ex:  # noqa: BLE001
         print(f"再起動前の解析AIの確認でエラー: {ex}")
     from quote import agent_runner as _ar0
+    from quote import ai_window as _aw0
+    threading.Thread(target=_aw0.loop, daemon=True).start()              # 時間を決めて解析(2026-12-24)
     threading.Thread(target=_ar0.usage_start, daemon=True).start()       # 使ったトークンの記録(2026-12-24)
     threading.Thread(target=_ar0.check_token_on_start, daemon=True).start()
     from quote import model_watch as _mw                 # OpenCode の無料モデルの一覧を1日1回確かめる(2026-11-19)
