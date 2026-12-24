@@ -169,6 +169,18 @@ def _todo(sup: str, tries: dict) -> list:
     return out
 
 
+def refresh(rec: dict) -> None:
+    """一覧に出す控え(estimate の quote_options)にも番号を入れる。値段は変わらないので、計算はやり直さない(2026-12-24)"""
+    from .estimate import material_quote_options
+    m = (rec.get("estimate") or {}).get("material")
+    if not isinstance(m, dict) or not m.get("quote_options"):
+        return
+    nos = {o["supplier"]: o.get("web_no") for o in material_quote_options(rec)}
+    for o in m["quote_options"]:
+        if nos.get(o.get("supplier")):
+            o["web_no"] = nos[o["supplier"]]
+
+
 def _put(p, sup: str, k: str, at: str, no: str, lock) -> bool:
     from . import store
     with lock:
@@ -178,6 +190,7 @@ def _put(p, sup: str, k: str, at: str, no: str, lock) -> bool:
         if not it or it.get("at") != at or it.get("web_no"):              # さがしている間に取り直した
             return False
         it["web_no"] = no
+        refresh(rec)
         st = q.stat()
         store.save(q, rec)
         store.keep_mtime(q, st)                                           # 図面の「更新」ではない

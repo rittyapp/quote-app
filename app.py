@@ -2619,7 +2619,7 @@ def main(open_browser: bool = True) -> None:
     except Exception as ex:  # noqa: BLE001
         print(f"再起動前の解析AIの確認でエラー: {ex}")
     from quote import agent_runner as _ar0
-    threading.Thread(target=_ar0.check_token, daemon=True).start()
+    threading.Thread(target=_ar0.check_token_on_start, daemon=True).start()
     from quote import model_watch as _mw                 # OpenCode の無料モデルの一覧を1日1回確かめる(2026-11-19)
     threading.Thread(target=_mw.loop, daemon=True).start()
     threading.Thread(target=_ar0.console_loop, daemon=True).start()   # ターミナルの入力を受ける(OpenCode が止まった時に「Claudeに処理させますか?」の答え。2026-11-11)    # 起動時に解析AIのトークンがあるかを1回だけ確かめてターミナルに出す(2026-11-04)

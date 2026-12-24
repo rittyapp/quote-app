@@ -34,7 +34,7 @@ def test_cost_is_the_sum():
     assert len(m["parts"]) == 3 and m["yen_per_piece"] == pytest.approx(sum(x["yen"] * x["qty"] for x in m["parts"]), abs=2)
     r = _rec()
     c = multi.cond_shinx(r, r["materials"][0])
-    assert c["ok"] and c["size"] == [10.0, 100.0, 100.0]                  # ステンレスのフランジは、外接する四角の板で
+    assert c["ok"] and c["size"] == [13.0, 103.0, 103.0]                  # ステンレスのフランジは、外接する四角の板で
     multi.put(r, "shinx", c["key"], {"ok": True, "unit_price": 1500, "total": 1500, "qty": 1, "web_no": "10000000001", "at": "x"})
     o = material_quote_options(r)[0]
     assert (o["yen"], o["got"], o["of"], o["complete"]) == (1500, 1, 3, False)
@@ -148,3 +148,20 @@ def test_cut_weld_estimate():
     assert Estimator().apply(r)["estimate"]["process_label"] == "切削溶接"
     s = [x["label"] for x in Estimator().process_steps(r)]
     assert s.index("旋盤") < s.index("フライス") < s.index("溶接") < s.index("検査")
+
+
+def test_order_follows_the_numbers_on_the_drawing():
+    a, b = {**MATS[0], "no": "②"}, {**MATS[2], "no": 1}
+    assert [(p["no"], p["name"]) for p in multi.clean([a, b])[0]] == [(1, "パイプ"), (2, "フランジ")]
+    assert [p["name"] for p in multi.clean([MATS[0], b])[0]] == ["フランジ", "パイプ"]              # 番号がそろわない時は、書いた順のまま
+
+
+def test_number_found_later_shows_in_the_list_even_if_one_part_only():
+    from quote import store
+    r = _rec()
+    k = multi.cond_shinx(r, r["materials"][0])["key"]
+    multi.put(r, "shinx", k, {"ok": True, "unit_price": 1500, "total": 1500, "qty": 1, "web_no": None, "at": "x"})
+    r = Estimator().apply(r)
+    r["material_quote_web"]["shinx"]["items"][k]["web_no"] = "10000000001"                      # 10分ごとの見回りで、後から番号が入った
+    s = store.summary(r, Path("【2】見積もり中/x/T_p001.json"))["sup"]["shinx"]
+    assert (s["web_no"], s["got"], s["of"]) == ("10000000001", 1, 3)

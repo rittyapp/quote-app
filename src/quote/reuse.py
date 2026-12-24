@@ -232,6 +232,26 @@ def _copy(dst: dict, src: dict, src_path: Path, tier: int) -> None:
                     "dup": dup, "price": "前回の単価" if fresh and unit is not None else "計算し直し", "at": now.isoformat(timespec="seconds")}
 
 
+def release_price(rec: dict) -> bool:
+    """流用で入れた「前回の単価」を、その後に解析し直した図面から外す(2026-12-24)。
+    外さないと、材料や加工が変わっても前の単価のままになり、原価を割る。人が決めた単価(値かメモを変えた・決定した)は残す"""
+    u, a, e = rec.get("reuse") or {}, rec.get("adjust") or {}, rec.get("extraction") or {}
+    v = a.get("override_unit_price")
+    if u.get("price") != "前回の単価" or v is None or a.get("decided") or a.get("unit_lock"):
+        return False
+    try:
+        auto = str(a.get("note") or "") .startswith("前回と同じ図面(") and f"単価 {v:,} 円を流用" in str(a["note"])
+    except (TypeError, ValueError):
+        return False
+    if not auto or e.get("status") != "DONE" or e.get("by") == "流用" or str(e.get("at") or "") <= str(u.get("at") or ""):
+        return False
+    a["override_unit_price"] = None
+    a["note"] = ""
+    u["price"] = "計算し直し(解析し直したため)"
+    print(f"流用した単価を外しました(解析し直したので、今の内容で計算します): {rec.get('id')} 前の単価 {v:,} 円")
+    return True
+
+
 def _cat(rec: dict) -> str:
     """一覧の「分類」(取り込んだサブフォルダ名)"""
     c = rec.get("category") if rec.get("category") is not None else (rec.get("provenance") or {}).get("case_folder")

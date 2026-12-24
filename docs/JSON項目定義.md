@@ -23,7 +23,7 @@
 
 | 項目 | 値 | 決め方 |
 |---|---|---|
-| `materials` | 材料が2つ以上の図面だけ(溶接品など)。素材ごとに `{name, shape: plate/round/pipe, grade, grade_raw, sizes か dia・len か od・wall・len, qty, spec}`。1つの図面には書かない |
+| `materials` | 材料が2つ以上の図面だけ(溶接品など)。素材ごとに `{no(図面の丸数字・部品欄の番号), name, shape: plate/round/pipe, grade, grade_raw, sizes か dia・len か od・wall・len, qty, spec}`。1つの図面には書かない |
 | `page_kind` | `drawing` 部品図 / `assembly_drawing` 組立図 / `quote_doc` 自社の見積書 / `order_doc` 客先の注文書 / `supplier_quote` 仕入先・外注先の見積 / `spec` 仕様書 / `other` | PDFには図面以外も混ざる(サンプルの 20210325110714234 は 見積書→注文書→仕入見積→熱処理FAX→図面2枚) |
 | `quote_target` | true / false | 部品図・組立図で、こちらで作る物なら true。ばね・購入品・書類は false |
 | `skip_reason` | 文 | false の理由(例: コイルばね=機械加工対象外) |

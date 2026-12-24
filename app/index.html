@@ -1300,7 +1300,7 @@ function renderMulti(v){
   const sum = k => { const o = opt(k); return o ? `<b>${yen(o.yen)}</b>${o.complete ? "" : ` <span class="muted">(${o.got}/${o.of}つ分)</span>`}${o.web_no ? `<div class="muted">見積番号 ${esc(o.web_no)}</div>` : ""}` : `<span class="muted">—</span>`; };
   const draw = () => {
     box.innerHTML = `<div class="box"><h3>材料 ${ps.length}つ <span class="muted" style="font-weight:400">${dirty ? "まだ保存していません" : v.by==="人" ? '<span class="edited">✎人が決めた材料</span>' : "解析AIが分けた材料"} ・ 値段は1つあたり、合計は製品1個あたり</span></h3>
-      ${ps.map((p,i)=>{ const r = dirty ? null : (v.rows||[])[i], c = dirty ? null : (v.cost||[])[i], sh = MM_SH[p.shape] || MM_SH.plate; return `<div class="mmP" data-i="${i}"><div class="mmH"><b>材料${i+1}</b>
+      ${ps.map((p,i)=>{ const r = dirty ? null : (v.rows||[])[i], c = dirty ? null : (v.cost||[])[i], sh = MM_SH[p.shape] || MM_SH.plate; return `<div class="mmP" data-i="${i}"><div class="mmH"><b>材料${i+1}</b>${p.no ? ` <span class="muted" title="図面の部品番号">図面の ${p.no<=20 ? String.fromCodePoint(0x245f+Number(p.no)) : esc(p.no)}</span>` : ""}
         <input type="text" data-k="name" value="${esc(p.name||"")}" aria-label="名前" placeholder="名前" style="width:130px">
         <select data-k="shape" aria-label="形">${Object.entries(MM_SH).map(([k,x])=>`<option value="${k}" ${k===p.shape?"selected":""}>${x[0]}</option>`).join("")}</select>
         <input type="text" data-k="grade" value="${esc(p.grade||"")}" aria-label="材質" placeholder="材質" style="width:90px" title="図面の表記: ${esc(p.grade_raw||"")}">

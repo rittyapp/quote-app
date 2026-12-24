@@ -434,6 +434,9 @@ def _sup_prices(rec: dict) -> dict:
     """材料屋ごとの価格(1個) {hakudo: {yen, delivery} か {note: 取れなかった理由}, shinx: {...}, misumi: {...}}。無い材料屋は入れない"""
     out = {}
     web = rec.get("material_quote_web") or {}
+    if rec.get("materials"):                       # 材料が2つ以上: 後から入った見積番号も出す(片方だけ取れた時も。2026-12-24)
+        from .quote_no import refresh
+        refresh(rec)
     for o in ((rec.get("estimate") or {}).get("material") or {}).get("quote_options") or []:
         if o.get("supplier"):
             out[o["supplier"]] = {k: o.get(k) for k in ("yen", "delivery", "spec", "web_no", "got", "of") if o.get(k) not in (None, "")}

@@ -43,6 +43,9 @@ def _path(page_id: str) -> Path:
     page_id = re.sub(r"(?:_facts)?\.(json|png|pdf|txt|md)$", "", page_id, flags=re.I)
     case = re.sub(r"_p\d+$", "", page_id)
     p = next((b / case / f"{page_id}.json" for b in (WORK, DONE) if (b / case / f"{page_id}.json").exists()), None) or store.find(page_id)
+    if not p and case == page_id:                  # ページ番号(_p001)を書き忘れた時: そのフォルダが1ページだけなら、それ(2026-12-24)
+        one = [q for b in (WORK, DONE) for q in (b / case).glob("*_p*.json")]
+        p = one[0] if len(one) == 1 else None
     if not p:
         raise SystemExit(f"ページ {page_id} が見つかりません(【2】見積もり中・【3】見積もり済み)")
     return p
@@ -478,15 +481,20 @@ PREP_N = 10                 # page の出力を先に作っておくページ数
 _SEEN_FACTS: dict = {}      # 事実ファイル → 最後に処理した更新時刻(同じ物を何度も検査しない)
 
 
-def prepare_files(n: int = PREP_N) -> dict:
+def prepare_files(n: int = PREP_N, ids: Optional[list] = None) -> dict:
     """.cache/todo_queue.txt(解析待ちの順番)・.cache/codes.md・解析待ちの先頭 n ページの _作業用/<ID>_page.md を書く"""
     from .paths import CACHE
     CACHE.mkdir(parents=True, exist_ok=True)
-    ids = store.todo_pages()
-    store.write_todo_queue(ids)
+    if ids is None:
+        ids = store.todo_pages()
+        store.write_todo_queue(ids)
+    else:
+        n = len(ids)
     try:
         cf = CACHE / "codes.md"
-        if not cf.exists() or time.time() - cf.stat().st_mtime > 6 * 3600:
+        from .paths import CONFIG                  # コードや設定が変わったら作り直す(古い早見表に新しい加工種別が無かった。2026-12-24)
+        src = [Path(__file__), Path(__file__).with_name("estimate.py"), Path(__file__).with_name("validate.py"), *CONFIG.glob("*.yaml")]
+        if not cf.exists() or time.time() - cf.stat().st_mtime > 6 * 3600 or max(x.stat().st_mtime for x in src) > cf.stat().st_mtime:
             cf.write_text(codes() + "\n", encoding="utf-8")
     except Exception as ex:  # noqa: BLE001
         print(f"コード早見表を書けませんでした: {ex}")

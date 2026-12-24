@@ -89,6 +89,18 @@ def recommended_model(cfg: dict) -> Optional[str]:
     return None
 
 
+def ai_env(env: Optional[dict] = None) -> dict:
+    """解析AIに渡す環境。見積アプリを動かしている Python を PATH の先頭に置く(2026-12-24)。
+    持ち運び版の Python だけの PC では、`python` が Microsoft Store の案内用の空のコマンドになり、run.py を使えない解析AIが
+    python を探し回って、1枚に10分以上とたくさんのトークンを使っていた"""
+    env = dict(env or os.environ)
+    d = Path(sys.executable).parent
+    if (d / ("python.exe" if sys.platform == "win32" else "python3")).exists():
+        k = next((x for x in env if x.upper() == "PATH"), "PATH")
+        env[k] = str(d) + os.pathsep + str(env.get(k) or "")
+    return env
+
+
 def find_command(cfg: Optional[dict] = None) -> Optional[str]:
     cfg = cfg or config()
     return _resolve_cmd(str(cfg.get("command") or "opencode"))
@@ -336,7 +348,7 @@ def status(lite: bool = False) -> dict:
             "actions": actions, "latest": latest, "idle_sec": idle, "stall_sec": stall, "progress": progress,
             "enabled": bool(cfg.get("enabled")), "auto_after_ingest": bool(cfg.get("auto_after_ingest")),
             "command_found": find_command(cfg), "model": cfg.get("model") or "(OpenCode の設定のまま)",
-            "max_minutes": cfg.get("max_minutes"), "variant": cfg.get("variant") or "",
+            "max_minutes": cfg.get("max_minutes"), "variant": variant_of(cfg),
             "lmstudio_preparing": _STATE.get("preparing"), "fallback_after_sec": cfg.get("fallback_after_sec"),
             "waiting_model": bool(running and last and last.get("log") and not _log_started(DATA / last["log"]))}
 
@@ -703,7 +715,17 @@ def set_model(model: str, by_user: bool = True) -> None:
     CFG.write_text(t2, encoding="utf-8")
 
 
+_NO_VARIANT: set = set()     # 考える深さを受け付けなかったモデル(アプリが動いている間だけ覚える)
+
+
+def variant_of(cfg: dict) -> str:
+    """考える深さ。空 = medium(前の版が、別の理由のエラーを「深さを知らない」と間違えて空に書き換えていた。2026-12-24)。default = モデルの既定(人が選んだ時)"""
+    v = str(cfg.get("variant") or "medium")
+    return "" if v == "default" or str(cfg.get("model") or "") in _NO_VARIANT else v
+
+
 def set_variant(v: str) -> None:
+    v = v or "default"
     t = CFG.read_text(encoding="utf-8")
     t2, n = re.subn(r"^variant:[^\n#]*", f"variant: {v}".ljust(30), t, count=1, flags=re.M)
     CFG.write_text(t2 if n else t.rstrip("\n") + f"\nvariant: {v}\n", encoding="utf-8")
@@ -819,6 +841,11 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
         LOGS.mkdir(parents=True, exist_ok=True)
         def _line(pg):                             # 同じ案件の解析済みの要点は run.py page が出す(見本JSONを丸ごと読まなくてよい。2026-11-19)
             return f"- {pg}"
+        try:                                       # 今回読むページの説明とコード早見表を、起動の前にファイルにしておく(コマンドが使えないAIでも探し回らない。2026-12-24)
+            from . import ai_tools
+            ai_tools.prepare_files(ids=list(pages or []))
+        except Exception as ex:  # noqa: BLE001
+            print(f"解析AI: 事前の説明ファイルを作れませんでした(解析は続けます): {ex}")
         page_list = "\n".join(_line(p) for p in (pages or [])) or "- (【2】見積もり中 の extraction.status が TODO のページすべて)"
         prompt = str(cfg.get("prompt") or "").replace("{pages}", page_list).replace("{reason}", reason)
         prompt_file = LOGS / f"agent_prompt_{stamp}.md"
@@ -839,7 +866,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             env = {**(env or _os.environ), "OPENCODE_PERMISSION": json.dumps(perm),
                    "OPENCODE_CONFIG_CONTENT": json.dumps({"permission": perm})}
         import os as _os                           # AIが動かす python の出力を UTF-8 に(ログ・進捗の文字化け対策。2026-10-30)
-        env = {**(env or _os.environ), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+        env = {**ai_env(env), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
                "QUOTE_AI_MODEL": ((f"gemini-{(cfg.get('gemini') or {}).get('model') or 'auto'}" if _alt(cfg) == "gemini" else _gpt_name(cfg) if _alt(cfg) == "chatgpt" else f"claude-{(cfg.get('claude') or {}).get('model') or 'sonnet'}({engine})") if engine
                                   else str(cfg.get("model") or "opencode"))}    # run.py put --done が extraction.by に入れる(2026-11-19)
         if engine and _alt(cfg) == "gemini" and not env.get("GEMINI_API_KEY"):
@@ -851,7 +878,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
         args = [exe, *[str(a) for a in (cfg.get("args") or [])]]
         if cfg.get("model"):                       # 見積アプリから起動する時だけのモデル(OpenCode 全体の設定は変えない)
             args += ["--model", str(cfg["model"])]
-            v = str(cfg.get("variant") or "")
+            v = variant_of(cfg)
             effs = model_info(str(cfg["model"])).get("efforts")
             if v and (not effs or v in effs):          # 考える深さ(そのモデルに無い深さは付けない)
                 args += ["--variant", v]
@@ -866,7 +893,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 args = [exe, "exec"] + [str(a) for a in (gc.get("args") or ["--sandbox", "workspace-write", "--skip-git-repo-check"])] + (["--model", str(gc["model"])] if gc.get("model") else []) + [message]
             else:
               args = [exe, "--model", str(cc.get("model") or "sonnet"), "--effort", engine, "--permission-mode", "acceptEdits",
-                    "--allowedTools", str(cc.get("allowed_tools") or "Read,Write,Edit,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*)"),
+                    "--allowedTools", str(cc.get("allowed_tools") or "Read,Write,Edit,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*),PowerShell(python:*),PowerShell(py:*)"),
                     "-p", message]
         if sys.platform == "win32" and cfg.get("utf8_console", True):
             # AIが使うシェル(PowerShell)の日本語が文字化けする対策(2026-11-11): 見えない窓の文字コードを UTF-8(65001)にしてから OpenCode を起動。
@@ -950,7 +977,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
 
     def _wait():
         stall_kill = 0 if engine else float(cfg.get("stall_kill_sec") or 0)   # ログが増えないまま長く止まっていたら止めて続きへ(2026-10-29)。代わりのAIは max_minutes だけで止める
-        last_size, last_move = -1, time.time()
+        last_size, last_move, last_col = -1, time.time(), time.time()
         rc = None
         while rc is None:
             try:
@@ -967,6 +994,12 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 sz = last_size
             if sz != last_size:
                 last_size, last_move = sz, now_t
+            if COLLECT and now_t - last_col >= 20:       # 書き終えた結果をすぐ検査して返す(NG を AI が作業中に直せる)
+                last_col = now_t
+                try:
+                    COLLECT()
+                except Exception:  # noqa: BLE001  終わった後と、2分ごとの見回りでもう一度取り込む
+                    pass
             why = None
             if limit and now_t - t_start > limit:          # 決めた時間を過ぎたら止める(止め忘れ・止まらない時の保険)
                 why = f"{int(limit // 60)}分を超えたので自動で停止"
@@ -994,8 +1027,9 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 txt = log.read_text(encoding="utf-8", errors="replace").lower()
             except OSError:
                 txt = ""
-            if "variant" in txt or "unknown" in txt:
-                set_variant("")
+            if not _quota_hit(txt) and re.search(r"(unknown|invalid|unsupported|unrecognized|not found|not support)[^\n]{0,80}variant|variant[^\n]{0,80}(unknown|invalid|unsupported|unrecognized|not found|not support)", txt):
+                _NO_VARIANT.add(str(cfg.get("model") or ""))
+                print("解析AI: このモデルは考える深さの指定を受け付けないので、指定なしで起動し直します")
                 start(f"{reason}(深さの指定なしで再起動)", pages, _tried)
                 return
         try:                                       # AIが事実を埋めたら価格を計算し直す(AIが price を忘れても一覧に出るように)
@@ -1147,6 +1181,25 @@ def run_log(rel: str) -> str:
 _TOKEN = {"ok": None, "at": None, "message": ""}
 
 
+_TOKEN_FILE = LOGS / "ai_token.json"
+
+
+def check_token_on_start() -> dict:
+    """起動時の確認。前の確認から probe_min(60分)たっていなければ、AIに聞かずに前の結果を使う(2026-12-24)。
+    更新や再起動のたびに聞いて、無料枠を減らしていたため"""
+    try:
+        d = json.loads(_TOKEN_FILE.read_text(encoding="utf-8"))
+        age = time.time() - float(d["ts"])
+        if 0 <= age < _probe_sec() and d.get("model") == str(config().get("model") or ""):
+            _TOKEN.update(ok=d["ok"], at=d["at"], message=d["message"])
+            _PROBE.update(at=float(d["ts"]))
+            print(f"解析AI トークン確認: 前の結果を使います({d['at'][11:16]} {'トークンあり' if d['ok'] else 'トークンなし'}。{int(_probe_sec() // 60)}分以内は聞き直しません)")
+            return {"ok": d["ok"], "message": d["message"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return check_token()
+
+
 def check_token(timeout: int = 120) -> dict:
     """起動時の確認(2026-11-04): OpenCode に「モデル名だけ答えて」と1回だけ聞き、返事が来ればトークンあり。
     無料枠切れ・応答なしならトークンなし。結果はアプリのターミナルに出す"""
@@ -1178,6 +1231,10 @@ def check_token(timeout: int = 120) -> dict:
         else:
             r = {"ok": False, "message": f"返事がありません({model or '既定'}): " + ((ans[-1][:100]) if ans else "応答なし")}
     _TOKEN.update(ok=r["ok"], at=datetime.now().isoformat(timespec="seconds"), message=r["message"])
+    try:
+        _TOKEN_FILE.write_text(json.dumps({**_TOKEN, "ts": time.time(), "model": model}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
     if r["ok"]:
         ai_order.wake("opencode")                  # 返事が来たので、順番に戻す
     if r["ok"]:                                    # 返事が来た = 前回の「応答なし」で自動再開を止めておく理由は無い(起動時の確認でもすぐ再開。2026-11-19)
@@ -1877,7 +1934,7 @@ def run_task(tag: str, message: str, on_done=None, max_minutes: float = 30) -> d
     safe = re.sub(r"[^0-9A-Za-z_-]", "_", tag)[:40]
     log = LOGS / f"agent_task_{safe}_{now:%Y%m%d_%H%M%S}.log"
     perm = {"*": "allow", "read": "allow", "edit": "allow", "bash": "allow", "webfetch": "allow", "external_directory": "allow", "doom_loop": "allow"}
-    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "QUOTE_AI_MODEL": str(cfg.get("model") or "opencode")}
+    env = {**ai_env(), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "QUOTE_AI_MODEL": str(cfg.get("model") or "opencode")}
     if cfg.get("allow_all", True):
         env.update(OPENCODE_PERMISSION=json.dumps(perm), OPENCODE_CONFIG_CONTENT=json.dumps({"permission": perm}))
     if str(cfg.get("model") or "").startswith("lmstudio/"):
@@ -1887,7 +1944,7 @@ def run_task(tag: str, message: str, on_done=None, max_minutes: float = 30) -> d
     args = [exe, *[str(a) for a in (cfg.get("args") or [])]]
     if cfg.get("model"):
         args += ["--model", str(cfg["model"])]
-        v = str(cfg.get("variant") or "")
+        v = variant_of(cfg)
         effs = model_info(str(cfg["model"])).get("efforts")
         if v and (not effs or v in effs):
             args += ["--variant", v]

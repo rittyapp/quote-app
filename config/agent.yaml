@@ -25,7 +25,7 @@ gemini:                       # 代わりのAI。Gemini CLI は無料のGoogle�
 claude:                       # Claude Code(Sonnet)。サーバーPCのトレイ「Claudeで解析する」を押した時だけ使う(自動では使わない。上限・枠切れで OpenCode に戻る。2026-12-09 ユーザー指示)
   command: claude             # Claude Code の CLI(PATH に無ければフルパス)
   model: sonnet
-  allowed_tools: "Read,Write,Edit,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*)"   # 読む・書く・python だけ許可
+  allowed_tools: "Read,Write,Edit,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*),PowerShell(python:*),PowerShell(py:*)"   # 読む・書く・python だけ許可
   daily_runs: 3               # 1日に Claude を起動する回数の上限(1回3ページ)。超えたら今日の残りは OpenCode。0 = 上限なし(2026-12-09)
 chatgpt:                      # ChatGPT(Codex CLI)。ボタンを押した時だけ使う(2026-12-24 ユーザー指示で追加。実際の図面での試験はまだ)
   command: codex
@@ -43,7 +43,7 @@ privacy:                      # 学習・保存のしかた(OpenCode Zen の説�
   train: [big-pickle, tidepool-alpha-free, iceman-free, flint-v1.1-free]   # 学習に使われる(無料の期間)
   trial: [nemotron-3.5-lightning-free, nemotron-3.5-super-vl-free]        # 試用のみ・機密データ不可
 ai_workdir: M:\自動見積もり作成   # 解析AIを動かす場所(NAS のアドレス \\サーバー\… を渡さない。2026-11-19 ユーザー指示)。開けない時は今まで通り
-variant: medium               # 考える深さ(モデルごとに low/high/max や minimal〜xhigh)。空 = モデルの既定。進捗ページで選べる
+variant: medium               # 考える深さ(モデルごとに low/high/max や minimal〜xhigh)。default = モデルの既定。進捗ページで選べる
 all_free_models: true         # OpenCode の一覧(~/.cache/opencode/models.json)にある無料モデルを全部、選べる候補に出す
 models:                       # 進捗ページの「モデル」で選べる候補(上から順に、反応しない時の切り替え先にもなる)。OpenCode の無料モデル
   - opencode/deepseek-v4.1-flash-free

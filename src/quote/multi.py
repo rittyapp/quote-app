@@ -2,6 +2,7 @@
 
 rec["materials"] = [{"name": "フランジ", "shape": "round", "grade": "SUS304", "grade_raw": "SUS304D", "dia": 80, "len": 9, "qty": 1}, ...]
   shape: plate(板・角。sizes=[厚さ,幅,長さ]) / round(丸。dia, len) / pipe(パイプ。od, wall, len。spec に「15A Sch40」など)
+  no = 図面の部品番号(風船の①②・部品欄の番号)。そろっていれば この順に並べる
   qty = 製品1個あたりの数。寸法は仕上がり。解析AIが書く(run.py put)。人が画面で直した物(materials_by = 人)は AI の値で変えない
 - 2つ以上ある時だけ、この仕組みを使う。材料費・白銅・シンクスの値段は 全部の材料の合計(1個の製品あたり)
 - 材料ごとの見積は、今までと同じ rec["material_quote_web"][材料屋]["items"] に条件ごとに入れる(番号・履歴もそのまま使える)
@@ -22,6 +23,14 @@ def _f(v) -> Optional[float]:
         return x if 0 < x < 100000 else None
     except (TypeError, ValueError):
         return None
+
+
+def _no(v) -> Optional[int]:
+    """図面の部品番号(1・"①"・"No.1" など)→ 数。読めなければ None"""
+    import re
+    import unicodedata
+    m = re.search(r"\d+", unicodedata.normalize("NFKC", str(v if v is not None else "")))
+    return int(m[0]) if m and 0 < int(m[0]) < 1000 else None
 
 
 def parts(rec: dict) -> list:
@@ -46,6 +55,9 @@ def clean(items, strict: bool = False) -> tuple:
         s = str(x.get("shape") or "").strip().lower()
         s = {"板": "plate", "角": "plate", "flat": "plate", "sheet": "plate", "丸": "round", "丸棒": "round", "rod": "round", "disc": "round", "パイプ": "pipe", "管": "pipe", "tube": "pipe"}.get(s, s)
         p: dict = {"name": str(x.get("name") or f"材料{i}").strip()[:30], "shape": s}
+        no = _no(x.get("no"))
+        if no:
+            p["no"] = no
         raw = str(x.get("grade_raw") or x.get("grade") or "").strip()[:40]
         g = str(x.get("grade") or "").strip()
         if not g or cat.base_price(g) is None:
@@ -78,6 +90,9 @@ def clean(items, strict: bool = False) -> tuple:
         if not g:
             bad.append(f"materials の {i}つ目「{p['name']}」の材質『{raw}』が正規の材質名にない(codes の材質名で)")
         out.append(p)
+    nos = [p.get("no") for p in out]
+    if out and all(nos) and len(set(nos)) == len(nos):        # 図面の番号(①②)の順に並べる → 材料1 = ①(2026-12-24 ユーザー指示)
+        out.sort(key=lambda p: p["no"])
     return out, bad
 
 
@@ -114,7 +129,9 @@ def cond_shinx(rec: dict, p: dict) -> dict:
             st = sa.settings()
             from .material_quote import _drawing_qty
             qty = (_drawing_qty(s) if st.get("qty_mode") == "drawing" else None) or int(st["qty"])
-            size = [float(p["len"]), float(p["dia"]), float(p["dia"])]
+            a = cfg.get("disc") or {}                      # 丸に削る分の取り代(円形切断・白銅と同じ。寸法ちょうどの四角では削れない。2026-12-24)
+            t, d = float(p["len"]) + float(a.get("t_add") or 0), float(p["dia"]) + float(a.get("d_add") or 0)
+            size = [t, d, d]
             return {"ok": True, "mat": str(hit["code"]), "mat_name": hit.get("name") or "", "procs": [[str(a), str(b)] for a, b in (cfg.get("process") or {}).get("plate") or []], "alts": [],
                     "size": size, "qty": qty, "key": "|".join([str(hit["code"]), "x".join(sa._num(x) for x in size), str(qty)])}
     return c

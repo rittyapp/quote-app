@@ -1119,6 +1119,9 @@ class Estimator:
         if lk and price_lock.frozen(rec):
             rec["estimate"] = price_lock.kept(rec)
             return rec
+        if rec.get("reuse"):
+            from .reuse import release_price
+            release_price(rec)
         est = self.estimate(rec)
         rec["estimate"] = est
         if est["status"] == "SKIP":
@@ -1131,6 +1134,8 @@ class Estimator:
             self = price_lock.estimator(self, rec)
         wf = self.finished_weight_g(rec)
         mat = est["material"]
+        if wf and mat.get("stock_kg") and (rec.get("materials") or str(rec.get("process_main") or "").startswith("sheet_")):
+            wf = min(wf, mat["stock_kg"] * 1000)       # 溶接品・曲げ物は外形の箱が空洞。仕上がりは素材より重くならない(2026-12-24)
         rec.setdefault("weights", {})
         rec["weights"]["finished_g"] = round(wf, 2) if wf else None
         rec["weights"]["stock_g"] = round(mat["stock_kg"] * 1000, 2) if mat.get("stock_kg") else None
