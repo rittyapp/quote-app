@@ -2578,6 +2578,8 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=_preread.loop, args=(LOCK,), daemon=True).start()
     from quote import shinx_auto                          # シンクスの見積を裏で1件ずつ(白銅とは別。2026-12-22)
     threading.Thread(target=shinx_auto.loop, args=(est, LOCK), daemon=True).start()
+    from quote import quote_no                            # Web見積の番号(履歴の画面。2026-12-24)
+    threading.Thread(target=quote_no.peek, daemon=True).start()
     from quote import dimcheck as _dimcheck                 # 外形寸法の照合(PDFの文字 → 無ければ OCR。2026-12-22)
     threading.Thread(target=_dimcheck.loop, args=(LOCK,), daemon=True).start()
     from quote import updater as _updater

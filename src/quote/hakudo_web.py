@@ -507,6 +507,12 @@ def quote(code: str, process_code: str, size: str, qty, cfg: Optional[dict] = No
                     fields.update({"mitrModel.NonyusCdValue": cd, "mitrModel.NonyusCd": cd})
             action = "/N1003/N1003E01" if logged else "/N1003/N1003E10"
             url, res = _req(op, BASE + action, data=fields, headers={"Referer": QUOTE_PAGE, "Origin": BASE})
+            try:
+                from .paths import CACHE
+                (CACHE / "quote_no").mkdir(parents=True, exist_ok=True)
+                (CACHE / "quote_no" / "hakudo_result.html").write_text(re.sub(r'(?i)(RequestVerificationToken[^>]*value=")[^"]*', r"\1(伏せ字)", res), encoding="utf-8")   # 最後の1枚だけ(画面の作りを調べるため)
+            except OSError:
+                pass
             r = _parse_result(res)
             r.update(base)
             r["logged_in"] = logged
