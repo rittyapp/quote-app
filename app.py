@@ -819,7 +819,7 @@ class H(BaseHTTPRequestHandler):
                 w = bq.view()
                 full = not q.get("jobs_only") and q.get("v") != w["v"]
                 return self._send(200, {"v": w["v"], "rows": w["rows"] if full else None, "suppliers": w["sup"] if full else None, "looking": buy_draw.RUN["left"],
-                                        "count": {"rev": sum(r["status"] == "要確認" for r in w["rows"]), "all": len({(r.get("file"), r.get("page") or 1) for r in w["rows"]}), "sup": len(w["sup"])}, "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
+                                        "count": {"rev": sum(r["status"] == "要確認" for r in w["rows"]), "pre": len({(r["file"], r["page"]) for r in w["rows"] if r.get("pre")}), "all": len({(r.get("file"), r.get("page") or 1) for r in w["rows"] if not r.get("pre")}), "sup": len(w["sup"])}, "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
                                         "queue": {"wait": sum(1 for j in _BUYQ_JOBS if j["status"] == "待ち"), "running": sum(1 for j in _BUYQ_JOBS if j["status"] == "OCR中"),
                                                   "done": sum(1 for j in _BUYQ_JOBS if j["status"] == "済み"), "fail": sum(1 for j in _BUYQ_JOBS if j["status"] == "読めませんでした")}})
             if u.path == "/api/buyq/suppliers.xlsx":    # 仕入先の画面を Excel に(2026-12-23)
@@ -2256,6 +2256,26 @@ _BUYQ_Q: "_queue.Queue" = _queue.Queue()
 _BUYQ_WORKER = {"t": None}
 
 
+def _buyq_requeue() -> None:
+    """画面から入れた資料を読み終わる前にアプリが起動し直した時、続きを読む(前は、そのまま読まれずに残っていた。2026-12-24)"""
+    from quote import buy5_batch, buy_quotes as bq
+    try:
+        time.sleep(100)
+        buy5_batch.scan()
+        busy = {j["file"] for j in _BUYQ_JOBS}
+        have = {q.get("file") for q in bq._load_store()}
+        ks = [k for k in sorted(buy5_batch.unread(have)) if k.startswith(bq.IMPORT_DIR_NAME + "/") and k not in busy and k not in bq._CACHE["dup"]]
+        for k in ks:
+            job = {"file": k, "name": Path(k).name, "sha": bq.file_sha((bq.BUY / k).read_bytes()), "sup": "", "date": "", "status": "待ち", "at": datetime.now().isoformat(timespec="seconds")}
+            _BUYQ_JOBS.append(job)
+            _BUYQ_Q.put(job)
+        if ks:
+            print(f"仕入先FAX一括解析: 前に読み終わっていなかった資料 {len(ks)} 件の続きを読みます")
+            _buyq_worker_start()
+    except Exception as ex:  # noqa: BLE001
+        print(f"[!] 読み終わっていない資料の続きを始められませんでした(アプリの修正が必要): {type(ex).__name__}: {ex}")
+
+
 def _buyq_worker_start() -> None:
     """OCR は1件ずつ順番に(何千枚も一度に入れても、同時に動くのは1つだけ。2026-12-11)"""
     t = _BUYQ_WORKER["t"]
@@ -2709,6 +2729,7 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=_b5.loop, args=(_buyq_recalc, lambda: _BUYQ_Q.unfinished_tasks > 0, lambda: _quiet(600)), daemon=True).start()
     from quote import buy_draw as _bd                     # 仕入先の資料から図面のページを見分ける(2026-12-24)
     threading.Thread(target=_bd.loop, daemon=True).start()
+    threading.Thread(target=_buyq_requeue, daemon=True).start()
     from quote import buy_quotes as _bq0
     _bq0.master_init()                                    # 取引先一覧(マスター)がまだ無ければ、今までの仕入先の表から作る(2026-12-24)
     from quote import buy_watch as _bw                    # 決めたフォルダを30分ごとに見て、【5】へコピーする(2026-12-24)

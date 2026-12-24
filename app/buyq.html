@@ -5,6 +5,7 @@
 :root{--bg:#f4f6f9;--card:#fff;--line:#d8dde5;--line2:#eceff4;--text:#1f2328;--sub:#5f6b7a;--accent:#2563eb;--accent2:#e8efff;--warn:#b45309;--warnbg:#fff4e0;--ok:#15803d;--okbg:#e6f6ec;--bad:#b91c1c;--badbg:#fdecec;--hum:#dbe7ff;--grp:#f7f9fc}
 @media (prefers-color-scheme: dark){:root{--bg:#0f1115;--card:#171a20;--line:#2c323d;--line2:#222730;--text:#e6e8ee;--sub:#9aa3b2;--accent:#6ea1ff;--accent2:#1d2a44;--warn:#f5b942;--warnbg:#3a2c10;--ok:#3ecf8e;--okbg:#12301f;--bad:#ff7b7b;--badbg:#3a1616;--hum:#1e3158;--grp:#1b1f27}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Yu Gothic UI","Meiryo UI","Segoe UI",sans-serif}
 header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 header h1{font-size:19px;margin:0}
@@ -40,7 +41,7 @@ input.dirty{outline:2px solid var(--warn);outline-offset:-1px}
 tr.grp td{background:var(--grp);border-top:2px solid var(--line);font-size:13px}
 tr.grp .doc{font-weight:700;word-break:break-all}
 .badge{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap}
-.b-一致{background:var(--okbg);color:var(--ok)} .b-要確認{background:var(--warnbg);color:var(--warn)} .b-図面なし,.b-使わない,.b-材料,.b-単価なし{background:var(--line2);color:var(--sub)}
+.b-一致{background:var(--okbg);color:var(--ok)} .b-要確認{background:var(--warnbg);color:var(--warn)} .b-図面なし,.b-使わない,.b-解析前,.b-材料,.b-単価なし{background:var(--line2);color:var(--sub)}
 .legend{display:inline-block;padding:1px 10px;border:1px solid var(--line);border-radius:5px;font-size:12px}
 .small{font-size:12px} .muted{color:var(--sub)} .warn{color:var(--warn)} .ok{color:var(--ok)} .bad{color:var(--bad)}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -67,7 +68,8 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <h1>仕入先FAX一括解析</h1>
   <div class="tabs" id="tabs">
     <button data-t="in" class="on">取り込み</button>
-    <button data-t="all">全件<span class="n" id="nAll" title="一覧に出しているページの数">-</span></button>
+    <button data-t="pre" title="まだ読み取っていない資料">解析前<span class="n" id="nPre" title="ページの数">-</span></button>
+    <button data-t="all" title="読み取りが終わった資料">解析済み<span class="n" id="nAll" title="一覧に出しているページの数">-</span></button>
     <button data-t="sup">仕入先<span class="n" id="nSup">-</span></button>
   </div>
   <div class="right"><span class="sub" id="busy"></span><a href="/" target="_blank">見積アプリを開く</a></div>
@@ -104,7 +106,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   </div>
 </section>
 
-<!-- 要確認・全件 -->
+<!-- 解析前・解析済み(同じ一覧。2026-12-24 ユーザー指示で「全件」を2つに) -->
 <section data-p="list" hidden>
   <div class="toolbar">
     <input type="text" id="q" placeholder="検索(図番・品名・材質・サイズ・仕入先・資料)" style="width:300px">
@@ -118,7 +120,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <button id="useSel" disabled>選んだ行を使う(戻す)</button>
     <span class="sub" id="cnt"></span>
     <span class="row" style="gap:6px"><select id="csvBy" title="CSV を分ける単位"><option value="supplier">仕入先ごと</option><option value="customer">客先ごと</option></select><button id="csvOut" title="今の絞り込みに合う行を CSV に出します。2社以上は zip になります">CSV出力</button></span>
-    <span class="sub" style="margin-left:auto"><span class="legend">OCR の値</span> <span class="legend" style="background:var(--hum);border-color:var(--accent)">人が入れた値</span> <span class="legend" style="border-style:dashed;border-color:var(--warn);font-style:italic">推定(ファイル名・品名)</span> <span class="legend" style="outline:2px solid var(--warn)">未保存</span></span>
+    <span class="sub" id="legend" style="margin-left:auto"><span class="legend">OCR の値</span> <span class="legend" style="background:var(--hum);border-color:var(--accent)">人が入れた値</span> <span class="legend" style="border-style:dashed;border-color:var(--warn);font-style:italic">推定(ファイル名・品名)</span> <span class="legend" style="outline:2px solid var(--warn)">未保存</span></span>
   </div>
   <div id="tiles" hidden></div>
   <div class="tbl" id="tblBox"><table id="tbl">
@@ -164,9 +166,9 @@ let TAB = "in", F5T = null, F5V = "", BOOT = false;
 function showTab(t){
   TAB = t; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
   document.querySelector('[data-p="in"]').hidden = t !== "in";
-  document.querySelector('[data-p="list"]').hidden = !(t === "rev" || t === "all");
+  document.querySelector('[data-p="list"]').hidden = !(t === "pre" || t === "all");
   document.querySelector('[data-p="sup"]').hidden = t !== "sup";
-  if(t === "rev"){ $("#fStatus").value = "要確認"; $("#fStatus").disabled = true; } else if(t === "all"){ $("#fStatus").disabled = false; if($("#fStatus").value === "要確認" && !userPickedStatus) $("#fStatus").value = ""; }
+  if(SEL.size) SEL.clear(); ["#fStatus","#saveAll","#ignSel","#useSel","#legend"].forEach(x => $(x).hidden = t === "pre"); $("#csvOut").parentElement.hidden = t === "pre";      // 解析前は、値がまだ無いので 直す・CSV のボタンを出さない
   try{ localStorage.setItem("buyqTab", t); }catch(e){}
   if(t === "in"){ if(F5T) f5load(); return; }
   if(VER){ t === "sup" ? drawSups() : drawList(true); } if(BOOT) load();      // 変わっていなければ、中身は送られてこない
@@ -195,15 +197,15 @@ drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); upload([..
 let ROWS = [], SUPS = [], JOBS = [], QUEUE = {}, SHOWN = 60, VER = "", LOOKING = 0;
 const DIRTY = {};          // qid → {field: value}
 const SEL = new Set();
-async function load(){       // 一覧は、要確認・全件・仕入先を開いた時だけ読む。前に読んだ版(VER)から変わっていなければ中身は来ない(2026-12-24 ユーザー指示)
+async function load(){       // 一覧は、解析前・解析済み・仕入先を開いた時だけ読む。前に読んだ版(VER)から変わっていなければ中身は来ない(2026-12-24 ユーザー指示)
   const lite = TAB === "in"; if(!lite) $("#busy").textContent = VER ? "確認中…" : "読み込み中…";
   try{
     const l = await api("/api/buyq/list?" + (lite ? "jobs_only=1" : "v=" + VER));
     JOBS = l.jobs || []; QUEUE = l.queue || {}; LOOKING = l.looking || 0;
-    { const o = [...$("#fStatus").options].find(x => x.value === "要確認"); o.textContent = `要確認(${l.count.rev} 行)`; } $("#nAll").textContent = l.count.all; $("#nSup").textContent = l.count.sup;
+    { const o = [...$("#fStatus").options].find(x => x.value === "要確認"); o.textContent = `要確認(${l.count.rev} 行)`; } $("#nPre").textContent = l.count.pre; $("#nAll").textContent = l.count.all; $("#nSup").textContent = l.count.sup;
     drawJobs();
     if(l.rows){ ROWS = l.rows; SUPS = l.suppliers || []; VER = l.v;
-      if(TAB === "rev" || TAB === "all") drawList(); if(TAB === "sup") drawSups(); }
+      if(TAB === "pre" || TAB === "all") drawList(); if(TAB === "sup") drawSups(); }
   }catch(e){ say("読み込めませんでした: " + e.message, false); }
   $("#busy").textContent = "";
 }
@@ -224,14 +226,14 @@ function f5draw(j){
     : `「解析する」を押すと、新しい資料から1件ずつ読みます`;
   $("#f5b").innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;color:var(--text)">
       ${box("ページの数", n(j.pg.pages) + " ページ", `資料 ${n(j.pg.docs)} 件${j.pg.multi ? `(複数ページ ${n(j.pg.multi)} 件はページごとに分けて数えます)` : ""}`)}
-      ${box("一覧に出しているページ", n(j.pg.shown) + " ページ", "明細か図面があるページ。「全件」の数と同じ")}
+      ${box("一覧に出しているページ", n(j.pg.shown) + " ページ", `解析済み ${n(j.pg.shown - j.pg.pre)}(明細か図面があるページ)・解析前 ${n(j.pg.pre)}`)}
       ${box("出していないページ", n(j.pg.rest) + " ページ", `広告・お知らせ・注文書など。フォルダに置いたまま${j.pg.dup ? `<br>中身が同じ資料 ${n(j.pg.dup)} 件は、片方だけ数えています` : ""}${j.pg.wait ? `<br>まだページを数えていない資料 ${n(j.pg.wait)} 件` : ""}`)}
       ${box("解析していない資料", n(j.todo) + " 件", left ? `残り およそ ${left >= 1 ? left.toFixed(1) + " 時間" : Math.max(1, Math.round(left*60)) + " 分"}` : "", j.todo ? "warn" : "ok")}
       ${box("解析済みの資料", n(j.read + j.none + j.ng) + " 件", `明細あり ${n(j.read)}・明細なし ${n(j.none)}${j.ng ? `・読めず ${n(j.ng)}` : ""}`)}
       ${box("資料の日時", dtf(j.newest), `最新。一番古い資料: ${dtf(j.oldest)}`)}
       ${box("最後に解析した日時", dtf(j.last), "")}</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">${on ? `<button data-f5="pause">中断する</button>` : `<button class="primary" data-f5="start">${j.state === "pause" ? "解析を続ける" : "解析する"}</button>`}<span>${st}</span></div>
-    <div class="small muted" style="margin-top:8px">資料の日時は、ファイル名の受信日時です。図番が図面と合った行は、「全件」に「要確認」の印で出ます。値を確かめて「選んだ行を使う」を押すと、原価に使います(押すまでは使いません)。合わない行は「全件」に「合う図番なし」で残ります。</div>`;
+    <div class="small muted" style="margin-top:8px">資料の日時は、ファイル名の受信日時です。図番が図面と合った行は、「解析済み」に「要確認」の印で出ます。値を確かめて「選んだ行を使う」を押すと、原価に使います(押すまでは使いません)。合わない行は「解析済み」に「合う図番なし」で残ります。</div>`;
   $("#dropLast").textContent = `個別に入れた資料 ${n(j.drop.n)} 件 ・ 最後に解析した日時 ${dtf(j.drop.last)}`;
   $("#f5b [data-f5]").onclick = e => { const b = e.currentTarget; b.disabled = true; f5load({do: b.dataset.f5}); };
 }
@@ -242,7 +244,7 @@ function drawJobs(){
   $("#jobs").innerHTML = qd + (JOBS.length ? `<table style="min-width:0;table-layout:auto"><tbody>${JOBS.slice().reverse().map(j => `<tr><td class="muted">${esc((j.at||"").replace("T"," "))}</td><td>${esc(nfkc(j.name))}</td>
       <td><b class="${j.status==="済み"?"ok":j.status==="OCR中"?"warn":"bad"}">${esc(j.status)}</b></td>
       <td>${j.rows!=null?`明細 ${j.rows} 行 ・ 図面と一致 <b class="ok">${j.matched}</b> 行 ・ 要確認 <b class="warn">${j.review}</b> 行`:""}${j.error?`<span class="bad small"> ${esc(j.error)}</span>`:""}</td></tr>`).join("")}</tbody></table>`
-    : "まだありません(アプリを起動し直すと消えます。取り込んだ行は「全件」に残ります)");
+    : "まだありません(アプリを起動し直すと消えます。取り込んだ行は「解析済み」に残ります)");
 }
 // ---------- 一覧(資料ごとにまとめる)
 function supOpts(){       // 会社名の横に件数(ページの数)。今の状態・種類・検索に合う物だけを数える(2026-12-24 ユーザー指示)
@@ -250,8 +252,8 @@ function supOpts(){       // 会社名の横に件数(ページの数)。今の�
   const h = `<option value="">仕入先: すべて(${new Set(all.map(r => r.file + "|" + (r.page||1))).size.toLocaleString()} 件)</option>` + Object.keys(n).sort().map(x => `<option value="${esc(x)}">${esc(x)}(${n[x].toLocaleString()} 件)</option>`).join("");
   if(supOpts.h !== h){ supOpts.h = h; $("#fSup").innerHTML = h; $("#fSup").value = cur; } }
 function filtered(noSup){
-  const q = nfkc($("#q").value).toLowerCase().trim(), kd = TAB === "rev" ? "" : $("#fKind").value, st = TAB === "rev" ? "要確認" : $("#fStatus").value, sp = noSup ? "" : $("#fSup").value;
-  return ROWS.filter(r => (!st || r.status === st) && (!kd || (kd === "doc" ? !r.draw : kd === "sent" ? r.sent : kd === "new" ? r.draw && !r.sent : r.draw)) && (!sp || r.supplier === sp) &&
+  const q = nfkc($("#q").value).toLowerCase().trim(), pre = TAB === "pre", kd = $("#fKind").value, st = pre ? "" : $("#fStatus").value, sp = noSup ? "" : $("#fSup").value;
+  return ROWS.filter(r => !!r.pre === pre && (!st || r.status === st) && (!kd || (kd === "doc" ? !r.draw : kd === "sent" ? r.sent : kd === "new" ? r.draw && !r.sent : r.draw)) && (!sp || r.supplier === sp) &&
     (!q || nfkc([r.drawing_no, r.name, r.grade, r.size, r.supplier, r.file_label, r.supplier_raw].join(" ")).toLowerCase().includes(q)));
 }
 function val(r, f){ return (DIRTY[r.id] && f in DIRTY[r.id]) ? DIRTY[r.id][f] : r[f]; }
@@ -259,7 +261,7 @@ function inp(r, f, ph, cls=""){
   const hum = (r.human_fields||[]).includes(f), d = DIRTY[r.id] && f in DIRTY[r.id], v = val(r, f), gs = !hum && !d && r.guess && r.guess[f];
   return `<input type="text" data-q="${esc(r.id)}" data-f="${f}" value="${esc(v ?? "")}" placeholder="${esc(ph)}" title="${esc(v ?? "")}${hum?"(人が入れた値)":gs?`(推定: ${esc(r.guess[f])})`:"(OCR・表の値)"}" class="${cls} ${hum||d?"hum":""} ${d?"dirty":""} ${gs?"guess":""}">`;
 }
-const LBL = {"図面なし":"合う図番なし"}, TIP = {"使わない":"原価に使わない印を付けた行です。消さずに残してあります。選んで「選んだ行を使う(戻す)」で戻せます", "図面なし":"自動見積もりに、同じ図番の図面がありません",
+const LBL = {"図面なし":"合う図番なし"}, TIP = {"解析前":"まだ読み取っていない資料です。読み取りが終わると「解析済み」に移ります", "使わない":"原価に使わない印を付けた行です。消さずに残してあります。選んで「選んだ行を使う(戻す)」で戻せます", "図面なし":"自動見積もりに、同じ図番の図面がありません",
   "単価なし":"図面のページですが、単価を読み取れていません。図番と単価を入れて保存すると、原価に使います", "一致":"図番が合う図面があり、原価に使っています", "要確認":"値を確かめて「選んだ行を使う」を押すと、原価に使います"};
 const badge = st => `<span class="badge b-${esc(st)}" title="${esc(TIP[st]||"")}">${esc(LBL[st]||st)}</span>`;
 const sendHtml = f => f.sent ? `<span class="badge b-sent" title="自動見積もりに入れました: ${esc((f.sent.at||"").slice(0,16).replace("T"," "))} ${esc(f.sent.by||"")}">自動見積</span>` : f.draw ? `<button class="send" data-send title="この図面1ページを、自動見積もりの見積もり依頼に入れます(解析AIが読みます)">自動見積に入れる</button>` : "";
@@ -281,7 +283,7 @@ function drawTiles(show){
     return `<div class="tile ${on?"picked":""}" data-g="${esc(g.k)}">${pdf ? `<a class="th" href="${g.url}" target="_blank" title="資料を開く"><img loading="lazy" alt="" src="/mimg/s/${encodeURIComponent(g.file)}/${pg}"></a>` : `<a class="th" href="${g.url||"#"}" target="_blank"></a>`}
       <input type="checkbox" data-tsel ${on?"checked":""} title="選ぶ"><div class="bs">${f.draw?`<span class="badge b-draw">図面</span>`:""}${badge(st)}</div>
       <div class="bd"><b class="ell" title="${esc(ds.join("、"))}">${esc(ds[0] || "(図番なし)")}${ds.length > 1 ? ` ほか ${ds.length-1}` : ""}</b><div class="ell">${esc(f.supplier||"(仕入先不明)")}</div>
-        <div class="small muted">${esc(f.date||"")}${g.page ? ` ・ ${g.page}${g.n > 1 ? " / " + g.n : ""} ページ` : ""}</div>${f.grade||f.size?`<div class="small ell">${esc([val(f,"grade"), val(f,"size")].filter(Boolean).join(" ・ "))}</div>`:""}<div>${ps.length ? yen(ps[0]) + (ps.length > 1 ? ` ほか ${ps.length-1} 行` : "") : `<span class="muted small">単価なし</span>`}</div>
+        <div class="small muted">${esc(f.date||"")}${g.page ? ` ・ ${g.page}${g.n > 1 ? " / " + g.n : ""} ページ` : ""}</div>${f.grade||f.size?`<div class="small ell">${esc([val(f,"grade"), val(f,"size")].filter(Boolean).join(" ・ "))}</div>`:""}<div>${ps.length ? yen(ps[0]) + (ps.length > 1 ? ` ほか ${ps.length-1} 行` : "") : `<span class="muted small">${f.pre ? "読み取り待ち" : "単価なし"}</span>`}</div>
         <div class="small muted ell" title="${esc(g.label)}">${esc(g.label)}</div>${sendHtml(f)}</div></div>`; }).join("") || `<div class="sub" style="padding:20px">資料がありません</div>`;
   document.querySelectorAll("#tiles .tile").forEach((t, i) => { const g = show[i]; if(!g) return;
     t.querySelector("[data-tsel]").onchange = e => { g.rows.forEach(r => e.target.checked ? SEL.add(r.id) : SEL.delete(r.id)); t.classList.toggle("picked", e.target.checked); updBtns(); };
@@ -293,11 +295,14 @@ function drawList(reset){
   const groups = []; const gi = {};
   for(const r of rows){ const k = (r.file||"") + "|" + (r.page||""); if(!(k in gi)){ gi[k] = groups.length; groups.push({k, n: r.pn, file: r.file, page: r.page, label: r.file_label, url: r.doc_url, rows: []}); } groups[gi[k]].rows.push(r); }
   const show = groups.slice(0, SHOWN);
-  $("#cnt").textContent = `${groups.length.toLocaleString()} ページ(明細 ${rows.filter(r => r.status !== "単価なし").length.toLocaleString()} 行)` + (groups.length > SHOWN ? `(${SHOWN} ページまで表示)` : "") + (LOOKING ? ` ・ 図面のページを見分けています(残り ${LOOKING} 資料)` : "");
+  $("#cnt").textContent = `${groups.length.toLocaleString()} ページ${TAB === "pre" ? "" : `(明細 ${rows.filter(r => r.status !== "単価なし").length.toLocaleString()} 行)`}` + (groups.length > SHOWN ? `(${SHOWN} ページまで表示)` : "") + (LOOKING ? ` ・ 図面のページを見分けています(残り ${LOOKING} 資料)` : "");
   $("#more").hidden = groups.length <= SHOWN;
   if(VIEW === "tile"){ $("#tbl tbody").innerHTML = ""; drawTiles(show); updBtns(); return; } $("#tiles").innerHTML = "";
   $("#tbl tbody").innerHTML = show.map(g => {
     const f = g.rows[0], gsup = val(f, "supplier"), gdt = val(f, "date");
+    if(f.pre) return `<tr class="grp" data-g="${esc(g.k)}"><td><input type="checkbox" data-psel="${esc(f.id)}" ${SEL.has(f.id)?"checked":""}></td>
+      <td colspan="4">${badge(f.status)} <span class="doc"><a href="${g.url}" target="_blank" title="資料を開く">${esc(g.label)}</a></span> <span class="muted">${g.page}${g.n > 1 ? " / " + g.n : ""} ページ</span> ${f.draw?`<span class="badge b-draw">図面</span>`:""} ${sendHtml(f)}</td>
+      <td colspan="6"><span class="muted small">仕入先</span> ${esc(f.supplier||"-")} <span class="muted small" style="margin-left:14px">日付</span> ${esc(f.date||"-")}</td></tr>`;
     return `<tr class="grp" data-g="${esc(g.k)}"><td><input type="checkbox" data-gsel title="この資料の行を全部選ぶ"></td>
       <td colspan="3"><span class="doc">${g.url?`<a href="${g.url}" target="_blank" title="資料を開く">${esc(g.label||"(資料なし)")}</a>`:esc(g.label||"(資料なし)")}</span>${g.page?` <span class="muted">${g.page}${g.n > 1 ? ` / <a href="/api/buyq/doc?f=${encodeURIComponent(g.file)}" target="_blank" title="元の資料(全 ${g.n} ページ)を開く">${g.n}</a>` : ""} ページ</span>`:""} ${f.draw?`<span class="badge b-draw">図面</span>`:""} ${sendHtml(f)}
         ${f.supplier_raw && nfkc(f.supplier_raw) !== f.supplier ? `<span class="muted small"> ・ 読み取り: ${esc(nfkc(f.supplier_raw))}</span>` : ""}</td>
@@ -316,7 +321,7 @@ function drawList(reset){
         <td class="small"><div class="ell" title="${esc(r.scope_label)}">${esc(r.scope_label||"")}${r.scope_sure||!r.scope_label?"":' <b class="warn">範囲は要確認</b>'}</div>
           <div class="ell muted" title="${esc(r.folder||"")}">${r.folder ? "図面: " + esc(r.folder) + (r.bulk && r.status==="要確認" ? ' <b class="warn">まだ原価に使っていません</b>' : "") : (r.status==="要確認" ? "図面が見つかりません" : "")}</div></td>
         <td><button data-save ${DIRTY[r.id]?"":"disabled"}>保存</button></td></tr>`; }).join("");
-  }).join("") || `<tr><td colspan="11" class="sub" style="padding:20px">${TAB==="rev"?"要確認の行はありません":"行がありません"}</td></tr>`;
+  }).join("") || `<tr><td colspan="11" class="sub" style="padding:20px">${TAB==="pre"?"解析前の資料はありません(全部読み終わっています)":"行がありません"}</td></tr>`;
   wireList(); updBtns();
 }
 function dirtyCount(){ return Object.keys(DIRTY).length; }
@@ -333,6 +338,7 @@ function wireList(){
   });
   tb.querySelectorAll("[data-save]").forEach(b => b.onclick = () => save([b.closest("tr").dataset.q]));
   tb.querySelectorAll("[data-sel]").forEach(c => c.onchange = () => { const id = c.closest("tr").dataset.q; c.checked ? SEL.add(id) : SEL.delete(id); updBtns(); });
+  tb.querySelectorAll("[data-psel]").forEach(c => c.onchange = () => { c.checked ? SEL.add(c.dataset.psel) : SEL.delete(c.dataset.psel); updBtns(); });
   tb.querySelectorAll("[data-gsel]").forEach(c => c.onchange = () => { let tr = c.closest("tr").nextElementSibling;
     while(tr && !tr.classList.contains("grp")){ const id = tr.dataset.q; if(id){ c.checked ? SEL.add(id) : SEL.delete(id); const x = tr.querySelector("[data-sel]"); if(x) x.checked = c.checked; } tr = tr.nextElementSibling; } updBtns(); });
   tb.querySelectorAll("[data-send]").forEach(b => b.onclick = () => { const [f, p] = b.closest("tr").dataset.g.split("|"); sendPages([{file: f, page: Number(p)||1}], b); });
@@ -373,7 +379,7 @@ $("#ignSel").onclick = () => setIgnored(true);
 $("#sendSel").onclick = () => sendPages(pagesOf(SEL));
 $("#useSel").onclick = () => setIgnored(false);
 $("#fKind").onchange = () => drawList(true);
-$("#chkAll").onchange = e => { document.querySelectorAll("#tbl tbody [data-sel]").forEach(c => { c.checked = e.target.checked; const id = c.closest("tr").dataset.q; e.target.checked ? SEL.add(id) : SEL.delete(id); });
+$("#chkAll").onchange = e => { document.querySelectorAll("#tbl tbody [data-psel]").forEach(c => { c.checked = e.target.checked; e.target.checked ? SEL.add(c.dataset.psel) : SEL.delete(c.dataset.psel); }); document.querySelectorAll("#tbl tbody [data-sel]").forEach(c => { c.checked = e.target.checked; const id = c.closest("tr").dataset.q; e.target.checked ? SEL.add(id) : SEL.delete(id); });
   document.querySelectorAll("#tbl tbody [data-gsel]").forEach(c => c.checked = e.target.checked); updBtns(); };
 let qT = null;
 $("#q").oninput = () => { clearTimeout(qT); qT = setTimeout(() => drawList(true), 250); };
@@ -513,7 +519,7 @@ $("#wOn").onchange = wDirty; $("#wAdd").onclick = () => { WF.push({folder: "", s
 $("#wSave").onclick = async () => { try{ const j = await api("/api/buyq/watch", {on: $("#wOn").checked, folders: WF}); $("#wSave").disabled = true; wDraw({...j, busy: j.on}); say(j.on ? `保存しました(${j.folders.length} フォルダ)。今から1回確認します` : "保存しました(監視は止めています)"); }catch(e){ say("保存できませんでした: " + e.message, false); } };
 $("#wNow").onclick = async () => { try{ wDraw(await api("/api/buyq/watch", {now: 1}), true); }catch(e){ say(e.message, false); } };
 $("#csvOut").onclick = async () => {
-  const st = TAB === "rev" ? "要確認" : $("#fStatus").value, rows = filtered().filter(r => st || !["使わない","単価なし"].includes(r.status)), b = $("#csvOut");
+  const st = $("#fStatus").value, rows = filtered().filter(r => st || !["使わない","単価なし"].includes(r.status)), b = $("#csvOut");
   if(!rows.length){ say("出す行がありません", false); return; }
   if(dirtyCount()){ say("まだ保存していない入力があります。先に保存してください", false); return; }
   b.disabled = true; b.textContent = "作っています…";

@@ -938,17 +938,20 @@ def grade_in(text) -> str:
     return _GR[t]
 
 
-def _drawing_rows(have: set) -> list[dict]:
-    """図面と見分けたページのうち、単価の行が無い物(手書きの単価など、OCR で明細にならなかった図面)。have = 行がある (資料, ページ)"""
+def _drawing_rows(have: set, unread: frozenset = frozenset()) -> list[dict]:
+    """図面と見分けたページのうち、単価の行が無い物(手書きの単価など、OCR で明細にならなかった図面)。have = 行がある (資料, ページ)
+    unread = まだ読んでいない資料: 図面かどうかに関係なく、全部のページを「解析前」で出す(2026-12-24 ユーザー指示)"""
     from . import buy_draw
     from .market import SupplierBook
     from . import buy5_batch
     out, book, names, now = [], None, {}, buy5_batch.files_now()
     all_quotes()
-    for k, d in buy_draw.docs().items():
+    ds = buy_draw.docs()
+    for k, d in {**ds, **{k: {} for k in unread if k not in ds}}.items():
+        pre = k in unread
         if k in _CACHE["dup"] or (now is not None and k not in now):         # 同じ中身の片方・もう無いファイル
             continue
-        ps = [p for p in d.get("d") or [] if (k, p) not in have]
+        ps = [p for p in (range(1, (d.get("n") or 1) + 1) if pre else d.get("d") or []) if (k, p) not in have]
         if not ps:
             continue
         fn = from_filename(Path(k).name)
@@ -959,7 +962,7 @@ def _drawing_rows(have: set) -> list[dict]:
             names[who] = canon(m.name if m and m.name else f"電話 {fn['phone']}" if fn.get("phone") else fn["name_hint"])
         for p in ps:
             out.append({"id": f"d:{p}:{k}", "drawing_no": "", "supplier": names.get(who) or None, "date": fn.get("date"), "file": k, "page": p, "bulk": True,
-                        "status": "単価なし", "guess": {"supplier": "ファイル名", "date": "ファイル名の日付(受け取った日)"}})
+                        "status": "解析前" if pre else "単価なし", **({"pre": True} if pre else {}), "guess": {"supplier": "ファイル名", "date": "ファイル名の日付(受け取った日)"}})
     return out
 
 
@@ -967,7 +970,7 @@ _LIST_KEYS = ("id", "status", "supplier", "supplier_raw", "drawing_no", "name", 
 
 
 def list_rows() -> list[dict]:
-    """取り込んだ見積の全部(画面の「全件」)と、単価の行が無い図面のページ。状態: 一致(図面がある) / 要確認 / 図面なし / 単価なし / 使わない。表示用に全角半角をそろえる"""
+    """取り込んだ見積の全部(画面の「解析済み」)と、単価の行が無い図面のページ、まだ読んでいない資料(pre =「解析前」)。状態: 一致(図面がある) / 要確認 / 図面なし / 単価なし / 使わない。表示用に全角半角をそろえる"""
     from . import buy5_batch, buy_draw
     known = known_drawings()
     out, have = [], set()
@@ -993,7 +996,7 @@ def list_rows() -> list[dict]:
         r.update(scope_label=scope_label(sc), scope_sure=sure)
         have.add((q.get("file"), q.get("page") or 1))
         out.append(r)
-    out += _drawing_rows(have)
+    out += _drawing_rows(have, frozenset(buy5_batch.unread({f for f, _ in have})))
     ds, sent = buy_draw.docs(), buy_draw.sent()
     days: dict = {}
     for r in out:
@@ -1020,8 +1023,9 @@ def page_counts(now: Optional[set]) -> dict:
     ks = set(now if now is not None else ds)
     n = {k: (ds.get(k) or {}).get("n") or 1 for k in ks}
     shown = {(r.get("file"), r.get("page") or 1) for r in rows}
+    pre = len({(r["file"], r["page"]) for r in rows if r.get("pre")})
     total = sum(v for k, v in n.items() if k not in dup)
-    return {"docs": sum(k not in dup for k in ks), "pages": total, "shown": len(shown), "rest": max(0, total - len(shown)), "multi": sum(v > 1 for k, v in n.items() if k not in dup), "dup": sum(k in dup for k in ks), "dup_pages": sum(v for k, v in n.items() if k in dup),
+    return {"docs": sum(k not in dup for k in ks), "pages": total, "shown": len(shown), "pre": pre, "rest": max(0, total - len(shown)), "multi": sum(v > 1 for k, v in n.items() if k not in dup), "dup": sum(k in dup for k in ks), "dup_pages": sum(v for k, v in n.items() if k in dup),
             "wait": sum(k not in ds and k.lower().endswith(".pdf") for k in ks)}
 
 
@@ -1035,7 +1039,7 @@ def view() -> dict:
     from . import buy5_batch, buy_draw
     with _VIEW_LOCK:
         known_drawings()
-        sig = (_KNOWN.get("ver"), buy5_batch.files_ver(), *(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT, MARKET / "suppliers.csv")), *buy_draw.sig())
+        sig = (_KNOWN.get("ver"), buy5_batch.files_ver(), *(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT, MARKET / "suppliers.csv", PROGRESS)), *buy_draw.sig())
         if _VIEW["sig"] != sig:
             rows, sup = list_rows(), supplier_table()
             _VIEW.update(sig=sig, v=hashlib.md5(repr(sig).encode()).hexdigest()[:12], rows=rows, sup=sup)

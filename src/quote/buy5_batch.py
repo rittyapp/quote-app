@@ -217,6 +217,21 @@ def files_now() -> Optional[set]:
     return (_SCAN["v"] or {}).get("_files")
 
 
+def unread(files: set) -> set:
+    """まだ読んでいない資料(画面の「解析前」)。files = 明細の行がある資料"""
+    now = files_now() or set()
+    pg, old, out = bq.buy5_progress(), _old_reads(), set()
+    for k in now:
+        if not k.lower().endswith(".pdf") or k in files:
+            continue
+        if "/" not in k:                                                 # 【5】の直下: 読んだ記録が無い物
+            if not (pg.get(k) or {}).get("status") and k not in old:
+                out.add(k)
+        elif k.startswith(bq.IMPORT_DIR_NAME + "/"):                     # 画面から入れた物: 読むと必ず行ができる
+            out.add(k)
+    return out
+
+
 def files_ver() -> str:
     """今あるファイルの版(増減した時だけ変わる)"""
     return (_SCAN["v"] or {}).get("_fv") or ""

@@ -58,7 +58,7 @@ def test_reads_records_and_statuses(env, monkeypatch):
     _run(3, calls=calls)
     v = b5.scan(True)
     assert (v["todo"], v["read"], v["none"], v["ng"]) == (0, 3, 1, 1) and calls == [["AB-1"]]
-    st = {r["drawing_no"]: r["status"] for r in bq.list_rows() if r.get("bulk")}
+    st = {r["drawing_no"]: r["status"] for r in bq.list_rows() if r.get("bulk") and not r.get("pre")}
     assert st == {"AB-1": "要確認", "ZZ-9": "図面なし"} and [r["drawing_no"] for r in bq.review_rows() if r.get("bulk")] == ["AB-1"]
     q = next(r for r in bq.all_quotes() if r.get("drawing_no") == "AB-1")
     assert bq.candidates("AB-1", 1)[0]["unsure"]                                  # 人が確かめるまで、自動では原価に使わない

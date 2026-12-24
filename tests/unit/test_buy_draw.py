@@ -102,19 +102,38 @@ def test_grade_from_name():
     assert [f("52S 切板 5x42"), f("304(NO1)切板"), f("アル(A5052P-H112) 10.00 X"), f("C1100P-1/4H 8.00"), f("ガイドPOM帯電"), f("支柱")] == ["52S", "SUS304", "A5052P-H112", "C1100P-1/4H", "POM", ""]
 
 
-def test_same_content_is_counted_once(env):
+def test_same_content_is_counted_once(env, monkeypatch):
     """中身が同じ資料は片方だけ。数はページで数え、一覧の数と合う"""
     import shutil
     buy, _ = env
+    monkeypatch.setattr(b5, "unread", lambda f: set())                    # 読み終わった後の数
     (buy / "取込" / "202601").mkdir(parents=True)
     shutil.copy(buy / K, buy / "copy - コピー.pdf"); shutil.copy(buy / K, buy / "取込" / "202601" / K)
     bd.look(bd._todo())
     v = b5.scan(True)
     rows = bq.list_rows()
     assert {r["file"] for r in rows} == {f"取込/202601/{K}"} and len(rows) == 2 and rows[0]["pn"] == 4 and rows[0]["doc_url"].endswith("&p=1")
-    assert bq.page_counts(v["_files"]) == {"docs": 1, "pages": 4, "shown": 2, "rest": 2, "multi": 1, "dup": 2, "dup_pages": 8, "wait": 0}
+    assert bq.page_counts(v["_files"]) == {"docs": 1, "pages": 4, "shown": 2, "rest": 2, "multi": 1, "dup": 2, "dup_pages": 8, "wait": 0, "pre": 0}
     bq.edit_rows([(f"d:1:取込/202601/{K}", {"unit_price": 3})])
     assert {r["file"] for r in bq.list_rows()} == {f"取込/202601/{K}"}
     (buy / "取込" / "202601" / K).unlink()
     b5.scan(True)
     assert bq.page_counts(b5.files_now())["pages"] >= 4
+
+
+def test_unread_docs_are_listed_until_read(env):
+    """解析前 = まだ読んでいない資料の全ページ。読み終わると、図面・明細のあるページだけが解析済みに残る(2026-12-24)"""
+    import json
+    buy, _ = env
+    b5.scan(True)
+    assert [(r["status"], r["page"], bool(r["pre"])) for r in bq.list_rows()] == [("解析前", 1, True)]      # ページ数をまだ見ていない間は1件
+    bd.look(bd._todo())
+    rows = bq.list_rows()
+    assert [(r["page"], r["status"], bool(r["draw"])) for r in rows] == [(1, "解析前", True), (2, "解析前", False), (3, "解析前", False), (4, "解析前", True)]
+    n = bq.page_counts(b5.files_now())
+    assert (n["pages"], n["shown"], n["pre"], n["rest"]) == (4, 4, 4, 0)
+    v = bq.view()["v"]
+    bq.PROGRESS.write_text(json.dumps({"name": K, "status": b5.NONE, "at": "2026-12-24"}, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert [(r["page"], r["status"]) for r in bq.view()["rows"]] == [(1, "単価なし"), (4, "単価なし")] and bq.view()["v"] != v
+    n = bq.page_counts(b5.files_now())
+    assert (n["shown"], n["pre"], n["rest"]) == (2, 0, 2)
