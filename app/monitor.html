@@ -203,7 +203,7 @@ label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
           <div class="s" id="cAutoS"></div></div>
         <div class="card"><div class="t">見積アプリの更新</div>
           <div class="v" id="uState" style="font-size:18px">確認中…</div>
-          <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="uCheck">今すぐ確認</button><button class="btn pri" id="uGo" hidden>更新する</button></div>
+          <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="uCheck">今すぐ確認</button><button class="btn pri" id="uGo" hidden>更新する</button><label style="display:inline-flex;align-items:center;gap:6px;margin-left:6px;font-size:14px;cursor:pointer" title="チェックを入れると、新しい版が出ても勝手に入れ替わりません。「更新する」を押した時だけ更新します"><input type="checkbox" id="uOff"> 自動更新をオフにする</label></div>
           <div class="s" id="uList"></div></div>
       </div>
       <div style="margin-top:12px">
@@ -730,6 +730,7 @@ document.querySelectorAll("[data-ai]").forEach(b => b.onclick = async () => {
   b.disabled = false;
 });
 function updShow(s){
+  if (document.activeElement !== $("#uOff") || !$("#uOff").disabled) $("#uOff").checked = !!s.auto_off;
   if (s.enabled === false){ $("#uState").textContent = "対象外"; $("#uList").textContent = s.message || ""; $("#uGo").hidden = true; return; }
   if (s.error){ $("#uState").textContent = "確認できません"; $("#uList").textContent = s.error; return; }
   if (s.behind > 0){ $("#uState").textContent = s.applying ? "更新しています…" : `新しい版があります(${s.behind}件)`; $("#uGo").hidden = false;
@@ -739,6 +740,8 @@ function updShow(s){
 }
 async function loadUpd(){ try { const s = await (await fetch("/api/update/status")).json(); updShow(s); $("#updBadge").style.display = s.behind > 0 ? "" : "none"; } catch (e) {} }
 setInterval(loadUpd, 60000); loadUpd();
+$("#uOff").onchange = async ev => { const c = ev.target, off = c.checked; c.disabled = true;
+  try { updShow(await post("/api/update/auto", {off})); gMsg(off ? "自動更新をオフにしました。更新は「更新する」を押した時だけです" : "自動更新をオンにしました"); } catch (e) { c.checked = !off; gMsg("変えられませんでした: " + e, true); } c.disabled = false; };
 $("#uCheck").onclick = async () => { $("#uState").textContent = "確認しています…"; try { updShow(await post("/api/update/check")); } catch (e) { $("#uState").textContent = "確認できませんでした"; } };
 $("#uGo").onclick = async () => { $("#uGo").disabled = true; $("#uState").textContent = "更新しています…"; const r = await post("/api/update/apply"); gMsg(r.message || "", !r.ok);
   if (r.ok) setTimeout(() => location.reload(), 15000); else $("#uGo").disabled = false; };

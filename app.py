@@ -36,6 +36,7 @@ if getattr(yaml, "__with_libyaml__", False):     # 設定(yaml)の読み込み�
     yaml.safe_load = lambda stream: yaml.load(stream, Loader=yaml.CSafeLoader)  # noqa: E731
 
 from quote import store  # noqa: E402
+from quote import pdf_lock  # noqa: E402
 from quote.estimate import Estimator  # noqa: E402
 from quote.paths import ARCHIVE, CONFIG, DONE, OUT, WORK  # noqa: E402
 
@@ -168,6 +169,7 @@ def _market_pages(scope: str = "ocr") -> list[dict]:
     return out
 
 
+@pdf_lock.serial
 def _page_png(pdf: bytes, page: int, width: int = 0, long_side: int = 0, kind: str = "pdf") -> bytes | None:
     """PDF(か画像)の1ページを PNG に。width = 幅、long_side = 長い辺"""
     import fitz  # PyMuPDF
@@ -207,14 +209,11 @@ def _market_img(rel: str, width: int) -> tuple[bytes, str] | None:
         return data, "image/png"
     cache = CACHE / "market" / str(width) / f"{name}_p{page}.png"
     if not cache.exists() or cache.stat().st_mtime < src.stat().st_mtime:
-        import fitz  # PyMuPDF
-        doc = fitz.open(src)
-        if page > len(doc):
+        data = _page_png(src.read_bytes(), page, width)
+        if data is None:
             return None
-        pp = doc[page - 1]
-        zoom = width / max(pp.rect.width, pp.rect.height)
         cache.parent.mkdir(parents=True, exist_ok=True)
-        pp.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(cache)
+        cache.write_bytes(data)
     return cache.read_bytes(), "image/png"
 
 
@@ -695,12 +694,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         if not cache.exists() or cache.stat().st_mtime < src.stat().st_mtime:
             try:
-                import fitz  # PyMuPDF
                 cache.parent.mkdir(parents=True, exist_ok=True)
-                doc = fitz.open(src)
-                page = doc[0]
-                zoom = size / max(page.rect.width, page.rect.height)
-                page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(cache)
+                cache.write_bytes(_page_png(src.read_bytes(), 1, long_side=size, kind=src.suffix[1:].lower()))
             except Exception:  # noqa: BLE001  縮小できなければ元のPNGを返す
                 return self._send(200, src_png.read_bytes(), "image/png") if src_png.exists() else self._send(404, {"error": "no image"})
         return self._send(200, cache.read_bytes(), "image/png")
@@ -1429,10 +1424,12 @@ class H(BaseHTTPRequestHandler):
             threading.Timer(0.5, _tray.quit_now).start()
             return
         _pp = urllib.parse.urlparse(self.path).path
-        if _pp in ("/api/update/check", "/api/update/apply"):   # GitHub からの更新。常駐モニター(サーバーPC)からだけ(2026-12-19 ユーザー指示: クライアントには出さない)
+        if _pp in ("/api/update/check", "/api/update/apply", "/api/update/auto"):   # GitHub からの更新。常駐モニター(サーバーPC)からだけ(2026-12-19 ユーザー指示: クライアントには出さない)
             if not self._admin():
                 return self._no_admin()
             from quote import updater as _up
+            if _pp == "/api/update/auto":                      # 自動更新のオン・オフ(2026-12-24 ユーザー指示)
+                return self._send(200, _up.set_auto(off=bool(self._body().get("off"))))
             if _pp == "/api/update/check":
                 return self._send(200, _up.check())
             print(f"更新する が押されました({self.client_address[0]})")
@@ -2170,7 +2167,8 @@ def _buyq_worker() -> None:
         job = _BUYQ_Q.get()
         job["status"] = "OCR中"
         try:
-            rows = bq.ocr_doc(job["file"], job.get("sup") or "", job.get("date") or "", job.get("name") or "", job.get("sha") or "")
+            from quote import ocr_proc                       # OCR は別のプログラムで(部品が落ちても見積アプリは落ちない。2026-12-24)
+            rows = ocr_proc.call("buy", timeout=3600, rel=job["file"], sup=job.get("sup") or "", date=job.get("date") or "", name=job.get("name") or "", sha=job.get("sha") or "")
             ok = [r for r in rows if r.get("unit_price")]
             saved = bq.add_rows(rows, "PDF・FAX(OCR)")
             known = bq.known_drawings()
@@ -2200,7 +2198,19 @@ def _save_upload(h) -> dict:
     n = int(h.headers.get("Content-Length") or 0)
     if n <= 0 or n > UPLOAD_MAX * (4 if ext == ".zip" else 1):
         raise ValueError(f"ファイルの大きさが不正です({n} バイト)")
-    data = h.rfile.read(n)
+    t0 = time.time()
+    h.connection.settimeout(120)                       # VPN などで途中から届かなくなった時に、待ち続けない(2026-12-24)
+    try:
+        data = h.rfile.read(n)
+    except (TimeoutError, OSError) as ex:
+        h.close_connection = True
+        print(f"図面の受け取りが途中で切れました: {name} {n / 1e6:.1f}MB {h.client_address[0]} {time.time() - t0:.0f}秒 {type(ex).__name__}")
+        raise ValueError(f"{name} が最後まで届きませんでした。通信(VPN)が切れていないか確かめて、もう一度入れてください") from None
+    if len(data) < n:
+        print(f"図面の受け取りが途中で切れました: {name} {len(data) / 1e6:.1f} / {n / 1e6:.1f}MB {h.client_address[0]}")
+        raise ValueError(f"{name} が最後まで届きませんでした。もう一度入れてください")
+    if time.time() - t0 > 5:
+        print(f"図面を受け取りました: {name} {n / 1e6:.1f}MB {h.client_address[0]} {time.time() - t0:.0f}秒")
     if ext == ".pdf" and not data.startswith(b"%PDF"):
         raise ValueError(f"PDF ではありません: {name}")
     if ext == ".zip" and not data.startswith(b"PK"):
@@ -2481,6 +2491,8 @@ def main(open_browser: bool = True) -> None:
     access_log.stamp_print()                # 画面の文字に時刻を付ける(2026-10-28)
     if tray_mode:
         tray.console_setup()
+        from quote import guard
+        guard.begin()
     from quote import server_info
     scfg = server_info.config()
     lan = bool(scfg.get("share_on_lan"))
@@ -2602,6 +2614,10 @@ def main(open_browser: bool = True) -> None:
         if tray.start_tray(url, _quit):
             print("タスクトレイに常駐しました(ターミナルは隠します。様子は常駐モニターで見られます)")
             tray.show_console(False)
+        try:
+            guard.start(port)                  # 落ちたら自動で起動し直す見張り役(2026-12-24 ユーザー指示)
+        except Exception as ex:  # noqa: BLE001
+            print(f"[!] 見張り役を出せませんでした。落ちても自動では起動し直しません(アプリの修正が必要): {ex}")
         if not quiet:
             threading.Timer(1.0, lambda: webbrowser.open(url)).start()     # 常駐で起動した瞬間に見積アプリの画面を開く(2026-12-20 ユーザー指示)
     elif open_browser and not quiet:
@@ -2609,7 +2625,8 @@ def main(open_browser: bool = True) -> None:
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        pass
+        if tray_mode:
+            guard.expect("quit")
 
 
 if __name__ == "__main__":

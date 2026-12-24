@@ -20,6 +20,7 @@ from typing import Optional
 
 from . import store
 from .paths import DONE, WORK
+from .pdf_lock import PDF
 
 FACT_KEYS = ("page_kind", "quote_target", "skip_reason", "document", "header", "purchased", "material", "surface",
              "heat_treatment", "dimensions", "features", "process_main", "precision_class", "quality", "extraction",
@@ -135,7 +136,7 @@ def _is_vector(pdf: Path) -> Optional[bool]:
         return None
     try:
         import fitz  # PyMuPDF
-        with fitz.open(pdf) as d:
+        with PDF, fitz.open(pdf) as d:
             pg = d[0]
             return bool(pg.get_drawings()) or bool(pg.get_text().strip())
     except Exception:  # noqa: BLE001

@@ -5,7 +5,7 @@ r"""常駐(タスクトレイ)で動かす(2026-11-16。exe はやめて Python 
 - ターミナルの × は効かないようにする(うっかり閉じて止まらないように)。終了はトレイのアイコンを右クリック →「終了」だけ
 - ターミナルの「簡易編集モード」を切る(窓の中をクリックすると文字選択になって、見積アプリが固まるのを防ぐ)
 - ターミナルの文字は 【6】DATA/logs/console/日付.log にも残す(7日分)。ブラウザの「常駐モニター」(/monitor)で見られる
-- 落ちた時に自動で起動し直すことはしない(ウイルスっぽい動きに見えるのを避ける。2026-11-16 ユーザーと決定)
+- 落ちた時は見張り役(guard.py)が起動し直す(2026-12-24 ユーザー指示。2026-11-16 の「しない」から変更)
 タスクトレイのアイコンは pystray(pip install pystray pillow)。無い時はターミナルを隠さず、今までどおり動く。
 """
 from __future__ import annotations
@@ -427,6 +427,11 @@ def quit_now() -> None:
     try:
         if icon is not None:
             icon.visible = False            # 先にアイコンを消す(残像が残らないように)
+    except Exception:  # noqa: BLE001
+        pass
+    try:                                    # 見張り役に「予定どおりの終了」と知らせる
+        from . import guard
+        guard.expect("restart" if STATE.get("restart") else "quit")
     except Exception:  # noqa: BLE001
         pass
     fn = STATE.get("on_exit") or kill_self_tree

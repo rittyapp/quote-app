@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from .paths import INBOX, WORK
+from .pdf_lock import PDF
 
 SCHEMA_VERSION = "0.3"
 BATCH_AT: Optional[str] = None      # 取り込み1回分の入力日時(ingest_all が決める)
@@ -136,16 +137,26 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
     else:
         shutil.copy2(src, orig)
     out = []
-    doc = fitz.open(orig)
-    for i, page in enumerate(doc, start=1):
+    with PDF:
+        doc = fitz.open(orig)
+        n_pages = len(doc)
+    for i in range(1, n_pages + 1):
         pid = f"{stem}_p{i:03d}"
-        one = fitz.open()
-        one.insert_pdf(doc, from_page=i - 1, to_page=i - 1)
-        one.save(dest / f"{pid}.pdf")
-        page.get_pixmap(dpi=dpi).save(dest / f"{pid}.png")
-        tags, nchar = page_tags(page)
+        with PDF:                                    # 1ページずつ順番待ち(多いページの時も、間に一覧の画像などを通す)
+            page = doc[i - 1]
+            one = fitz.open()
+            one.insert_pdf(doc, from_page=i - 1, to_page=i - 1)
+            pdf_b = one.tobytes()
+            one.close()
+            d = max(18, int(min(dpi, 10000 / (max(page.rect.width, page.rect.height) / 72))))      # 画像から作った PDF は紙がとても大きいことがある
+            png_b = page.get_pixmap(dpi=d).tobytes("png")
+            tags, nchar = page_tags(page)
+            text = page.get_text() if nchar else ""
+            page = None
+        (dest / f"{pid}.pdf").write_bytes(pdf_b)
+        (dest / f"{pid}.png").write_bytes(png_b)
         if nchar:
-            (dest / f"{pid}.txt").write_text(page.get_text(), encoding="utf-8")
+            (dest / f"{pid}.txt").write_text(text, encoding="utf-8")
         jp = dest / f"{pid}.json"
         if not jp.exists():
             sk = skeleton(stem, i, src.name, digest, tags, nchar)
@@ -155,6 +166,8 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
                 sk["category"] = case             # 一覧の「分類」(人が変えてよい。2026-10-23)
             jp.write_text(json.dumps(sk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         out.append(jp)
+    with PDF:
+        doc.close()
     from . import page_index
     page_index.touch(dest)
     return out
@@ -227,7 +240,7 @@ def _pdf_problem(p: Path) -> Optional[str]:
     """取り込めない PDF の理由(開く前に【2】へ移すと、図面の無いフォルダだけが残るため、先に確かめる。2026-12-23)"""
     import fitz  # PyMuPDF
     try:
-        with fitz.open(str(p)) as doc:
+        with PDF, fitz.open(str(p)) as doc:
             return "パスワード付きの PDF です" if doc.needs_pass else None if doc.page_count else "ページがありません"
     except PermissionError:
         raise
@@ -276,7 +289,7 @@ def expand_inbox(inbox: Path, skip=frozenset()) -> list[str]:
     for im in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() in IMAGE_EXT and x not in skip):
         try:
             import fitz  # PyMuPDF
-            with fitz.open(str(im)) as doc:
+            with PDF, fitz.open(str(im)) as doc:
                 pdf = doc.convert_to_pdf()
             d, i = im.with_suffix(".pdf"), 2
             while d.exists():

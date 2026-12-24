@@ -23,6 +23,7 @@ from typing import Optional
 
 from . import fresh
 from .paths import BUY, DB, MARKET
+from .pdf_lock import PDF, opened
 
 STORE = DB / "buy_quotes.jsonl"
 PICK = DB / "buy_quote_pick.json"
@@ -659,8 +660,8 @@ def save_doc(name: str, data: bytes) -> str:
     ext = Path(name).suffix.lower()
     if ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"):
         import fitz
-        img = fitz.open(stream=data, filetype=ext.lstrip(".").replace("jpg", "jpeg").replace("tif", "tiff").replace("tifff", "tiff"))
-        data = img.convert_to_pdf()
+        with PDF, fitz.open(stream=data, filetype=ext.lstrip(".").replace("jpg", "jpeg").replace("tif", "tiff").replace("tifff", "tiff")) as img:
+            data = img.convert_to_pdf()
         name = Path(name).stem + ".pdf"
     dest, i = folder / name, 2
     while dest.exists():
@@ -704,10 +705,11 @@ def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", s
     fn = from_filename(orig_name or Path(rel).name)
     fn_sup = book.match_filename(orig_name or Path(rel).name) if (orig_name or rel) else None
     out = []
-    with fitz.open(BUY / rel) as doc:
+    with opened(BUY / rel) as doc:
         for pno in range(len(doc)):
-            pix = doc[pno].get_pixmap(dpi=200)
-            img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+            with PDF:
+                png = doc[pno].get_pixmap(dpi=200).tobytes("png")
+            img = Image.open(io.BytesIO(png)).convert("RGB")
             res = eng(np.array(img))
             rows = []
             for box, txt, sc in zip(res.boxes if res.boxes is not None else [], res.txts or [], res.scores or []):
@@ -937,7 +939,7 @@ def import_buy5_file(path: Path, move: bool = True, force: bool = False, rel: st
     if sha in imported_sha() and not force:
         res["status"] = "取り込み済み(同じ中身)"
     else:
-        with fitz.open(path) as d:
+        with PDF, fitz.open(path) as d:
             n = d.page_count
         rows, heads = [], []
         for pg in range(1, n + 1):

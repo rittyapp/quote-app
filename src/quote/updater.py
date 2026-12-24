@@ -97,7 +97,26 @@ def check() -> dict:
 
 
 def status() -> dict:
-    return {k: _S[k] for k in ("enabled", "checked_at", "behind", "ahead", "commits", "error", "applying", "applied_at", "message", "branch", "head")}
+    return {k: _S[k] for k in ("enabled", "checked_at", "behind", "ahead", "commits", "error", "applying", "applied_at", "message", "branch", "head")} | {"auto_off": auto_off()}
+
+
+def auto_off() -> bool:
+    """自動更新をオフにしているか(db/update.json。サーバーごと。配布元には送らない)"""
+    import json
+    try:
+        return bool(json.loads((DATA / "db" / "update.json").read_text(encoding="utf-8")).get("auto_off"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def set_auto(off: bool) -> dict:
+    import json
+    p = DATA / "db" / "update.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"auto_off": bool(off), "at": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False), encoding="utf-8")
+    _S.update(message=None, notified=None)
+    print("自動更新をオフにしました(新しい版は「更新する」を押した時だけ入ります)" if off else "自動更新をオンにしました")
+    return status()
 
 
 def brief() -> dict:
@@ -278,7 +297,10 @@ def loop(busy=None) -> None:
         try:
             if (DATA / ".git").exists():
                 s = check()
-                if s.get("behind"):
+                if s.get("behind") and auto_off():
+                    _S["message"] = "自動更新はオフです。入れる時は「更新する」を押してください"
+                    wait = 5 * 60                       # オンに戻した時に、早めに気づく
+                elif s.get("behind"):
                     why = None
                     try:
                         why = busy() if busy else None

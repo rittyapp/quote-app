@@ -17,6 +17,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from . import ocr_proc
+from .pdf_lock import PDF
+
 VERSION = 1
 FIELDS = {"drawing_no": r"DRAWING\s*N|^DWG\.?\s*NO|^図番|^図面番号", "part_name": r"^TITLE|^品名|^名称",
           "material": r"^MATERIAL|^材質|^材料", "heat": r"^HEAT|^熱処理", "surface": r"^SURFACE|^表面処理"}
@@ -79,10 +82,11 @@ def _render(pdf: Path, dpi: int = 300):
         import pymupdf
     except ImportError:
         import fitz as pymupdf
-    with pymupdf.open(pdf) as doc:
+    with PDF, pymupdf.open(pdf) as doc:
         page = doc[0]
         r = page.rect
         clip = pymupdf.Rect(r.x0 + r.width * 0.45, r.y0 + r.height * 0.62, r.x1, r.y1)   # 右下の表題欄あたり
+        dpi = max(36, int(min(dpi, 6000 / (max(clip.width, clip.height) / 72))))       # 画像から作った PDF は紙がとても大きいことがある(メモリ不足になる)
         pix = page.get_pixmap(dpi=dpi, clip=clip)
         img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3][:, :, ::-1].copy()
     return img, (clip.x0, clip.y0, 72.0 / dpi)
@@ -221,12 +225,11 @@ def loop(lock) -> None:
             if not todo:
                 time.sleep(60)
                 continue
-            if not _engines():                        # 部品が無い時は図面に何も書かず、1回だけ知らせる(前は黙って飛ばしていた)
+            if not parts():                        # 部品が無い時は図面に何も書かず、1回だけ知らせる(前は黙って飛ばしていた)
                 if not _SAY["none"]:
                     _SAY["none"] = True
                     print("[!] 下読み(図番・材質の OCR)は、OCR の部品が入っていないので動いていません。サーバーPCで 自動見積もりアプリサーバー初期設定.bat を実行すると入ります")
                 time.sleep(600)
-                _ENG.clear()
                 continue
             todo.sort()
             for _, _, p in todo[:20]:
@@ -236,7 +239,11 @@ def loop(lock) -> None:
                 if not pdf.exists():
                     res = {"v": VERSION, "error": "ページのPDFがありません", "at": datetime.now().isoformat(timespec="seconds")}
                 else:
-                    res = read_page(pdf)
+                    try:
+                        res = ocr_proc.call("preread", pdf=str(pdf))      # 別のプログラムで読む(部品が落ちても見積アプリは落ちない)
+                    except ocr_proc.Crash as ex:
+                        res = {"v": VERSION, "error": f"文字を読めませんでした: {ex}", "at": datetime.now().isoformat(timespec="seconds")}
+                        print(f"下読みを飛ばしました(この図面はもう試しません) {p.stem}: {ex}")
                 with lock:
                     try:
                         rec = store.load(p)
@@ -248,6 +255,8 @@ def loop(lock) -> None:
                 if res.get("drawing_no"):
                     print(f"下読み {p.stem}: 図番 {res['drawing_no']['value']} 材質 {(res.get('material') or {}).get('value') or '-'} ({res.get('sec')}秒)")
             time.sleep(2)
+        except ocr_proc.Off:
+            return                                   # この PC では動かない(知らせは ocr_proc が1回だけ出す)
         except Exception as ex:  # noqa: BLE001
             print(f"下読みで失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
             time.sleep(120)

@@ -14,6 +14,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
+from . import ocr_proc
+from .pdf_lock import PDF
+
 VERSION = 1
 MIN_TEXT = 50            # これより文字が多ければ PDF の文字を使う
 MIN_NUMS = 5             # 読めた数字がこれより少ない図面は、照合の結果を出さない(読めていないだけなので)
@@ -103,7 +106,7 @@ def second(pdf: Path, first: dict) -> Optional[dict]:
     t0, nums = time.time(), set(first.get("nums") or [])
     if first.get("src") == "text":
         nums |= set((read(pdf, text_ok=False) or {}).get("nums") or [])
-    with pymupdf.open(pdf) as doc:
+    with PDF, pymupdf.open(pdf) as doc:
         page = doc[0]
         long = max(page.rect.width, page.rect.height) / 72
         pix = page.get_pixmap(dpi=int(min(300, 7800 / long)), colorspace=pymupdf.csGRAY)
@@ -135,7 +138,7 @@ def read(pdf: Path, ocr: bool = True, dpi: int = 200, text_ok: bool = True) -> O
     except ImportError:
         import fitz as pymupdf
     now = datetime.now().isoformat(timespec="seconds")
-    with pymupdf.open(pdf) as doc:
+    with PDF, pymupdf.open(pdf) as doc:
         page = doc[0]
         text = page.get_text()
         if text_ok and len(text.strip()) > MIN_TEXT:
@@ -236,9 +239,18 @@ def loop(lock) -> None:
             for p in todo[:20]:
                 pdf, t0 = p.with_suffix(".pdf"), time.time()
                 now = store.load(p)
-                res = None if not pdf.exists() else now["dimcheck"] if (now.get("dimcheck") or {}).get("v") == VERSION else read(pdf)
-                if res and _need2({**now, "dimcheck": res}):
-                    res = second(pdf, res)
+                res = None if not pdf.exists() else now["dimcheck"] if (now.get("dimcheck") or {}).get("v") == VERSION else read(pdf, ocr=False)
+                try:                                     # OCR は別のプログラムで(部品が落ちても見積アプリは落ちない)
+                    if res is None and pdf.exists():
+                        res = ocr_proc.call("dim", pdf=str(pdf))
+                    if res and _need2({**now, "dimcheck": res}):
+                        res = ocr_proc.call("dim2", pdf=str(pdf), first=res)
+                except ocr_proc.Crash as ex:
+                    res = {"v": VERSION, "src": "two", "nums": [], "at": datetime.now().isoformat(timespec="seconds"), "error": str(ex)}
+                    print(f"寸法の照合を飛ばしました(この図面はもう試しません) {p.stem}: {ex}")
+                except ocr_proc.Off:
+                    skip.add(p)
+                    continue
                 if res is None:                          # PDF が無い・OCR の部品が無い(下読みが知らせる)→ 起動し直すまで見ない
                     skip.add(p)
                     continue

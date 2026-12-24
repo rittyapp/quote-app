@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from .paths import MARKET
+from .pdf_lock import PDF
 
 PROFILE_DIR = MARKET / "profiles"
 
@@ -302,7 +303,7 @@ def ocr_page(path: Path, page: int, name: Optional[str] = None) -> dict:
     if "eng" not in _ENG:
         from rapidocr import RapidOCR
         _ENG["eng"] = RapidOCR(params={"Global.log_level": "error", "Rec.lang_type": "japan"})
-    with fitz.open(path) as doc:
+    with PDF, fitz.open(path) as doc:
         pix = doc[page - 1].get_pixmap(dpi=150)
         img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
     out = _ENG["eng"](np.array(img))
