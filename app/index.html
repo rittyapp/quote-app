@@ -42,7 +42,7 @@ button:disabled{opacity:.45;cursor:default}
 /* チェックした時だけ出るボタン。間違えて押さないように色を分ける(2026-12-22 ユーザー指示): 優先=橙 / 見積書出力=青 / 一括修正=緑 / テックス=紫 */
 #bPrio,#bQuote,#bBulk,#bTechs{color:#fff;font-weight:700}
 #bPrio{background:#8a6d45;border-color:#8a6d45} #bQuote{background:#45618a;border-color:#45618a}
-.supc[data-supc]{cursor:pointer} .supc[data-supc]:hover{text-decoration:underline} .supc.on{font-weight:700;background:#dcfae6}
+.supc[data-supc]{cursor:pointer} .supc[data-supc]:hover{text-decoration:underline} td[data-copyno]{cursor:copy} td[data-copyno]:hover{text-decoration:underline;background:#eff6ff} .supc.on{font-weight:700;background:#dcfae6}
 #dCorr h2 .viewsw{display:flex;flex-wrap:wrap;gap:0} #dCorr h2 .viewsw button{font-size:13px;white-space:nowrap;padding:6px 10px} #dCorr h2 button{white-space:nowrap} [data-pane=listx] .row,[data-pane=shinx] .row{justify-content:flex-start} #lxList select{width:130px} #lxList td,#lxList th{max-width:none;padding:3px 6px}
 .sxWrap{overflow-x:auto} .sxT{border-collapse:collapse;margin:6px 0} .sxT th{background:#3f5f8a;color:#fff;font-weight:600;font-size:12px;padding:4px 8px;border:1px solid #6f89ad;text-align:center} .sxT th.muted{color:#dbe5f3}
 .box .sxT td{border:1px solid var(--line);padding:6px;text-align:center;vertical-align:bottom;white-space:nowrap} .sxF{display:flex;justify-content:center;gap:8px;margin-bottom:4px}
@@ -730,7 +730,7 @@ function listCells(r){
 }
 // 白銅・シンクス・ミスミの価格の列(2026-12-22)。ダブルクリックで、図面詳細の「材料候補」のその材料屋のタブを開く
 function supCells(r){
-  const no = (k, o)=> k === "misumi" ? "" : `<td class="small"${o && o.web_no ? ` title="${esc(SUP_NM[k])}のWeb見積の番号${o.no_at ? "(見積した日 " + esc(String(o.no_at).slice(0,10)) + ")" : ""}"` : ""}>${esc((o && o.web_no) || "")}</td>`;
+  const no = (k, o)=> k === "misumi" ? "" : `<td class="small"${o && o.web_no ? ` data-copyno="${esc(o.web_no)}" title="クリックでコピー ・ ${esc(SUP_NM[k])}のWeb見積の番号${o.no_at ? "(見積した日 " + esc(String(o.no_at).slice(0,10)) + ")" : ""}"` : ""}>${esc((o && o.web_no) || "")}</td>`;
   return ["hakudo","shinx","misumi"].map(k=>{ const o = (r.sup||{})[k]; return supCell(r, k, o) + no(k, o); }).join("");
 }
 function supCell(r, k, o){
@@ -740,6 +740,13 @@ function supCell(r, k, o){
     return `<td class="num supc${used?" on":""}" data-supc="${k}" title="${esc([SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?"\n材料費に使っています":""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}</td>`;
 }
 const SUP_NM = {hakudo:"白銅", shinx:"シンクス", misumi:"ミスミ"};
+// 見積番号をクリック → クリップボードへ(2026-12-24 ユーザー指示)。ほかの PC(http)ではブラウザの新しいコピーの機能が使えないので、昔からのやり方も使う
+async function copyText(t){
+  try{ if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(t); return true; } }catch(e){}
+  const a = document.createElement("textarea"); a.value = t; a.readOnly = true; a.style.cssText = "position:fixed;top:0;left:0;opacity:0"; document.body.appendChild(a); a.select();
+  let ok = false; try{ ok = document.execCommand("copy"); }catch(e){} a.remove(); return ok; }
+["click","dblclick"].forEach(n=>document.addEventListener(n, async ev=>{ const m = ev.target.closest && ev.target.closest("td[data-copyno]"); if(!m) return; ev.preventDefault(); ev.stopPropagation(); if(n !== "click") return;
+  const v = m.dataset.copyno; (await copyText(v)) ? toast(`クリップボードに入れました: ${v}`) : warnToast(`コピーできませんでした。番号 ${v} を選んで Ctrl+C を押してください`); }, true));
 function dimMark(r){ const q = r.dimq; return q ? ` <span class="dimq" data-dimok="${esc(r.id)}" title="確かめたら、ダブルクリックで消せます。&#10;${esc(q.miss.join("・"))} が図面の数字に見つかりません(2通りの読み方で確かめました)。読み間違いか、足し算で出した寸法です。サイズを直しても消えます。">寸法確認</span>` : ""; }
 // 「寸法確認」をダブルクリック → 確かめた印を付けて消す(全部の PC で消える。寸法が変わったら、また確かめる。2026-12-23 ユーザー指示)
 async function dimOk(id, ok){ const j = await api("/api/dim_ok", {id, ok}), i = rows.findIndex(r=>r.id===id); if(i >= 0 && j.row){ rows[i] = j.row; render(); } }
