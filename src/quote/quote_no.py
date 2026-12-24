@@ -18,7 +18,7 @@ from . import hakudo_web as hw, shinx_web as sx
 from .material_quote import config as mcfg
 
 OUT = sx.CACHE / "quote_no"
-KEEP_DAYS = 55                               # シンクスの履歴で日付を選べるのは約2か月前まで
+KEEP_DAYS = 2                                # 新しく取った見積だけ。過去の分は履歴から入れない(2026-12-24 ユーザー指示)
 
 
 def shinx_history(op, d_from: str, d_to: str, **over) -> str:
