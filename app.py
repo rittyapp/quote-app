@@ -853,7 +853,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"pid": os.getpid(), "started_at": tray.STATE["started_at"], "url": _RUN.get("url"), "host": __import__("socket").gethostname(),
                                         "python": sys.version.split()[0], "tray": tray.STATE["tray"], "autostart": tray.autostart_on(),
                                         "data": str(ROOT), "clients": access_log.current(), "local": self._local(), "admin": True,
-                                        "self_ips": sorted(_RUN.get("self_ips") or ()), "user_tasks": _user_tasks()})
+                                        "self_ips": sorted(_RUN.get("self_ips") or ()), "user_tasks": _user_tasks(), "ocr": __import__("quote.ocr_proc", fromlist=["state"]).state()})
             if u.path == "/api/server/waiting":          # 概要の待ち数: 解析AI(ページ)・白銅・シンクス(図面の枚数。2026-12-22 ユーザー指示)
                 from quote import hakudo_auto, shinx_auto, shinx_web, agent_runner
                 r = [x for x in _rows_cached("all") if x.get("extraction") == "TODO"]
@@ -1377,7 +1377,7 @@ class H(BaseHTTPRequestHandler):
             r = netcheck.fix(key)
             print(f"常駐モニター: つながらない時の設定 {key}: {r.get('message')}")
             return self._send(200, r)
-        if _sp in ("/api/server/autostart", "/api/server/restart", "/api/server/open_logs", "/api/server/ai_run"):
+        if _sp in ("/api/server/autostart", "/api/server/restart", "/api/server/open_logs", "/api/server/ai_run", "/api/server/ocr_fix"):
             # トレイのメニューと同じ操作を常駐モニターから(2026-12-19 ユーザー指示)。サーバーPCの画面からだけ
             if not (self._local() if _sp.endswith("open_logs") else self._admin()):   # フォルダを開く窓はサーバーPCの画面に出るので、サーバーPCからだけ
                 return self._no_admin()
@@ -1395,6 +1395,9 @@ class H(BaseHTTPRequestHandler):
                 if sys.platform == "win32":
                     os.startfile(str(_tray.LOG_DIR))
                 return self._send(200, {"ok": True})
+            if _sp == "/api/server/ocr_fix":            # OCR の部品を直す(2026-12-24 ユーザー指示)
+                from quote import ocr_proc
+                return self._send(200, ocr_proc.fix())
             if _sp == "/api/server/restart":
                 print("常駐モニターから再起動します")
                 from quote import updater as _up

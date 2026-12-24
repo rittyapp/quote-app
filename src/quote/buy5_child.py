@@ -9,6 +9,8 @@ if __name__ == "__main__":
     out = os.fdopen(os.dup(1), "w", encoding="ascii", newline="\n")      # 部品が画面に出す文字と、返事を混ぜない
     os.dup2(2, 1)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from quote import vc_fix
+    vc_fix.preload()                                     # OCR の部品が古い Visual C++ の部品で落ちる PC のため
     from quote import buy_quotes as bq, read_profiles as rp
     for line in sys.stdin:
         try:

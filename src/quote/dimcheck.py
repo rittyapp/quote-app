@@ -248,8 +248,8 @@ def loop(lock) -> None:
                 except ocr_proc.Crash as ex:
                     res = {"v": VERSION, "src": "two", "nums": [], "at": datetime.now().isoformat(timespec="seconds"), "error": str(ex)}
                     print(f"寸法の照合を飛ばしました(この図面はもう試しません) {p.stem}: {ex}")
-                except ocr_proc.Off:
-                    skip.add(p)
+                except ocr_proc.Off:                     # この PC では OCR が動かない。「OCR を直す」の後は続きから
+                    time.sleep(20)
                     continue
                 if res is None:                          # PDF が無い・OCR の部品が無い(下読みが知らせる)→ 起動し直すまで見ない
                     skip.add(p)

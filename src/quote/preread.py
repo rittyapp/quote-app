@@ -256,7 +256,7 @@ def loop(lock) -> None:
                     print(f"下読み {p.stem}: 図番 {res['drawing_no']['value']} 材質 {(res.get('material') or {}).get('value') or '-'} ({res.get('sec')}秒)")
             time.sleep(2)
         except ocr_proc.Off:
-            return                                   # この PC では動かない(知らせは ocr_proc が1回だけ出す)
+            time.sleep(60)                           # この PC では動かない(知らせは ocr_proc が1回だけ出す)。「OCR を直す」の後は続きから
         except Exception as ex:  # noqa: BLE001
             print(f"下読みで失敗(アプリの修正が必要): {type(ex).__name__}: {ex}")
             time.sleep(120)

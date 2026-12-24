@@ -205,6 +205,10 @@ label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
           <div class="v" id="uState" style="font-size:18px">確認中…</div>
           <div class="toolbar" style="margin:8px 0 0"><button class="btn" id="uCheck">今すぐ確認</button><button class="btn pri" id="uGo" hidden>更新する</button><label style="display:inline-flex;align-items:center;gap:6px;margin-left:6px;font-size:14px;cursor:pointer" title="チェックを入れると、新しい版が出ても勝手に入れ替わりません。「更新する」を押した時だけ更新します"><input type="checkbox" id="uOff"> 自動更新をオフにする</label></div>
           <div class="s" id="uList"></div></div>
+        <div class="card" id="ocrCard" hidden><div class="t">画像の図面の文字読み(OCR)</div>
+          <div class="v" style="font-size:18px">この PC では動いていません</div>
+          <div class="toolbar" style="margin:8px 0 0"><button class="btn pri" id="ocrFix">OCR を直す</button></div>
+          <div class="s" id="ocrS"></div></div>
       </div>
       <div style="margin-top:12px">
         <div class="card" style="min-height:0"><div class="t">サーバーPC の準備(人がする事)</div>
@@ -321,6 +325,7 @@ async function loadStatus(){
     $("#rmt").hidden = !!status.local; $("#rmt").textContent = `サーバーPC ${status.host} の常駐モニターを開いています`;
     $("#bQuit").hidden = $("#bLogs").hidden = !status.local; $("#mkForm").hidden = !status.local; $("#mkRemote").hidden = !!status.local;
   }
+  const oc = status.ocr || {}; $("#ocrCard").hidden = !oc.off && !oc.fixing; if (oc.off && !oc.fixing && !$("#ocrFix").disabled) $("#ocrS").textContent = "押すと、Microsoft の公式サイトから「Visual C++ 再頒布可能パッケージ」を取って入れます。サーバーPCの画面に Windows の許可の窓が出るので「はい」を押してください。(" + oc.off + ")";
   renderHome();
 }
 // 待ち数(2026-12-22 ユーザー指示): 解析AI・白銅・シンクス
@@ -469,6 +474,7 @@ function renderNotice(){
   if (pw && !pw.set) n.push(auth.open_no_password ? ["#f87171", "接続のパスワードが未設定です。社内LANのどの PC からでもつなげる状態で、セキュリティ上の危険があります", "pc"]
     : ["#fbbf24", "接続のパスワードが未設定なので、ほかの PC からつなげません。ここでパスワードを決めてください", "pc"]);
   if (auth && (auth.devices || []).some(d => !d.allowed && d.tries)) n.push(["#fbbf24", "許可されていない PC がパスワードを入れてつなごうとしました", "pc"]);
+  if (status.ocr && status.ocr.off) n.push(["#fbbf24", "この PC では OCR(画像の図面の文字読み)が動いていません。ボタンで直せます", "sys"]);
   if ($("#updBadge").style.display !== "none") n.push(["#fbbf24", "見積アプリの新しい版、または更新の知らせがあります", "sys"]);
   if ($("#netBadge").style.display !== "none") n.push(["#fbbf24", "ほかの PC からつながらない原因が見つかりました", "net"]);
   const e = errs.filter(l => cls(l) === "e").length, w = errs.length - e;
@@ -717,6 +723,9 @@ $("#netRe").onclick = () => loadNet();
 
 async function loadAuto(){ try { const j = await (await fetch("/api/server/autostart")).json(); $("#cAuto").checked = !!j.on; $("#cAutoS").textContent = j.on ? "オン" : "オフ"; } catch (e) {} }
 $("#cAuto").onchange = async () => { const j = await post("/api/server/autostart", {on: $("#cAuto").checked}); gMsg(j.ok ? (j.on ? "自動起動をオンにしました" : "自動起動をオフにしました") : j.message, !j.ok); loadAuto(); };
+$("#ocrFix").onclick = async () => { const b = $("#ocrFix"); b.disabled = true; $("#ocrS").textContent = "ダウンロードしています。この後、サーバーPC(" + (status.host || "") + ")の画面に許可の窓が出ます(出ない時は、タスクバーで点滅している盾のマークを押す)…";
+  try { const r = await post("/api/server/ocr_fix"); $("#ocrS").textContent = r.message || r.error || ""; gMsg(r.message || r.error || "", !r.ok); } catch (e) { $("#ocrS").textContent = "送れませんでした: " + e; }
+  setTimeout(() => { b.disabled = false; loadStatus(); }, 6000); };
 $("#bLogs").onclick = async () => { const j = await post("/api/server/open_logs"); gMsg(j.ok ? "ログのフォルダを開きました" : (j.error || ""), !j.ok); };
 $("#bRestart").onclick = async () => {
   gMsg("再起動しています…"); try { await post("/api/server/restart"); } catch (e) {}

@@ -48,3 +48,43 @@ def test_slow(child):
     op.call("a")
     real = op._ask
     assert real({"op": "a", "x": 3}, 5) == 3
+
+
+def test_app_prepares_parts_by_itself(child, monkeypatch, capsys, tmp_path):
+    """部品が足りない PC: アプリが自分で用意して、もう一度試す。知らせ([!])は出さない"""
+    from quote import vc_fix
+    child("check")
+    monkeypatch.setattr(vc_fix, "WIN", True)
+    monkeypatch.setattr(vc_fix, "drop", lambda: None)
+
+    def private():
+        (tmp_path / "ocr_child.py").write_text(CHILD % "none")
+        return ""
+    monkeypatch.setattr(vc_fix, "private", private)
+    monkeypatch.setattr(op, "_keep_fault", lambda w: None)
+    assert op.call("a", x=5) == 5 and op.state()["off"] is None
+    assert "[!]" not in capsys.readouterr().out
+
+
+def test_button(child, monkeypatch, capsys, tmp_path):
+    from quote import vc_fix
+    child("check")
+    monkeypatch.setattr(op, "_keep_fault", lambda w: None)
+    with pytest.raises(op.Off):
+        op.call("a")
+    monkeypatch.setattr(vc_fix, "official", lambda: {"ok": False, "message": "押されなかった"})
+    assert op.fix()["ok"] is False and op.state()["off"]
+    (tmp_path / "ocr_child.py").write_text(CHILD % "none")
+    monkeypatch.setattr(vc_fix, "official", lambda: {"ok": True, "message": "入れました"})
+    assert op.fix()["ok"] and op.call("a", x=7) == 7            # 見積アプリを起動し直さなくても続きから
+
+
+def test_pick_only_needed_files(tmp_path):
+    import zipfile
+    from quote import vc_fix
+    with zipfile.ZipFile(tmp_path / "a.whl", "w") as z:
+        for n in ("x.data/data/msvcp140.dll", "x.data/data/Scripts/msvcp140.dll", "x.data/data/evil.dll", "x.data/data/../../msvcp140_1.dll", "x/a.py"):
+            z.writestr(n, b"1")
+    (tmp_path / "o").mkdir()
+    assert sorted(p.name for p in vc_fix.pick(tmp_path / "a.whl", tmp_path / "o")) == ["msvcp140.dll", "msvcp140_1.dll"]
+    assert sorted(p.name for p in (tmp_path / "o").iterdir()) == ["msvcp140.dll", "msvcp140_1.dll"]

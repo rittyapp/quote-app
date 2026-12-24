@@ -39,7 +39,12 @@ def do(q: dict):
 if __name__ == "__main__":
     out = os.fdopen(os.dup(1), "w", encoding="ascii", newline="\n")      # 部品が画面に出す文字と、返事を混ぜない
     os.dup2(2, 1)
+    import faulthandler
+    if os.environ.get("AQ_FAULT"):                       # 強制終了した時に、どの部品の中だったかを残す
+        faulthandler.enable(open(os.environ["AQ_FAULT"], "w", encoding="utf-8"))  # noqa: SIM115
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from quote import vc_fix
+    vc_fix.preload()
     for line in sys.stdin:
         try:
             r = {"ok": True, "r": do(json.loads(line))}
