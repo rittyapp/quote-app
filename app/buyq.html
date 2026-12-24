@@ -92,6 +92,16 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <h2>【5】仕入れ見積もり フォルダの資料</h2>
     <div id="f5b" class="sub">数えています…</div>
   </div>
+  <div class="card" id="wt">
+    <h2>フォルダの監視 <span class="sub" style="font-weight:400">30分ごとに見て、新しい資料だけを【5】へコピーします(元のフォルダは変えません)</span></h2>
+    <div class="row">
+      <label><input type="checkbox" id="wOn"> 監視する</label>
+      <input type="text" id="wDir" placeholder="新しい資料が入るフォルダ(例 \\サーバー名\FAX受信)" style="flex:1;min-width:260px;max-width:640px"><button id="wPick">フォルダを選ぶ</button>
+      <label><input type="checkbox" id="wSub"> 中のフォルダも見る</label>
+      <label title="これより古い資料はコピーしません。空なら全部"><input type="date" id="wSince"> より新しい資料だけ</label>
+      <button class="primary" id="wSave" disabled>保存</button><button id="wNow">今すぐ確認</button></div>
+    <div id="wSt" class="small muted" style="margin-top:8px"></div>
+  </div>
   <div class="card">
     <h2>取り込みの状況 <span class="sub" style="font-weight:400" id="dropLast"></span></h2>
     <div id="jobs" class="sub">まだありません</div>
@@ -111,6 +121,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <button id="ignSel" disabled title="選んだ行を原価に使わない印にします。消えません。後で戻せます">選んだ行を使わない</button>
     <button id="useSel" disabled>選んだ行を使う(戻す)</button>
     <span class="sub" id="cnt"></span>
+    <span class="row" style="gap:6px"><select id="csvBy" title="CSV を分ける単位"><option value="supplier">仕入先ごと</option><option value="customer">客先ごと</option></select><button id="csvOut" title="今の絞り込みに合う行を CSV に出します。2社以上は zip になります">CSV出力</button></span>
     <span class="sub" style="margin-left:auto"><span class="legend">OCR の値</span> <span class="legend" style="background:var(--hum);border-color:var(--accent)">人が入れた値</span> <span class="legend" style="border-style:dashed;border-color:var(--warn);font-style:italic">推定(ファイル名・品名)</span> <span class="legend" style="outline:2px solid var(--warn)">未保存</span></span>
   </div>
   <div id="tiles" hidden></div>
@@ -222,7 +233,7 @@ function f5draw(j){
       ${box("資料の日時", dtf(j.newest), `最新。一番古い資料: ${dtf(j.oldest)}`)}
       ${box("最後に解析した日時", dtf(j.last), "")}</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">${on ? `<button data-f5="pause">中断する</button>` : `<button class="primary" data-f5="start">${j.state === "pause" ? "解析を続ける" : "解析する"}</button>`}<span>${st}</span></div>
-    <div class="small muted" style="margin-top:8px">資料の日時は、ファイル名の受信日時です。図番が図面と合った行は「要確認」に出ます。値を確かめて「選んだ行を使う」を押すと、原価に使います(押すまでは使いません)。合わない行は「全件」に「図面なし」で残ります。</div>`;
+    <div class="small muted" style="margin-top:8px">資料の日時は、ファイル名の受信日時です。図番が図面と合った行は「要確認」に出ます。値を確かめて「選んだ行を使う」を押すと、原価に使います(押すまでは使いません)。合わない行は「全件」に「合う図番なし」で残ります。</div>`;
   $("#dropLast").textContent = `個別に入れた資料 ${n(j.drop.n)} 件 ・ 最後に解析した日時 ${dtf(j.drop.last)}`;
   $("#f5b [data-f5]").onclick = e => { const b = e.currentTarget; b.disabled = true; f5load({do: b.dataset.f5}); };
 }
@@ -466,6 +477,34 @@ $("#supFile").onchange = async () => {
   }catch(e){ box.innerHTML = `<span class="bad">${esc(e.message)}</span> <button data-x>閉じる</button>`; box.querySelector("[data-x]").onclick = () => { box.hidden = true; }; }
 };
 $("#sq").oninput = drawSups; $("#onlyNone").onchange = drawSups; $("#onlyUsed").onchange = drawSups;
+// ---------- フォルダの監視・CSV出力(2026-12-24 ユーザー指示)
+let WT = null, WTM = null;
+const wDirty = () => { $("#wSave").disabled = !WT || !WT.local || (WT.on === $("#wOn").checked && WT.folder === $("#wDir").value.trim() && WT.sub === $("#wSub").checked && WT.since === $("#wSince").value); };
+function wDraw(j, keep){
+  WT = j; if(!keep){ $("#wOn").checked = j.on; $("#wDir").value = j.folder; $("#wSub").checked = j.sub; $("#wSince").value = j.since; }
+  ["#wOn","#wDir","#wSub","#wSince"].forEach(s => $(s).disabled = !j.local); $("#wPick").hidden = $("#wSave").hidden = !j.local; $("#wNow").disabled = !j.on || j.busy; wDirty();
+  const l = j.last, n = v => Number(v||0).toLocaleString();
+  $("#wSt").innerHTML = (j.busy ? `<b class="ok">確認しています…</b> ` : j.on ? "" : "監視していません。フォルダを選び、「監視する」にチェックを入れて保存してください。") +
+    (l && j.on ? (l.error ? `<b class="bad">${esc(l.error)}</b>(${dtf(l.at)})` : `最後に見た日時 ${dtf(l.at)} ・ コピーした <b class="ok">${n(l.new)}</b> 件 ・ もうある ${n(l.same)} 件${l.old ? ` ・ 日付より古い ${n(l.old)} 件` : ""}${l.wait ? ` ・ 書きかけなどで次の回に見る ${n(l.wait)} 件` : ""}`) : "") +
+    (j.on && j.next && !j.busy ? ` ・ 次は ${dtf(j.next)} ごろ` : "") + (j.local ? "" : " ・ 設定はサーバーPCの画面から変えられます");
+  clearTimeout(WTM); if(j.busy) WTM = setTimeout(() => wLoad(true), 3000);
+}
+async function wLoad(keep){ try{ wDraw(await api("/api/buyq/watch"), keep); }catch(e){ $("#wSt").textContent = "読み込めませんでした: " + e.message; } }
+["#wOn","#wSub","#wSince"].forEach(s => $(s).onchange = wDirty); $("#wDir").oninput = wDirty;
+$("#wPick").onclick = async () => { const b = $("#wPick"); b.disabled = true; try{ const j = await api("/api/buyq/watch", {pick: 1, initial: $("#wDir").value}); if(j.folder){ $("#wDir").value = j.folder; $("#wOn").checked = true; wDirty(); } }catch(e){ say(e.message, false); } b.disabled = false; };
+$("#wSave").onclick = async () => { try{ const j = await api("/api/buyq/watch", {on: $("#wOn").checked, folder: $("#wDir").value.trim(), sub: $("#wSub").checked, since: $("#wSince").value}); wDraw({...j, busy: j.on}); say(j.on ? "保存しました。今から1回確認します" : "保存しました(監視は止めています)"); }catch(e){ say("保存できませんでした: " + e.message, false); } };
+$("#wNow").onclick = async () => { try{ wDraw(await api("/api/buyq/watch", {now: 1}), true); }catch(e){ say(e.message, false); } };
+$("#csvOut").onclick = async () => {
+  const st = TAB === "rev" ? "要確認" : $("#fStatus").value, rows = filtered().filter(r => st || !["使わない","単価なし"].includes(r.status)), b = $("#csvOut");
+  if(!rows.length){ say("出す行がありません", false); return; }
+  if(dirtyCount()){ say("まだ保存していない入力があります。先に保存してください", false); return; }
+  b.disabled = true; b.textContent = "作っています…";
+  try{ const j = await api("/api/buyq/csv", {ids: rows.map(r => r.id), by: $("#csvBy").value}), a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(j.data), c => c.charCodeAt(0))])); a.download = j.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    say(`${rows.length.toLocaleString()} 行を ${j.name} に出しました`); }
+  catch(e){ say("出せませんでした: " + e.message, false); }
+  b.disabled = false; b.textContent = "CSV出力"; };
+wLoad();
 // ---------- 起動
 let t0 = "in"; try{ t0 = localStorage.getItem("buyqTab") || "in"; }catch(e){}
 showTab(t0); BOOT = true; load(); f5load();

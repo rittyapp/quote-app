@@ -811,6 +811,9 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/buyq/folder5":          # 【5】フォルダの資料の数・日時・まとめて解析の様子(2026-12-23)
                 from quote import buy5_batch
                 return self._send(200, buy5_batch.view(q.get("v") or ""))
+            if u.path == "/api/buyq/watch":            # 30分ごとに見るフォルダ(2026-12-24)
+                from quote import buy_watch
+                return self._send(200, {**buy_watch.view(), "local": self._local()})
             if u.path == "/api/buyq/list":              # 取り込んだ見積の全部と仕入先。v = 画面が持っている版。同じなら中身は送らない / jobs_only=1 は件数と取り込みの状況だけ
                 from quote import buy_draw, buy_quotes as bq
                 w = bq.view()
@@ -1582,6 +1585,30 @@ class H(BaseHTTPRequestHandler):
                 who = _al5.who(self._ip())
                 buy5_batch.start(who) if self._body().get("do") == "start" else buy5_batch.pause(who)
                 return self._send(200, buy5_batch.view())
+            if u.path == "/api/buyq/watch":            # 見るフォルダの設定(サーバーPCだけ)・今すぐ確認(2026-12-24 ユーザー指示)
+                from quote import buy_watch
+                b = self._body()
+                if b.get("now"):
+                    buy_watch.now()
+                    return self._send(200, {**buy_watch.view(), "busy": True, "local": self._local()})
+                if not self._local():
+                    return self._send(403, {"error": "フォルダの設定は、サーバーPCの画面からだけ変えられます"})
+                if b.get("pick"):
+                    from quote import techs_export
+                    return self._send(200, {"folder": techs_export.pick_folder(str(b.get("initial") or ""), "新しい資料が入るフォルダ(30分ごとに見ます)を選ぶ")})
+                try:
+                    return self._send(200, {**buy_watch.set_conf(b), "local": True})
+                except ValueError as ex:                     # フォルダの打ち間違いなど: 画面に理由を出すだけ(ログに出さない)
+                    return self._send(400, {"error": str(ex)})
+            if u.path == "/api/buyq/csv":              # 見えている行を、仕入先ごと・客先ごとの CSV に(2026-12-24 ユーザー指示)
+                from quote import buy_csv
+                b = self._body()
+                try:
+                    nm, data = buy_csv.export(b.get("ids") or [], str(b.get("by") or "supplier"))
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
+                import base64
+                return self._send(200, {"name": nm, "data": base64.b64encode(data).decode("ascii")})
             if u.path == "/api/buyq/to_quote":         # 仕入先の資料の図面のページを、自動見積もりに入れる(2026-12-24 ユーザー指示)
                 from quote import access_log as _al6
                 return self._send(200, _buyq_to_quote([(x["file"], x["page"]) for x in self._body().get("items") or []], _al6.who(self._ip())))
@@ -2655,6 +2682,8 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=_b5.loop, args=(_buyq_recalc, lambda: _BUYQ_Q.unfinished_tasks > 0, lambda: _quiet(600)), daemon=True).start()
     from quote import buy_draw as _bd                     # 仕入先の資料から図面のページを見分ける(2026-12-24)
     threading.Thread(target=_bd.loop, daemon=True).start()
+    from quote import buy_watch as _bw                    # 決めたフォルダを30分ごとに見て、【5】へコピーする(2026-12-24)
+    threading.Thread(target=_bw.loop, daemon=True).start()
     from quote import purchase as _purchase
     threading.Thread(target=_purchase.loop, args=(est, LOCK), daemon=True).start()
     from quote import preread as _preread

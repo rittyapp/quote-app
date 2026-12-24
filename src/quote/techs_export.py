@@ -311,7 +311,7 @@ def open_folder(path: str) -> None:
         subprocess.Popen(["xdg-open", path])
 
 
-def pick_folder(initial: str = "") -> Optional[str]:
+def pick_folder(initial: str = "", title: str = "自動入力の保存先(テックス入力の 入力フォルダ)を選ぶ") -> Optional[str]:
     """フォルダを選ぶ画面(エクスプローラーと同じ)を、見積アプリが動いているPCに出す。"""
     import tkinter as tk
     from tkinter import filedialog
@@ -319,7 +319,7 @@ def pick_folder(initial: str = "") -> Optional[str]:
     root.withdraw()
     root.attributes("-topmost", True)
     try:
-        d = filedialog.askdirectory(title="自動入力の保存先(テックス入力の 入力フォルダ)を選ぶ", initialdir=initial or None, mustexist=True)
+        d = filedialog.askdirectory(title=title, initialdir=initial or None, mustexist=True)
     finally:
         root.destroy()
     return d or None
