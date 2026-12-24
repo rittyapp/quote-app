@@ -819,7 +819,7 @@ class H(BaseHTTPRequestHandler):
                 w = bq.view()
                 full = not q.get("jobs_only") and q.get("v") != w["v"]
                 return self._send(200, {"v": w["v"], "rows": w["rows"] if full else None, "suppliers": w["sup"] if full else None, "looking": buy_draw.RUN["left"],
-                                        "count": {"rev": sum(r["status"] == "要確認" for r in w["rows"]), "pre": len({(r["file"], r["page"]) for r in w["rows"] if r.get("pre")}), "all": len({(r.get("file"), r.get("page") or 1) for r in w["rows"] if not r.get("pre")}), "sup": len(w["sup"])}, "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
+                                        "count": {"rev": sum(r["status"] == "要確認" for r in w["rows"]), "pre": len({(r["file"], r["page"]) for r in w["rows"] if r.get("pre")}), "all": len({(r.get("file"), r.get("page") or 1) for r in w["rows"] if not r.get("pre")}), "sup": sum(1 for x in w["sup"] if x.get("n") and not x.get("new")), "noreg": w.get("noreg") or 0}, "jobs": [{k: v for k, v in j.items() if k != "sha"} for j in _BUYQ_JOBS[-30:]],
                                         "queue": {"wait": sum(1 for j in _BUYQ_JOBS if j["status"] == "待ち"), "running": sum(1 for j in _BUYQ_JOBS if j["status"] == "OCR中"),
                                                   "done": sum(1 for j in _BUYQ_JOBS if j["status"] == "済み"), "fail": sum(1 for j in _BUYQ_JOBS if j["status"] == "読めませんでした")}})
             if u.path == "/api/buyq/suppliers.xlsx":    # 仕入先の画面を Excel に(2026-12-23)
@@ -1570,18 +1570,24 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/buyq/edit":              # 取り込んだ行を直す(図番の付け直し・範囲・この行は使わない)
                 b = self._body()
                 from quote import buy_quotes as bq
-                r = bq.edit_row(str(b["qid"]), dict(b.get("fields") or {}))
+                r = (bq.save_edits([(str(b["qid"]), dict(b.get("fields") or {}))])[0] or [{}])[0]
                 threading.Thread(target=lambda: _buyq_recalc(bq.pages_for([r])), daemon=True).start()   # 計算し直しは裏で(画面を待たせない)
                 return self._send(200, {"ok": True, "row": r})
             if u.path == "/api/buyq/edit_many":         # まとめて直す(資料の仕入先・日付をまとめて / 選んだ行を使わない など)
                 b = self._body()
                 from quote import buy_quotes as bq
                 if b.get("items"):                      # 「変更をまとめて保存」: 行ごとに違う中身を1回で
-                    rows = bq.edit_rows([(str(x["qid"]), dict(x.get("fields") or {})) for x in b["items"]])
+                    its = [(str(x["qid"]), dict(x.get("fields") or {})) for x in b["items"]]
                 else:
-                    rows = bq.edit_many([str(x) for x in b.get("qids") or []], dict(b.get("fields") or {}))
+                    its = [(str(x), dict(b.get("fields") or {})) for x in b.get("qids") or []]
+                rows, learned = bq.save_edits(its)
+                for x in learned:
+                    print(f"仕入先FAX一括解析: 送り元「{x['sender']}」を「{x['supplier']}」として覚えました")
+                if learned:                             # 会社が変わった行は、含む範囲も変わる
+                    ns = {bq.nk(x["supplier"]) for x in learned}
+                    rows = rows + [x for x in bq.all_quotes() if bq.nk(x.get("supplier")) in ns]
                 threading.Thread(target=lambda: _buyq_recalc(bq.pages_for(rows)), daemon=True).start()
-                return self._send(200, {"ok": True, "n": len(rows)})
+                return self._send(200, {"ok": True, "n": len(its), "learned": learned})
             if u.path == "/api/buyq/supplier_delete":   # 仕入先を一覧から消す / 元に戻す(undo)
                 b = self._body()
                 from quote import buy_quotes as bq

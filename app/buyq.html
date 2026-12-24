@@ -70,7 +70,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <button data-t="in" class="on">取り込み</button>
     <button data-t="pre" title="まだ読み取っていない資料">解析前<span class="n" id="nPre" title="ページの数">-</span></button>
     <button data-t="all" title="読み取りが終わった資料">解析済み<span class="n" id="nAll" title="一覧に出しているページの数">-</span></button>
-    <button data-t="sup">仕入先<span class="n" id="nSup">-</span></button>
+    <button data-t="sup">取引先一覧設定<span class="n" id="nSup" title="資料がある会社の数">-</span></button>
   </div>
   <div class="right"><span class="sub" id="busy"></span><a href="/" target="_blank">見積アプリを開く</a></div>
 </header>
@@ -116,6 +116,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <span class="sw"><button data-v="list">リスト</button><button data-v="tile">タイル</button></span>
     <button class="primary" id="saveAll" disabled>変更をまとめて保存</button>
     <button class="send" id="sendSel" disabled>選んだ図面を自動見積に入れる</button>
+    <span class="row" id="asBox" style="gap:6px"><input type="text" id="asSup" list="supList" placeholder="選んだ資料の会社" style="width:190px"><button id="asBtn" disabled title="選んだページの仕入先を、この会社にします。同じ送り元(ファイル名の頭の電話番号・会社名)の資料も、次からこの会社になります">会社を割り当てる</button></span>
     <button id="ignSel" disabled title="選んだ行を原価に使わない印にします。消えません。後で戻せます">選んだ行を使わない</button>
     <button id="useSel" disabled>選んだ行を使う(戻す)</button>
     <span class="sub" id="cnt"></span>
@@ -135,18 +136,20 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <div class="toolbar">
     <input type="text" id="sq" placeholder="仕入先・仕入先Noで絞り込む" style="width:260px">
     <label><input type="checkbox" id="onlyNone"> 範囲が未設定だけ</label>
-    <label><input type="checkbox" id="onlyUsed"> 見積がある仕入先だけ</label>
+    <label title="チェックが無い時は、解析した資料がある会社だけを出します(名前で絞り込んだ時は、資料が無い会社も出ます)"><input type="checkbox" id="allSup"> 資料が無い会社も出す</label>
     <button class="primary" id="supAdd">＋仕入先を追加</button>
     <button id="supOut" title="取引先一覧(マスター)の全部を、非表示の会社も含めて、仕入先No の順に Excel に出します(絞り込みは関係ありません)">Excel出力</button>
     <button id="supIn" title="Excel出力で出したファイルを直して入れます。先に、変わる所が出ます">Excel入力</button><input type="file" id="supFile" accept=".xlsx" hidden>
     <span class="sub">変えるとすぐ保存します。会社名を押すと「正式な会社名」「正規化する言葉」と、お客様・溶接などの印を直せます。チェックした物は見積の価格に含まれるとみなし、アプリの計算から外します(全部 = 全加工)</span>
   </div>
+  <button id="noReg" hidden style="display:block;width:100%;text-align:left;padding:10px 14px;margin-bottom:10px;border-color:var(--warn);background:var(--warnbg)"></button>
   <div id="supPlan" hidden style="border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px;background:var(--accent2)"></div>
   <div class="tbl"><table id="sups" style="min-width:1320px">
     <colgroup><col style="width:120px"><col style="width:320px"><col style="width:200px"><col style="width:70px"><col style="width:70px"><col style="width:80px"><col style="width:90px"><col style="width:80px"><col><col style="width:70px"><col style="width:96px"></colgroup>
-    <thead><tr><th title="自社で決めている仕入先の番号。直して欄から出ると保存します">仕入先No</th><th>仕入先(正式な会社名)</th><th>区分</th><th>材料</th><th>加工</th><th>熱処理</th><th>表面処理</th><th>見積</th><th>メモ</th><th></th><th></th></tr></thead><tbody></tbody></table></div>
+    <thead><tr><th title="自社で決めている仕入先の番号。直して欄から出ると保存します">仕入先No</th><th>仕入先(正式な会社名)</th><th>区分</th><th>材料</th><th>加工</th><th>熱処理</th><th>表面処理</th><th title="解析済みの資料のページの数。押すと、その会社だけを出します">資料</th><th>メモ</th><th></th><th></th></tr></thead><tbody></tbody></table></div>
 </section>
 </main>
+<datalist id="supList"></datalist>
 <div id="msg"></div>
 <script>
 const $ = s => document.querySelector(s);
@@ -168,7 +171,7 @@ function showTab(t){
   document.querySelector('[data-p="in"]').hidden = t !== "in";
   document.querySelector('[data-p="list"]').hidden = !(t === "pre" || t === "all");
   document.querySelector('[data-p="sup"]').hidden = t !== "sup";
-  if(SEL.size) SEL.clear(); ["#fStatus","#saveAll","#ignSel","#useSel","#legend"].forEach(x => $(x).hidden = t === "pre"); $("#csvOut").parentElement.hidden = t === "pre";      // 解析前は、値がまだ無いので 直す・CSV のボタンを出さない
+  if(SEL.size) SEL.clear(); ["#fStatus","#saveAll","#ignSel","#useSel","#legend","#asBox"].forEach(x => $(x).hidden = t === "pre"); $("#csvOut").parentElement.hidden = t === "pre";      // 解析前は、値がまだ無いので 直す・CSV のボタンを出さない
   try{ localStorage.setItem("buyqTab", t); }catch(e){}
   if(t === "in"){ if(F5T) f5load(); return; }
   if(VER){ t === "sup" ? drawSups() : drawList(true); } if(BOOT) load();      // 変わっていなければ、中身は送られてこない
@@ -194,7 +197,7 @@ drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
 drop.ondragleave = () => drop.classList.remove("on");
 drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); upload([...e.dataTransfer.files]); };
 // ---------- データ
-let ROWS = [], SUPS = [], JOBS = [], QUEUE = {}, SHOWN = 60, VER = "", LOOKING = 0;
+let ROWS = [], SUPS = [], JOBS = [], QUEUE = {}, SHOWN = 60, VER = "", LOOKING = 0, NOREG = 0;
 const DIRTY = {};          // qid → {field: value}
 const SEL = new Set();
 async function load(){       // 一覧は、解析前・解析済み・仕入先を開いた時だけ読む。前に読んだ版(VER)から変わっていなければ中身は来ない(2026-12-24 ユーザー指示)
@@ -202,9 +205,9 @@ async function load(){       // 一覧は、解析前・解析済み・仕入先
   try{
     const l = await api("/api/buyq/list?" + (lite ? "jobs_only=1" : "v=" + VER));
     JOBS = l.jobs || []; QUEUE = l.queue || {}; LOOKING = l.looking || 0;
-    { const o = [...$("#fStatus").options].find(x => x.value === "要確認"); o.textContent = `要確認(${l.count.rev} 行)`; } $("#nPre").textContent = l.count.pre; $("#nAll").textContent = l.count.all; $("#nSup").textContent = l.count.sup;
+    { const o = [...$("#fStatus").options].find(x => x.value === "要確認"); o.textContent = `要確認(${l.count.rev} 行)`; } $("#nPre").textContent = l.count.pre; $("#nAll").textContent = l.count.all; $("#nSup").textContent = l.count.sup; NOREG = l.count.noreg || 0;
     drawJobs();
-    if(l.rows){ ROWS = l.rows; SUPS = l.suppliers || []; VER = l.v;
+    if(l.rows){ ROWS = l.rows; SUPS = l.suppliers || []; VER = l.v; $("#supList").innerHTML = SUPS.filter(x => !x.new).map(x => `<option value="${esc(nfkc(x.name))}">${esc(x.code||"")}</option>`).join("");
       if(TAB === "pre" || TAB === "all") drawList(); if(TAB === "sup") drawSups(); }
   }catch(e){ say("読み込めませんでした: " + e.message, false); }
   $("#busy").textContent = "";
@@ -248,12 +251,15 @@ function drawJobs(){
 }
 // ---------- 一覧(資料ごとにまとめる)
 function supOpts(){       // 会社名の横に件数(ページの数)。今の状態・種類・検索に合う物だけを数える(2026-12-24 ユーザー指示)
-  const n = {}, cur = $("#fSup").value, all = filtered(true); { const m = {}; all.forEach(r => { if(r.supplier) (m[r.supplier] ||= new Set()).add(r.file + "|" + (r.page||1)); }); for(const k in m) n[k] = m[k].size; } if(cur && !(cur in n)) n[cur] = 0;
-  const h = `<option value="">仕入先: すべて(${new Set(all.map(r => r.file + "|" + (r.page||1))).size.toLocaleString()} 件)</option>` + Object.keys(n).sort().map(x => `<option value="${esc(x)}">${esc(x)}(${n[x].toLocaleString()} 件)</option>`).join("");
+  const n = {}, cur = $("#fSup").value, all = filtered(true); { const m = {}; all.forEach(r => { if(r.supplier) (m[r.supplier] ||= new Set()).add(r.file + "|" + (r.page||1)); }); for(const k in m) n[k] = m[k].size; } if(cur && cur !== "*" && !(cur in n)) n[cur] = 0;
+  const nr = new Set(all.filter(r => r.noreg).map(r => r.file + "|" + (r.page||1))).size;
+  const h = `<option value="">仕入先: すべて(${new Set(all.map(r => r.file + "|" + (r.page||1))).size.toLocaleString()} 件)</option><option value="*">取引先一覧に登録なし(${nr.toLocaleString()} 件)</option>` + Object.keys(n).sort().map(x => `<option value="${esc(x)}">${esc(x)}(${n[x].toLocaleString()} 件)</option>`).join("");
   if(supOpts.h !== h){ supOpts.h = h; $("#fSup").innerHTML = h; $("#fSup").value = cur; } }
+function goSup(v){       // 取引先一覧設定の件数 → 「解析済み」でその会社だけ("*" = 登録なし)。2026-12-24 ユーザー指示
+  $("#q").value = ""; $("#fStatus").value = ""; $("#fKind").value = ""; const s = $("#fSup"); if(![...s.options].some(o => o.value === v)) s.add(new Option(v, v)); s.value = v; supOpts.h = ""; showTab("all"); window.scrollTo(0, 0); }
 function filtered(noSup){
   const q = nfkc($("#q").value).toLowerCase().trim(), pre = TAB === "pre", kd = $("#fKind").value, st = pre ? "" : $("#fStatus").value, sp = noSup ? "" : $("#fSup").value;
-  return ROWS.filter(r => !!r.pre === pre && (!st || r.status === st) && (!kd || (kd === "doc" ? !r.draw : kd === "sent" ? r.sent : kd === "new" ? r.draw && !r.sent : r.draw)) && (!sp || r.supplier === sp) &&
+  return ROWS.filter(r => !!r.pre === pre && (!st || r.status === st) && (!kd || (kd === "doc" ? !r.draw : kd === "sent" ? r.sent : kd === "new" ? r.draw && !r.sent : r.draw)) && (!sp || (sp === "*" ? r.noreg : r.supplier === sp)) &&
     (!q || nfkc([r.drawing_no, r.name, r.grade, r.size, r.supplier, r.file_label, r.supplier_raw].join(" ")).toLowerCase().includes(q)));
 }
 function val(r, f){ return (DIRTY[r.id] && f in DIRTY[r.id]) ? DIRTY[r.id][f] : r[f]; }
@@ -307,7 +313,7 @@ function drawList(reset){
       <td colspan="3"><span class="doc">${g.url?`<a href="${g.url}" target="_blank" title="資料を開く">${esc(g.label||"(資料なし)")}</a>`:esc(g.label||"(資料なし)")}</span>${g.page?` <span class="muted">${g.page}${g.n > 1 ? ` / <a href="/api/buyq/doc?f=${encodeURIComponent(g.file)}" target="_blank" title="元の資料(全 ${g.n} ページ)を開く">${g.n}</a>` : ""} ページ</span>`:""} ${f.draw?`<span class="badge b-draw">図面</span>`:""} ${sendHtml(f)}
         ${f.supplier_raw && nfkc(f.supplier_raw) !== f.supplier ? `<span class="muted small"> ・ 読み取り: ${esc(nfkc(f.supplier_raw))}</span>` : ""}</td>
       <td colspan="6"><div class="row" style="gap:6px;flex-wrap:nowrap">
-        <span class="muted small">仕入先</span><input type="text" data-gf="supplier" value="${esc(gsup||"")}" style="width:220px" placeholder="仕入先">
+        <span class="muted small">仕入先</span><input type="text" list="supList" data-gf="supplier" value="${esc(gsup||"")}" style="width:220px" placeholder="仕入先">
         <span class="muted small">日付</span><input type="text" data-gf="date" value="${esc(gdt||"")}" style="width:120px" placeholder="2026-12-11">
         <button class="primary" data-gapply disabled title="この資料で直した所(仕入先・日付・下の行)を全部保存します。仕入先・日付は、この資料の全部の行に入ります">入力保存</button></div></td>
       <td class="small muted">${g.rows.length} 行</td></tr>` +
@@ -326,7 +332,7 @@ function drawList(reset){
 }
 function dirtyCount(){ return Object.keys(DIRTY).length; }
 function updBtns(){ const n = dirtyCount(); $("#saveAll").disabled = !n; $("#saveAll").textContent = n ? `変更をまとめて保存(${n} 行)` : "変更をまとめて保存";
-  $("#ignSel").disabled = $("#useSel").disabled = !SEL.size; const k = pagesOf(SEL).length; $("#sendSel").disabled = !k; $("#sendSel").textContent = "選んだ図面を自動見積に入れる" + (k ? `(${k} 枚)` : ""); }
+  $("#ignSel").disabled = $("#useSel").disabled = $("#asBtn").disabled = !SEL.size; const k = pagesOf(SEL).length; $("#sendSel").disabled = !k; $("#sendSel").textContent = "選んだ図面を自動見積に入れる" + (k ? `(${k} 枚)` : ""); }
 function wireList(){
   const tb = $("#tbl tbody");
   tb.querySelectorAll("input[data-f]").forEach(i => i.oninput = () => {
@@ -360,14 +366,14 @@ async function save(ids){
     for(const k of ["qty","unit_price"]) if(k in f) f[k] = f[k] === "" ? null : Number(String(f[k]).replace(/,/g,""));
     items.push({qid: id, fields: f});
   }
-  try{ const j = await api("/api/buyq/edit_many", {items});
+  let j = {}; try{ j = await api("/api/buyq/edit_many", {items});
     if(j.n !== items.length) throw new Error("サーバーPCの見積アプリが古い版のまま動いています。常駐モニターの「再起動」を押してから、もう一度保存してください"); }
   catch(e){ $("#busy").textContent = ""; say(`保存できませんでした: ${e.message}`, false); return; }
   for(const it of items){                       // 保存の間にまた直した欄は残す
     const d = DIRTY[it.qid]; if(!d) continue;
     for(const k in it.fields) if(String(k === "qty" || k === "unit_price" ? (d[k] === "" ? null : Number(String(d[k]).replace(/,/g,""))) : d[k]) === String(it.fields[k])) delete d[k];
     if(!Object.keys(d).length) delete DIRTY[it.qid]; }
-  $("#busy").textContent = ""; say(`${items.length} 行を保存しました(図番が合う図面は裏で計算し直します)`); load();
+  $("#busy").textContent = ""; say(`${items.length} 行を保存しました(図番が合う図面は裏で計算し直します)${learnTxt(j)}`); load();
 }
 $("#saveAll").onclick = () => save(Object.keys(DIRTY));
 async function setIgnored(flag){
@@ -376,6 +382,16 @@ async function setIgnored(flag){
   catch(e){ say(e.message, false); }
 }
 $("#ignSel").onclick = () => setIgnored(true);
+const learnTxt = j => (j.learned||[]).length ? `。送り元 ${j.learned.map(x => `「${x.sender}」→「${nfkc(x.supplier)}」`).join("、")} を覚えました(ほかの資料も、次からの資料も自動でこの会社になります)` : "";
+async function assign(name){       // 選んだページに会社を割り当てる(2026-12-24 ユーザー指示)
+  name = name.trim(); if(!name){ say("会社名を選んでください", false); $("#asSup").focus(); return; }
+  const pg = new Set(ROWS.filter(r => SEL.has(r.id)).map(r => r.file + "|" + (r.page||1))), ids = ROWS.filter(r => !r.pre && pg.has(r.file + "|" + (r.page||1))).map(r => r.id); if(!ids.length) return;
+  if(!SUPS.some(s => !s.new && nfkc(s.name) === nfkc(name))){ say(`「${name}」は取引先一覧にありません。`, false, {label: "新しく登録して割り当てる", fn: async () => {
+    try{ await api("/api/buyq/supplier", {add: true, name, scope: {material:false, machining:false, heat:false, surface:false}}); await load(); await assign(name); say(`「${name}」を登録して割り当てました。範囲(材料・加工など)は「取引先一覧設定」で入れてください`); }catch(e){ say(e.message, false); } }}); return; }
+  $("#asBtn").disabled = true; $("#busy").textContent = "割り当てています…";
+  try{ const j = await api("/api/buyq/edit_many", {qids: ids, fields: {supplier: name}}); SEL.clear(); say(`${pg.size} ページを「${name}」にしました${learnTxt(j)}`); await load(); drawList(); }catch(e){ say(e.message, false); }
+  $("#busy").textContent = ""; updBtns(); }
+$("#asBtn").onclick = () => assign($("#asSup").value);
 $("#sendSel").onclick = () => sendPages(pagesOf(SEL));
 $("#useSel").onclick = () => setIgnored(false);
 $("#fKind").onchange = () => drawList(true);
@@ -391,19 +407,20 @@ window.addEventListener("beforeunload", e => { if(dirtyCount()){ e.preventDefaul
 const FLAGS = {customer:"お客様", welding:"溶接", assembly:"組立", purchase:"購入品", electric:"電機", design:"設計", trading:"商社"}, SCOPES = {material:"材料", machining:"加工", heat:"熱処理", surface:"表面処理"};
 const flagHtml = f => Object.entries(FLAGS).map(([k, t]) => `<label><input type="checkbox" data-fl="${k}" ${f&&f[k]?"checked":""}> ${t}</label>`).join("");
 function drawSups(){
-  const q = nfkc($("#sq").value).trim(), only = $("#onlyNone").checked, used = $("#onlyUsed").checked;
-  const cnt = {}; ROWS.forEach(r => { if(r.supplier) cnt[r.supplier] = (cnt[r.supplier]||0) + 1; });
-  const rows = SUPS.filter(s => (!q || nfkc((s.code||"") + " " + s.name + " " + (s.aliases||[]).join(" ")).includes(q)) && (!only || !s.scope) && (!used || cnt[nfkc(s.name)]))
-    .sort((a, b) => (cnt[nfkc(b.name)]||0) - (cnt[nfkc(a.name)]||0));
+  const q = nfkc($("#sq").value).trim(), only = $("#onlyNone").checked, all = $("#allSup").checked || !!q;
+  $("#noReg").hidden = !NOREG; $("#noReg").innerHTML = `<b class="warn" style="font-size:20px">${NOREG.toLocaleString()}</b> 件の資料は、取引先一覧に登録の無い送り主です。<u>押すと一覧を出します</u> <span class="small muted">会社を割り当てると、同じ送り元のほかの資料も、次に来る資料も、その会社になります</span>`;
+  const rows = SUPS.filter(s => !s.new && (!q || nfkc((s.code||"") + " " + s.name + " " + (s.aliases||[]).join(" ")).includes(q)) && (!only || !s.scope) && (all || s.n))
+    .sort((a, b) => (b.n||0) - (a.n||0));
   const cb = (s, k) => `<input type="checkbox" data-k="${k}" ${s.scope&&s.scope[k]?"checked":""}>`;
   $("#sups tbody").innerHTML = rows.slice(0, 400).map(s => `<tr data-n="${esc(s.name)}">
     <td><input type="text" data-code value="${esc(s.code||"")}" maxlength="30" style="width:100%" aria-label="仕入先No"></td>
-    <td><a class="nm" data-open title="押すと、正式な会社名と正規化する言葉を直せます">${esc(nfkc(s.name))}</a>${s.edited?' <span class="muted small">(設定済み)</span>':""}${s.scope?"":' <b class="warn small">範囲が未設定</b>'}${s.new?' <span class="muted small">(マスターに無い。何か直すと入ります)</span>':""}
+    <td><a class="nm" data-open title="押すと、正式な会社名と正規化する言葉を直せます">${esc(nfkc(s.name))}</a>${s.edited?' <span class="muted small">(設定済み)</span>':""}${s.scope?"":' <b class="warn small">範囲が未設定</b>'}
       ${(s.aliases||[]).length?`<div class="small muted ell" title="${esc(s.aliases.join("、"))}">正規化: ${esc(nfkc(s.aliases.join("、")))}</div>`:""}</td>
     <td class="small muted" data-kind>${esc(s.main)} ${esc(s.price_range)}</td><td>${cb(s,"material")}</td><td>${cb(s,"machining")}</td><td>${cb(s,"heat")}</td><td>${cb(s,"surface")}</td>
-    <td class="small">${cnt[nfkc(s.name)] ? cnt[nfkc(s.name)] + " 行" : ""}</td>
+    <td>${s.n ? `<a href="#" data-go title="この会社の資料だけを「解析済み」で開きます">${s.n.toLocaleString()} 件</a>` : `<span class="muted small">なし</span>`}</td>
     <td><input type="text" data-note value="${esc(s.note||"")}" style="width:100%"></td><td class="small" data-st></td>
     <td><button data-del title="この一覧に出さないようにします。マスター(取引先一覧)には残り、「＋仕入先を追加」でいつでも戻せます">非表示</button></td></tr>`).join("") || `<tr><td colspan="11" class="sub">ありません</td></tr>`;
+  document.querySelectorAll("#sups [data-go]").forEach(a => a.onclick = e => { e.preventDefault(); goSup(nfkc(a.closest("tr").dataset.n)); });
   document.querySelectorAll("#sups [data-open]").forEach(a => a.onclick = () => {
     const tr = a.closest("tr"), nx = tr.nextElementSibling;
     if(nx && nx.classList.contains("supEd")){ nx.remove(); return; }
@@ -443,7 +460,7 @@ function drawSups(){
   document.querySelectorAll("#sups input[data-code]").forEach(i => { i.onchange = () => autoSave(i.closest("tr"), "code"); i.onkeydown = e => { if(e.key === "Enter") i.blur(); }; });
   document.querySelectorAll("#sups [data-del]").forEach(b => b.onclick = async () => {
     const name = b.closest("tr").dataset.n;
-    try{ await api("/api/buyq/supplier_delete", {name}); SUPS = SUPS.filter(x => x.name !== name); drawSups(); $("#nSup").textContent = SUPS.length;
+    try{ await api("/api/buyq/supplier_delete", {name}); SUPS = SUPS.filter(x => x.name !== name); drawSups(); $("#nSup").textContent = SUPS.filter(x => x.n && !x.new).length;
       say(`「${nfkc(name)}」を非表示にしました(マスターには残っています)`, true, {label: "元に戻す", fn: async () => { await api("/api/buyq/supplier_delete", {name, undo: true}); say(`「${nfkc(name)}」を元に戻しました`); load(); }}); }
     catch(e){ say(e.message, false); }
   });
@@ -491,7 +508,7 @@ $("#supFile").onchange = async () => {
       catch(e){ go.disabled = false; go.textContent = "この内容で保存"; say(e.message, false); } };
   }catch(e){ box.innerHTML = `<span class="bad">${esc(e.message)}</span> <button data-x>閉じる</button>`; box.querySelector("[data-x]").onclick = () => { box.hidden = true; }; }
 };
-$("#sq").oninput = drawSups; $("#onlyNone").onchange = drawSups; $("#onlyUsed").onchange = drawSups;
+$("#sq").oninput = drawSups; $("#onlyNone").onchange = drawSups; $("#allSup").onchange = drawSups; $("#noReg").onclick = () => goSup("*");
 // ---------- フォルダの監視・CSV出力(2026-12-24 ユーザー指示)
 let WT = null, WTM = null, WF = [];
 const wNorm = l => JSON.stringify(l.filter(f => f.folder.trim()).map(f => [f.folder.trim(), f.sub, f.since])), wDirty = () => { $("#wSave").disabled = !WT || !WT.local || (WT.on === $("#wOn").checked && wNorm(WT.folders) === wNorm(WF)); };

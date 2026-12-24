@@ -163,15 +163,65 @@ def all_quotes() -> list[dict]:
         ed, names = _scope_edits(), {}
         for r in rows:
             r["_key"] = dno_key(r.get("drawing_no"))
-            raw = r.get("supplier_raw") or r.get("supplier")
+            raw = r.get("supplier") if "supplier" in (r.get("human_fields") or []) else r.get("supplier_raw") or r.get("supplier")      # 人が割り当てた会社が最優先(2026-12-24)
+            raw = raw or sender(r.get("file"))
             if raw not in names:                       # 会社名ごとに1回だけ調べる(何千行あっても会社は数十。2026-12-24)
                 names[raw] = _entry_for(raw, ed)
             e = names[raw]
+            if not e or _TEMP_NAME.match(str(e.get("name") or "")):              # 中の社名が一覧に無い: 送り元(ファイル名の頭)を覚えていれば、その会社
+                s = sender(r.get("file"))
+                if s and "supplier" not in (r.get("human_fields") or []):
+                    if ("", s) not in names:
+                        names["", s] = registered(s, ed)
+                    e = names["", s] or e
             r["supplier_raw"] = raw
             r["supplier"] = e["name"] if e else raw
             _fix_ocr(r)
         _CACHE.update(sig=sig, rows=rows)
     return _CACHE["rows"]
+
+
+def sender(file) -> Optional[str]:
+    """ファイル名の頭(送り元の電話番号か会社名)。日時だけの名前なら None"""
+    fn = from_filename(Path(str(file or "")).name)
+    return f"電話 {fn['phone']}" if fn.get("phone") else fn.get("name_hint")
+
+
+_TEMP_NAME = re.compile(r"^\W*(履歴あり|電話)\W*\d[\d\- ]{7,}")
+
+
+def registered(name, ed: Optional[dict] = None) -> Optional[dict]:
+    """取引先一覧(マスター)にある会社か。番号だけの仮の名前(「電話 0900…」「履歴あり0900…」)は登録なしとみなす"""
+    e = _entry_for(name, ed) if name else None
+    return e if e and not _TEMP_NAME.match(unicodedata.normalize("NFKC", str(e.get("name") or ""))) else None
+
+
+def save_edits(items: list) -> tuple:
+    """画面からの保存 [(qid, fields)]。仕入先を割り当てた時は、ファイル名の頭(送り元)も その会社の「正規化する言葉」に覚え、同じ送り元の資料が これまでの分も これからの分も その会社になる(2026-12-24 ユーザー指示)。
+    送り元がもう別の会社に登録されている時は覚えない(その資料だけ変える)。(直した行, 覚えた物 [{"sender", "supplier", "n"}])"""
+    by, ed, learn = {r["id"]: r for r in all_quotes()}, _scope_edits(), {}
+    for q, f in items:
+        e = registered(f.get("supplier"), ed)
+        if not e:
+            continue
+        s = sender(q.split(":", 2)[2] if q.startswith("d:") else (by.get(q) or {}).get("file"))
+        if s and len(nk(s)) >= 3 and not registered(s, ed):
+            learn.setdefault(s, e)
+    if learn:
+        add: dict = {}
+        for s, e in learn.items():
+            add.setdefault(e["name"], []).append(re.sub(r"^電話 ", "", s))
+        save_suppliers([{"name": n, "aliases": list(next(v for v in ed.values() if v["name"] == n).get("aliases") or []) + a, "hidden": False, "exact": True} for n, a in add.items()])
+        ed = _scope_edits()
+    left = []
+    for q, f in items:                               # 覚えた事で その会社になった図面だけのページは、行を作らない
+        if q.startswith("d:") and set(f) == {"supplier"}:
+            e, t = registered(sender(q.split(":", 2)[2]), ed), registered(f["supplier"], ed)
+            if e and t and e["name"] == t["name"]:
+                continue
+        left.append((q, f))
+    rows = edit_rows(left) if left else []
+    return rows, [{"sender": s, "supplier": e["name"]} for s, e in learn.items()]
 
 
 def add_rows(rows: list[dict], by: str = "取込") -> list[dict]:
@@ -341,22 +391,26 @@ def _entry_in(raw: str, vs: list) -> Optional[dict]:
     n = nk(raw)
     if not n or not vs:
         return None
-    for v in vs:
-        if nk(v.get("name")) == n:
-            return v
-    vs = [v for v in vs if v.get("src") != "csv"]      # 元の CSV のままの会社は、名前がちょうど同じ時だけ
     dg = re.sub(r"\D", "", n)
-    if len(dg) >= 9:                                  # 電話番号で合わせる(正規化する言葉に電話番号を入れておけば、FAX のファイル名から会社名になる)
+    if len(dg) >= 9:                                  # 電話番号で合わせる(正規化する言葉に電話番号を入れておけば、FAX のファイル名から会社名になる)。「履歴あり0900…」のような仮の名前より先
         for v in vs:
             for a in list(v.get("aliases") or []):
                 ad = re.sub(r"\D", "", nk(a))
                 if len(ad) >= 9 and ad == dg:
                     return v
+    for v in vs:
+        if nk(v.get("name")) == n:
+            return v
+    for v in vs:                                      # 正規化する言葉とちょうど同じ(元の CSV のままの会社も。2026-12-24: 前は CSV の会社の別名を見ていなかった)
+        if n in [nk(a) for a in v.get("aliases") or []]:
+            return v
     best = None
     for v in vs:
+        if v.get("src") == "csv":                     # 元の CSV のままの会社は、名前の一部だけでは合わせない
+            continue
         for a in [v.get("name")] + list(v.get("aliases") or []):
             a = nk(a)
-            if a and len(a) >= 2 and (a == n or a in n) and (best is None or len(a) > best[0]):
+            if a and len(a) >= 2 and a in n and (best is None or len(a) > best[0]):
                 best = (len(a), v)
     return best[1] if best else None
 
@@ -958,8 +1012,8 @@ def _drawing_rows(have: set, unread: frozenset = frozenset()) -> list[dict]:
         who = fn.get("phone_digits") or fn.get("name_hint") or ""
         if who and who not in names:                   # ファイル名の頭(電話番号・会社名)ごとに1回だけ調べる
             book = book or SupplierBook.load()
-            m = book.match_filename(Path(k).name)
-            names[who] = canon(m.name if m and m.name else f"電話 {fn['phone']}" if fn.get("phone") else fn["name_hint"])
+            m, e = book.match_filename(Path(k).name), registered(sender(k))      # 取引先一覧で覚えた送り元が先(2026-12-24)
+            names[who] = e["name"] if e else canon(m.name if m and m.name else sender(k))
         for p in ps:
             out.append({"id": f"d:{p}:{k}", "drawing_no": "", "supplier": names.get(who) or None, "date": fn.get("date"), "file": k, "page": p, "bulk": True,
                         "status": "解析前" if pre else "単価なし", **({"pre": True} if pre else {}), "guess": {"supplier": "ファイル名", "date": "ファイル名の日付(受け取った日)"}})
@@ -980,6 +1034,8 @@ def list_rows() -> list[dict]:
         st = "使わない" if q.get("ignored") else ("一致" if q.get("unit_price") and q.get("_key") and q["_key"] in known else "要確認")
         if st == "要確認" and q.get("kind") == "材料" and not q.get("_key") and q.get("check", {}).get("ok", True):
             st = "材料"                                   # 材料の買値(シンクス等)。図番は無くてよい
+        if st == "要確認" and str(q["id"]).startswith("dq:") and not q.get("unit_price"):
+            st = "単価なし"                               # 図面のページに、仕入先などだけ入れた物
         if st == "一致" and unsure(q):
             st = "要確認"                                 # 図面はあるが、読んだ値をまだ人が見ていない
         elif st == "要確認" and q.get("bulk") and not q.get("human_fields"):
@@ -1042,6 +1098,18 @@ def view() -> dict:
         sig = (_KNOWN.get("ver"), buy5_batch.files_ver(), *(fresh.mtime_ns(p) for p in (STORE, MARKET / "records.jsonl", SCOPE_EDIT, MARKET / "suppliers.csv", PROGRESS)), *buy_draw.sig())
         if _VIEW["sig"] != sig:
             rows, sup = list_rows(), supplier_table()
+            ed, reg, pg = _scope_edits(), {}, {}
+            for r in rows:                               # 取引先ごとのページの数・取引先一覧に無い送り主の印(2026-12-24 ユーザー指示)
+                n = r.get("supplier") or ""
+                if n not in reg:
+                    reg[n] = bool(registered(n, ed))
+                if not reg[n]:
+                    r["noreg"] = True
+                if not r.get("pre"):
+                    pg.setdefault(nk(n) if reg[n] else None, set()).add((r.get("file"), r.get("page") or 1))
+            for x in sup:
+                x["n"] = len(pg.get(nk(x["name"]), ()))
+            _VIEW["noreg"] = len(pg.get(None, ()))
             _VIEW.update(sig=sig, v=hashlib.md5(repr(sig).encode()).hexdigest()[:12], rows=rows, sup=sup)
         return dict(_VIEW)
 

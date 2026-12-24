@@ -137,3 +137,55 @@ def test_unread_docs_are_listed_until_read(env):
     assert [(r["page"], r["status"]) for r in bq.view()["rows"]] == [(1, "単価なし"), (4, "単価なし")] and bq.view()["v"] != v
     n = bq.page_counts(b5.files_now())
     assert (n["shown"], n["pre"], n["rest"]) == (2, 0, 2)
+
+
+def test_assign_supplier_learns_the_sender(env, monkeypatch):
+    """登録なしの資料に会社を割り当てる → 同じ送り元(ファイル名の頭)の資料が全部その会社に(2026-12-24)"""
+    import shutil
+    buy, _ = env
+    monkeypatch.setattr(b5, "unread", lambda f: set())
+    a, t = "0900000000-20260303030405678.pdf", "20260404030405678.pdf"
+    _pdf(buy / a); _pdf(buy / t)
+    with fitz.open(buy / a) as d:                                         # 中身は別の資料
+        d[2].insert_text((90, 90), "a"); d.save(buy / "x.pdf")
+    shutil.move(buy / "x.pdf", buy / a)
+    with fitz.open(buy / t) as d:
+        d[2].insert_text((90, 90), "t"); d.save(buy / "x.pdf")
+    shutil.move(buy / "x.pdf", buy / t)
+    bd.look(bd._todo()); b5.scan(True)
+    bq.save_supplier("見本商店", scope={"machining": True}, exact=True)
+    bq.save_supplier("別の会社", exact=True)
+    v = bq.view()
+    assert v["noreg"] == 6 and all(r["noreg"] for r in v["rows"]) and {x["name"]: x["n"] for x in v["sup"]}["見本商店"] == 0
+    rows, learned = bq.save_edits([(f"d:1:{K}", {"supplier": "見本商店"})])
+    assert rows == [] and [(x["sender"], x["supplier"]) for x in learned] == [("電話 0900000000", "見本商店")]
+    v = bq.view()
+    assert v["noreg"] == 2 and {x["name"]: x["n"] for x in v["sup"]}["見本商店"] == 4                   # 同じ送り元の別の資料も
+    assert bq.supplier_scope("見本商店")[0]["machining"]
+    rows, learned = bq.save_edits([(f"d:1:{t}", {"supplier": "見本商店"})])                             # 日時だけの名前: その資料だけ
+    v = bq.view()
+    assert not learned and v["noreg"] == 1 and {r["status"] for r in v["rows"]} == {"単価なし"}
+    rows, learned = bq.save_edits([(f"d:4:{a}", {"supplier": "別の会社"})])                             # もう覚えている送り元: そのページだけ変える
+    n = {x["name"]: x["n"] for x in bq.view()["sup"]}
+    assert not learned and (n["見本商店"], n["別の会社"]) == (4, 1)
+    bq.save_edits([(f"d:4:{t}", {"supplier": "知らない会社"})])
+    assert bq.view()["noreg"] == 1 and not any(x["name"] == "知らない会社" and not x.get("new") for x in bq.supplier_table(True))      # 一覧に無い名前は、登録なしのまま
+
+
+def test_human_supplier_beats_the_read_one(env):
+    bq.save_supplier("甲", exact=True); bq.save_supplier("乙", exact=True)
+    bq.add_rows([{"id": "1", "supplier": "甲", "supplier_raw": "甲", "unit_price": 1, "file": "z.pdf"}, {"id": "2", "unit_price": 1, "file": "0911111111-20260102030405678.pdf"}])
+    bq.save_edits([("1", {"supplier": "乙"})])
+    r = {x["id"]: x["supplier"] for x in bq.all_quotes()}
+    assert r == {"1": "乙", "2": "電話 0911111111"}
+    bq.add_rows([{"id": "3", "supplier": "読み違いの社名", "unit_price": 1, "file": "0911111111-20260202030405678.pdf"}])
+    assert [x["supplier"] for x in bq.save_edits([("2", {"supplier": "甲"})])[1]] == ["甲"]
+    assert {x["id"]: x["supplier"] for x in bq.all_quotes()} == {"1": "乙", "2": "甲", "3": "甲"}
+
+
+def test_csv_alias_exact_only():
+    ed = {"a": {"name": "見本精密", "aliases": ["ﾐﾎﾝｾｲﾐﾂ", "0922222222"], "src": "csv"}, "b": {"name": "履歴あり0933333333", "aliases": [], "src": "csv"}, "c": {"name": "丙", "aliases": ["0933333333"]}}
+    f = lambda x: (bq.registered(x, ed) or {}).get("name")   # noqa: E731
+    assert [f("ミホンセイミツ"), f("電話 0922-22-2222"), f("ミホンセイミツ福岡"), f("履歴あり0933333333"), f("電話 0944444444"), f(None)] == ["見本精密", "見本精密", None, "丙", None, None]
+    del ed["c"]
+    assert f("履歴あり0933333333") is None
