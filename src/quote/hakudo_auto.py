@@ -39,6 +39,12 @@ def _state_of(rec: dict) -> tuple:
         return "user", "", {}
     if (rec.get("material_quote_result") or {}).get(SUP):
         return "done", "", {}
+    from . import multi
+    if multi.parts(rec):                             # 材料が2つ以上: まだの材料を1つずつ
+        todo, ng, n = multi.missing(rec, SUP)
+        if todo:
+            return "todo", todo[0]["key"], {**todo[0]["ch"], "part": True}
+        return ("fail" if ng else "done") if n else "nocond", "", {}
     ch = choice(rec, SUP)
     if ch.get("status") != "ok" or not ch.get("code") or not ch.get("size") or not ch.get("qty") \
             or not re.fullmatch(r"[A-Z0-9]{2}", str(ch.get("process_code") or "")):
@@ -88,6 +94,7 @@ def _next() -> Optional[tuple]:
 def run_one(est_fn, lock, hw) -> Optional[dict]:
     """1件だけ取る。対象が無ければ None"""
     from . import store
+    from . import multi as multi_mod
     from .hakudo_web import key
     from .material_quote import config as mcfg, brief
     nx = _next()
@@ -153,7 +160,11 @@ def run_one(est_fn, lock, hw) -> Optional[dict]:
                 note_fail(rec, SUP, c_, p_, s_, ch["qty"], r_.get("error"), "自動")
         if not res.get("ok"):
             note_fail(rec, SUP, tried[0][0], tried[0][1], tried[0][2], ch["qty"], res.get("error"), "自動")
-        if res.get("ok"):
+        if ch.get("part"):
+            multi_mod.put(rec, SUP, k, res, got_k)
+            if res.get("ok"):
+                rec = est_fn().apply(rec)
+        elif res.get("ok"):
             items = web.setdefault("items", {})
             items[got_k] = {**res, "auto": True}
             web["confirmed"] = got_k
@@ -181,6 +192,29 @@ def run_one(est_fn, lock, hw) -> Optional[dict]:
     _STATE.update(last=f"{dn}: " + (f"{res.get('unit_price')}円/{res.get('unit_name') or ''} ×{res.get('qty')}" if res.get("ok") else f"取れず({_short(res.get('error'))} {ch['code']} {ch['process_code']} {ch['size']})"),
                   last_at=now, status_at=0.0)
     return res
+
+
+def run_multi(p, est_fn, lock, hw) -> str:
+    """材料が2つ以上の図面を、今すぐ全部の材料で取る(図面詳細の「値段を取る」)"""
+    from . import multi, store
+    from .material_quote import config as mcfg
+    n = ok = 0
+    for c in multi.missing(store.load(p), SUP)[0]:
+        ch, res = c["ch"], {}
+        for a in [ch] + list(ch.get("alts") or []):
+            res = hw.quote(a["code"], a["process_code"], a["size"], ch["qty"], mcfg().get(SUP) or {})
+            if res.get("ok") or "接続できませんでした" in str(res.get("error")):
+                break
+        n += 1
+        if not res.get("ok") and "接続できませんでした" in str(res.get("error")):
+            return "白銅につながりませんでした"
+        with lock:
+            rec = store.load(p)
+            from .hakudo_web import key
+            multi.put(rec, SUP, c["key"], res, key(a["code"], a["process_code"], a["size"], ch["qty"]) if res.get("ok") else None)
+            store.save(p, est_fn().apply(rec))
+        ok += bool(res.get("ok"))
+    return f"{ok}/{n}つ取れました" if n else "取れる材料は、もう取れています"
 
 
 def _alts(ch: dict, cfg: dict) -> list:

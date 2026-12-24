@@ -361,7 +361,11 @@ def set_pick(rec: dict, supplier: str, pick: dict) -> None:
 
 def view(rec: dict) -> dict:
     """図面詳細の「材料候補」タブ用: 材料屋ごとに AIの候補・人の値・使う1行"""
-    out = {}
+    from . import multi
+    mv = multi.view(rec)
+    if mv["multi"]:
+        return {"_multi": mv}
+    out = {"_multi": mv}
     for sup, cfg in config().items():
         out[sup] = {"name": cfg.get("name", sup), "none_label": cfg.get("none_label", "対象なし"),
                     "candidates": [c for c in rec.get("material_candidates") or [] if c.get("supplier") == sup],

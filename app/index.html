@@ -42,12 +42,13 @@ button:disabled{opacity:.45;cursor:default}
 /* チェックした時だけ出るボタン。間違えて押さないように色を分ける(2026-12-22 ユーザー指示): 優先=橙 / 見積書出力=青 / 一括修正=緑 / テックス=紫 */
 #bPrio,#bQuote,#bBulk,#bTechs{color:#fff;font-weight:700}
 #bPrio{background:#8a6d45;border-color:#8a6d45} #bQuote{background:#45618a;border-color:#45618a}
+.mmP{border:1px solid var(--line,#d0d5dd);border-radius:8px;padding:8px 10px;margin:8px 0} .mmH{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px} .mmH label{display:inline-flex;gap:4px;align-items:center} .mmT{width:100%;table-layout:fixed} .mmT td{vertical-align:top} .mmSum{margin-top:10px} .mmNo{cursor:copy;text-decoration:underline dotted}
 .supc[data-supc]{cursor:pointer} .supc[data-supc]:hover{text-decoration:underline} td[data-copyno]{cursor:copy} td[data-copyno]:hover{text-decoration:underline;background:#eff6ff} .supc.on{font-weight:700;background:#dcfae6}
 #dCorr h2 .viewsw{display:flex;flex-wrap:wrap;gap:0} #dCorr h2 .viewsw button{font-size:13px;white-space:nowrap;padding:6px 10px} #dCorr h2 button{white-space:nowrap} [data-pane=listx] .row,[data-pane=shinx] .row{justify-content:flex-start} #lxList select{width:130px} #lxList td,#lxList th{max-width:none;padding:3px 6px}
 .sxWrap{overflow-x:auto} .sxT{border-collapse:collapse;margin:6px 0} .sxT th{background:#3f5f8a;color:#fff;font-weight:600;font-size:12px;padding:4px 8px;border:1px solid #6f89ad;text-align:center} .sxT th.muted{color:#dbe5f3}
 .box .sxT td{border:1px solid var(--line);padding:6px;text-align:center;vertical-align:bottom;white-space:nowrap} .sxF{display:flex;justify-content:center;gap:8px;margin-bottom:4px}
 .sxRes{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:flex-end;padding:8px 12px;border-radius:8px;background:rgba(69,97,138,.10)} .sxRes>div>span{display:block;font-size:11px} .sxRes b{font-size:16px} .sxRes.old>div:not(.sxMsg){opacity:.45} .sxMsg{flex-basis:100%;font-size:13px} .sxMsg b{font-size:13px}
-.dimq{background:#fef0c7;color:#93370d;border-radius:4px;padding:0 4px;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer;user-select:none}
+.dimq{background:#fef0c7;color:#93370d;border-radius:4px;padding:0 4px;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer;user-select:none} .splitq{display:inline-block;background:#e0e7ff;color:#3730a3;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap} .splitq:hover{background:#c7d2fe}
 #bListX{color:#fff;font-weight:700;background:#4f7561;border-color:#4f7561}
 #bBulk{background:#4a7173;border-color:#4a7173} #bTechs{background:#6c5f87;border-color:#6c5f87}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px}
@@ -697,8 +698,8 @@ function render(){
       <td class="name" data-col="customer" title="${esc(r.customer)}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
       <td data-col="contact">${doc ? "" : `<input type="text" class="ed" data-f="contact" value="${esc(r.contact||"")}" placeholder="${esc(r.contact_auto||"")}" style="width:7em${!r.contact && r.contact_auto ? ";background:#f3f6ff" : ""}" title="${r.contact ? "客先の担当者(見積書の宛先に入ります。例 石田様)" : r.contact_auto ? "空欄 = この客先で最後に使った担当「"+esc(r.contact_auto)+"」が見積書に入ります。違う人なら入れてください(次からその人になります)" : "客先の担当者(見積書の宛先に入ります。例 石田様)"}">`}</td>
       <td class="name" data-col="category" title="${esc(r.category||"")}${sortKey==="category"?"(ダブルクリックでこの分類を全部チェック)":""}\n※見積書反映可能(見積書出力の「タイトル」に分類を使えます)">${esc(r.category||"")}</td>
-      <td>${preDno(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}" title="${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
-      <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
+      <td>${preDno(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この重複を消せます(元の図面は残ります)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
+      <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}${splitMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
       ${listCells(r)}</tr>`}).join("");
   if(COLS.some((c,i)=>c !== COLS_BASE[i])) $("#tbl tbody").querySelectorAll("tr").forEach(colArrange);     // PC ごとの列の順にする
   renderTiles(v);
@@ -737,7 +738,7 @@ function supCell(r, k, o){
     if(!o) return `<td class="num supc" data-supc="${k}"></td>`;
     if(o.yen == null) return `<td class="num supc small muted" data-supc="${k}" title="${esc(SUP_NM[k])}で取れませんでした: ${esc(o.note||"")}\nダブルクリックで、条件と理由を見る">取れず</td>`;
     const used = !!r.mat_quote && r.mat_quote.supplier === k && r.mat_source === r.mat_quote.supplier_label;
-    return `<td class="num supc${used?" on":""}" data-supc="${k}" title="${esc([SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?"\n材料費に使っています":""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}</td>`;
+    return `<td class="num supc${used?" on":""}" data-supc="${k}" title="${esc([o.of && `材料${o.of}つのうち${o.got}つの合計`, SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?"\n材料費に使っています":""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}${o.of && o.got < o.of ? `<span class="muted" style="font-weight:400"> ${o.got}/${o.of}</span>` : ""}</td>`;
 }
 const SUP_NM = {hakudo:"白銅", shinx:"シンクス", misumi:"ミスミ"};
 // 見積番号をクリック → クリップボードへ(2026-12-24 ユーザー指示)。ほかの PC(http)ではブラウザの新しいコピーの機能が使えないので、昔からのやり方も使う
@@ -745,8 +746,11 @@ async function copyText(t){
   try{ if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(t); return true; } }catch(e){}
   const a = document.createElement("textarea"); a.value = t; a.readOnly = true; a.style.cssText = "position:fixed;top:0;left:0;opacity:0"; document.body.appendChild(a); a.select();
   let ok = false; try{ ok = document.execCommand("copy"); }catch(e){} a.remove(); return ok; }
-["click","dblclick"].forEach(n=>document.addEventListener(n, async ev=>{ const m = ev.target.closest && ev.target.closest("td[data-copyno]"); if(!m) return; ev.preventDefault(); ev.stopPropagation(); if(n !== "click") return;
+["click","dblclick"].forEach(n=>document.addEventListener(n, async ev=>{ const m = ev.target.closest && ev.target.closest("[data-copyno]"); if(!m) return; ev.preventDefault(); ev.stopPropagation(); if(n !== "click") return;
   const v = m.dataset.copyno; (await copyText(v)) ? toast(`クリップボードに入れました: ${v}`) : warnToast(`コピーできませんでした。番号 ${v} を選んで Ctrl+C を押してください`); }, true));
+// 材料が2つ以上の図面の印(2026-12-24 ユーザー指示)。押すと材料の画面
+function splitMark(r){ const m = r.materials; return m ? ` <span class="splitq" data-split="${esc(r.id)}" title="材料が${m.length}つの図面です。押すと材料ごとの値段を開きます。&#10;${m.map((x,i)=>esc(`材料${i+1} ${x.name||""} ${x.grade||""} ${x.size}${x.qty>1?" ×"+x.qty:""}`)).join("&#10;")}">材料分割${m.length}</span>` : ""; }
+["click","dblclick"].forEach(n=>document.addEventListener(n, ev=>{ const b = ev.target.closest && ev.target.closest("[data-split]"); if(!b) return; ev.preventDefault(); ev.stopPropagation(); if(n === "click") openFacts(b.dataset.split, "mat"); }, true));
 function dimMark(r){ const q = r.dimq; return q ? ` <span class="dimq" data-dimok="${esc(r.id)}" title="確かめたら、ダブルクリックで消せます。&#10;${esc(q.miss.join("・"))} が図面の数字に見つかりません(2通りの読み方で確かめました)。読み間違いか、足し算で出した寸法です。サイズを直しても消えます。">寸法確認</span>` : ""; }
 // 「寸法確認」をダブルクリック → 確かめた印を付けて消す(全部の PC で消える。寸法が変わったら、また確かめる。2026-12-23 ユーザー指示)
 async function dimOk(id, ok){ const j = await api("/api/dim_ok", {id, ok}), i = rows.findIndex(r=>r.id===id); if(i >= 0 && j.row){ rows[i] = j.row; render(); } }
@@ -1285,8 +1289,51 @@ async function renderCurves(){
 // ---- 材料候補タブ(2026-10-27): 材料屋ごとに AIの候補(材料・商品コード・加工メニュー・サイズ)と、人が直す欄
 function webPiece(w){ return w && w.qty && w.total ? Math.round(w.total / w.qty) : w ? w.unit_price : null; }
 let matSup = null;
+// 材料が2つ以上の図面(溶接品など。2026-12-24 ユーザー指示): 材料の数だけ欄を作り、値段は合計
+const MM_SH = {plate:["板・角", [["sizes0","厚さ"],["sizes1","幅"],["sizes2","長さ"]]], round:["丸", [["dia","直径"],["len","長さ"]]], pipe:["パイプ", [["od","外径"],["wall","肉厚"],["len","長さ"]]]};
+let mmEdit = null;
+function renderMulti(v){
+  const box = $("#fMat"), id = fCur.id; let ps = JSON.parse(JSON.stringify(mmEdit && mmEdit.id === id ? mmEdit.ps : v.parts)), dirty = !!(mmEdit && mmEdit.id === id);
+  const val = (p, k) => k.startsWith("sizes") ? ((p.sizes||[])[+k[5]] ?? "") : (p[k] ?? "");
+  const sup = (r, k) => { const x = ((r||{}).sup||{})[k] || {}; return x.yen != null ? `<b>${yen(x.yen)}</b>${x.web_no ? ` <span class="mmNo" data-copyno="${esc(x.web_no)}" title="クリックでコピー">${esc(x.web_no)}</span>` : ""}<div class="muted">${esc(sxN([x.spec, x.delivery].filter(Boolean).join(" ・ ")))}</div>` : `<span class="muted">${esc(x.why || "—")}</span>`; };
+  const opt = k => (v.options||[]).find(o=>o.supplier===k);
+  const sum = k => { const o = opt(k); return o ? `<b>${yen(o.yen)}</b>${o.complete ? "" : ` <span class="muted">(${o.got}/${o.of}つ分)</span>`}${o.web_no ? `<div class="muted">見積番号 ${esc(o.web_no)}</div>` : ""}` : `<span class="muted">—</span>`; };
+  const draw = () => {
+    box.innerHTML = `<div class="box"><h3>材料 ${ps.length}つ <span class="muted" style="font-weight:400">${dirty ? "まだ保存していません" : v.by==="人" ? '<span class="edited">✎人が決めた材料</span>' : "解析AIが分けた材料"} ・ 値段は1つあたり、合計は製品1個あたり</span></h3>
+      ${ps.map((p,i)=>{ const r = dirty ? null : (v.rows||[])[i], c = dirty ? null : (v.cost||[])[i], sh = MM_SH[p.shape] || MM_SH.plate; return `<div class="mmP" data-i="${i}"><div class="mmH"><b>材料${i+1}</b>
+        <input type="text" data-k="name" value="${esc(p.name||"")}" aria-label="名前" placeholder="名前" style="width:130px">
+        <select data-k="shape" aria-label="形">${Object.entries(MM_SH).map(([k,x])=>`<option value="${k}" ${k===p.shape?"selected":""}>${x[0]}</option>`).join("")}</select>
+        <input type="text" data-k="grade" value="${esc(p.grade||"")}" aria-label="材質" placeholder="材質" style="width:90px" title="図面の表記: ${esc(p.grade_raw||"")}">
+        ${sh[1].map(([k,l])=>`<label>${l} <input type="text" inputmode="decimal" data-k="${k}" value="${esc(val(p,k))}" style="width:62px"></label>`).join("")}
+        <label>数 <input type="text" inputmode="numeric" data-k="qty" value="${esc(p.qty||1)}" style="width:42px" title="製品1個に使う数"></label>
+        ${p.spec ? `<span class="muted">${esc(p.spec)}</span>` : ""}<button data-del title="この材料を消す">×</button></div>
+        ${dirty ? "" : `<table class="sim mmT"><tr><th>シンクス</th><th>白銅</th><th>計算(重さから)</th><th>材料費に使う値</th></tr><tr><td>${sup(r,"shinx")}</td><td>${sup(r,"hakudo")}</td><td>${c && c.calc != null ? yen(c.calc) : "—"}</td><td>${c && c.yen != null ? `<b>${yen(c.yen)}</b> <span class="muted">${esc(c.source)}</span>` : "—"}</td></tr></table>`}</div>`; }).join("")}
+      ${dirty || !v.multi ? "" : `<table class="sim mmT mmSum"><tr><th>合計(製品1個)</th><th>シンクス</th><th>白銅</th><th>材料費</th></tr><tr><td>材料${ps.length}つ</td><td>${sum("shinx")}</td><td>${sum("hakudo")}</td><td><b style="font-size:16px">${yen(v.yen)}</b></td></tr></table>`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px"><button data-add>材料を足す</button>${dirty ? `<button class="primary" data-save>この材料で保存</button><button data-back>直すのをやめる</button>` : `<button class="primary" data-get title="シンクスは全部の材料を1回の見積にまとめるので、見積番号が1つになります">まとめて値段を取る</button>
+        ${opt("shinx") ? `<button data-use>${v.supplier==="shinx" ? "材料費にシンクスを使うのをやめる" : "材料費にシンクスの値段を使う"}</button>` : ""}<button data-one>材料1つの図面に戻す</button>`}</div>
+      <div class="muted" data-msg>${dirty ? "" : "シンクスは1回の見積にまとめるので、見積番号が1つになります。白銅は材料ごとに番号が付きます。パイプは、どちらも自動では取りません(重さから計算)。"}</div></div>`;
+    const q = s => box.querySelector(s), msg = t => { q("[data-msg]").textContent = t; };
+    const mark = re => { mmEdit = {id, ps}; if(!dirty || re){ dirty = true; draw(); } };
+    box.querySelectorAll(".mmP").forEach(d=>{ const p = ps[+d.dataset.i];
+      d.querySelectorAll("[data-k]").forEach(e=>e.onchange = ()=>{ const k = e.dataset.k, x = String(e.value).normalize("NFKC").trim(); if(k.startsWith("sizes")){ p.sizes = [0,1,2].map(j=>j===+k[5] ? x : (p.sizes||[])[j] ?? ""); } else p[k] = x; if(k==="grade") p.grade_raw = x; mark(k==="shape"); });
+      d.querySelector("[data-del]").onclick = ()=>{ ps.splice(+d.dataset.i, 1); mark(true); }; });
+    const send = async (b, wait) => { box.querySelectorAll("button").forEach(x=>x.disabled = true); msg(wait);
+      try{ const j = await api("/api/materials", {id, ...b}); const i = rows.findIndex(x=>x.id===id); if(i>=0){ rows[i] = j.row; render(); } mmEdit = null; toast(j.message); if(fCur && fCur.id === id) renderMat(j.material || {}); }
+      catch(e){ box.querySelectorAll("button").forEach(x=>x.disabled = false); msg("できませんでした: " + e.message); warnToast(e.message); } };
+    const on = (s, f) => { const x = q(s); if(x) x.onclick = f; };
+    on("[data-add]", ()=>{ ps.push({name:"材料" + (ps.length+1), shape:"plate", grade:(ps[0]||{}).grade || "", sizes:["","",""], qty:1}); mark(true); });
+    on("[data-save]", ()=> ps.length < 2 ? msg("材料を2つ以上にしてください(1つなら「直すのをやめる」→「材料1つの図面に戻す」)") : send({parts: ps}, "保存しています…"));
+    on("[data-back]", async ()=>{ mmEdit = null; const j = await api("/api/facts?id=" + encodeURIComponent(id)); renderMat(j.material || {}); });
+    on("[data-get]", ()=> send({quote: true, again: !!opt("shinx")}, "シンクスと白銅で見積しています…(30秒くらいかかります)"));
+    on("[data-one]", ()=> send({parts: []}, "戻しています…"));
+    on("[data-use]", async ()=>{ const off = v.supplier==="shinx"; try{ const j = await api("/api/material_source", {id, source: "quote", supplier: off ? "hakudo" : "shinx"}); const i = rows.findIndex(x=>x.id===id); if(i>=0){ rows[i] = j.row; render(); } const f = await api("/api/facts?id=" + encodeURIComponent(id)); renderMat(f.material || {}); toast(off ? "シンクスの値段を材料費から外しました" : "材料費にシンクスの値段を使います"); }catch(e){ msg("できませんでした: " + e.message); } });
+  };
+  draw();
+}
 function renderMat(m){
   const box = $("#fMat"); if(!box) return;
+  const mv = m._multi; m = {...m}; delete m._multi;
+  if(mv && (mv.multi || (mmEdit && fCur && mmEdit.id === fCur.id))) return renderMulti(mv);
   box.innerHTML = Object.entries(m).map(([sup, v])=>{
     if(v.shinx) return sxFormHtml(v);
     if(v.purchase){ const pu = v.purchase, g = pu.got;          // 購入品(ミスミ → モノタロウ)の価格(2026-11-02)
@@ -1333,6 +1380,8 @@ function renderMat(m){
     const showSup = ()=>{ box.querySelectorAll("[data-supbox]").forEach(b=>b.hidden = b.dataset.supbox !== matSup); box.querySelectorAll("[data-suptab]").forEach(b=>b.classList.toggle("on", b.dataset.suptab===matSup));
       const sb = box.querySelector('[data-supbox="shinx"]'); if(sb && !sb.hidden && sb._open) sb._open(); };
     box.querySelectorAll("[data-suptab]").forEach(b=>b.onclick = ()=>{ matSup = b.dataset.suptab; showSup(); }); showSup(); }
+  if(mv){ box.insertAdjacentHTML("beforeend", `<div style="margin:10px 0"><button data-mmsplit title="溶接品など、材料が2つ以上の図面の時">材料を2つ以上に分ける</button></div>`);
+    box.querySelector("[data-mmsplit]").onclick = ()=>{ const a = mv.parts, g = (a[0]||{}).grade || ""; mmEdit = {id: fCur.id, ps: [...a, {name:"材料2", shape:"plate", grade:g, sizes:["","",""], qty:1}]}; renderMulti(mv); }; }
   if(m.hakudo) hkWire(box, m.hakudo);
   if(m.shinx && !m.shinx.error) sxWire(box, m.shinx);
   { const b = box.querySelector("[data-pufetch]"); if(b) b.onclick = async()=>{ b.disabled = true; b.textContent = "取得中…";
@@ -2102,7 +2151,17 @@ async function loadSimilar(id, refresh){
 let fCur = null;
 document.addEventListener("click", ev => { const b = ev.target.closest("[data-same]"); if(!b) return; ev.preventDefault(); ev.stopPropagation();
   const ids = sameOf.get(b.dataset.same) || [b.dataset.same]; idFilter = {k: "same", ids: new Set(ids), order: new Map(ids.map((x,i)=>[x,i])), label: "同じ図面"}; pageNo = 1; render(); }, true);   // 「同2」→ 重なっている物を全部(2026-12-23)
-document.addEventListener("click", ev => { const b = ev.target.closest("[data-reuse]"); if(!b) return; ev.preventDefault(); ev.stopPropagation(); openFacts(b.dataset.reuse); }, true);   // 「流用」→ 元の図面(2026-11-20)
+let dupTm = null;
+document.addEventListener("click", ev => { const b = ev.target.closest("[data-reuse]"); if(!b) return; ev.preventDefault(); ev.stopPropagation(); clearTimeout(dupTm);
+  if(b.dataset.dup) dupTm = setTimeout(()=>openFacts(b.dataset.reuse), 320); else openFacts(b.dataset.reuse); }, true);   // 「流用」→ 元の図面(2026-11-20)。「重複」はダブルクリックと区別するため少し待つ
+// 「重複」をダブルクリック → 消す(元の図面は残る。すぐなら元に戻せる。2026-12-24 ユーザー指示)
+document.addEventListener("dblclick", async ev => { const b = ev.target.closest && ev.target.closest("[data-dup]"); if(!b) return; ev.preventDefault(); ev.stopPropagation(); clearTimeout(dupTm); getSelection().removeAllRanges();
+  const id = b.dataset.dup; if(b.dataset.busy) return; b.dataset.busy = 1; b.style.opacity = .4;
+  try{ const j = await api("/api/dup_delete", {id}); rows = rows.filter(r=>r.id !== id); sel.delete(id); render();
+    const t = $("#toast"); toast("重複の図面を消しました(元の図面は残っています) "); clearTimeout(t._tm); t._tm = setTimeout(()=>t.classList.remove("show"), 8000);
+    const u = document.createElement("button"); u.textContent = "元に戻す"; u.style.cssText = "margin-left:8px;pointer-events:auto";
+    u.onclick = async ()=>{ u.disabled = true; try{ const k = await api("/api/dup_delete", {id, undo: true, from: j.from, folder: j.folder}); if(k.row){ rows.unshift(k.row); render(); } toast("元に戻しました"); }catch(e){ warnToast("戻せませんでした: " + e.message); } }; t.appendChild(u); }
+  catch(e){ delete b.dataset.busy; b.style.opacity = ""; warnToast("消せませんでした: " + e.message); } }, true);
 async function openFacts(id, tab){
   // 2026-12-21 ユーザー指示「図面詳細を押して何も出ない時間が長い」: 先に画面を開いて「読み込み中」を出し、届いたら中身を入れる
   { const r0 = rows.find(x=>x.id===id) || {};

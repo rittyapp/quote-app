@@ -1632,6 +1632,38 @@ class H(BaseHTTPRequestHandler):
                     store.save(p, rec)
                 purchase.index_put(rec, p.stem)
                 return self._send(200, {"result": res, "material": mq.view(rec), "row": store.summary(rec, p)})
+            if u.path == "/api/dup_delete":              # 一覧の「重複」をダブルクリック → 消す / 元に戻す(2026-12-24 ユーザー指示)
+                b = self._body()
+                from quote import archive
+                try:
+                    if b.get("undo"):
+                        archive.untrash_dup(b["id"], str(b.get("from") or ""), str(b.get("folder") or ""))
+                        p = store.find(b["id"])
+                        return self._send(200, {"ok": True, "row": store.summary(store.load(p), p) if p else None})
+                    return self._send(200, {"ok": True, **archive.trash_dup(b["id"])})
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
+            if u.path == "/api/materials":              # 材料が2つ以上の図面: 一覧を直す / 値段を取る(2026-12-24 ユーザー指示)
+                b = self._body()
+                from quote import hakudo_auto, material_quote as mq, multi, shinx_auto, shinx_web
+                p, msg = store.find(b["id"]), ""
+                if b.get("parts") is not None:
+                    with LOCK:
+                        rec = store.load(p)
+                        try:
+                            n = len(multi.save(rec, b["parts"]))
+                        except ValueError as ex:
+                            return self._send(400, {"error": str(ex)})
+                        store.save(p, est().apply(rec))
+                    msg = f"材料を{n}つにしました" if n > 1 else "材料1つの図面に戻しました"
+                if b.get("quote"):
+                    out = []
+                    if shinx_web.credential_status().get("found") and shinx_auto.settings()["delivery"]:
+                        out.append("シンクス: " + shinx_auto.run_multi(p, est, LOCK, again=bool(b.get("again")))[1])
+                    out.append("白銅: " + hakudo_auto.run_multi(p, est, LOCK, _hakudo_mod()))
+                    msg = " / ".join(out)
+                rec = store.load(p)
+                return self._send(200, {"ok": True, "message": msg, "material": mq.view(rec), "row": store.summary(rec, p)})
             if u.path in ("/api/shinx/quote", "/api/shinx/reset"):      # 図面詳細のシンクスの欄: 条件を変えて取り直す / 図面から決めた条件に戻す(2026-12-22)
                 b = self._body()
                 from quote import material_quote as mq, shinx_auto

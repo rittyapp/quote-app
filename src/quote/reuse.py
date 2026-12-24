@@ -34,7 +34,7 @@ FINE_BLOCK = 25                  # 32×32 画素の1マスで重ならない画�
 _LOCK = threading.Lock()
 
 FACT_COPY = ("page_kind", "quote_target", "skip_reason", "material", "surface", "heat_treatment", "dimensions",
-             "features", "process_main", "precision_class", "purchased", "document", "fact_edits", "material_candidates", "sourcing")
+             "features", "process_main", "precision_class", "purchased", "document", "fact_edits", "material_candidates", "sourcing", "materials", "materials_by")
 PRICE_COPY = ("material_quote_web", "material_quotes", "material_quote_result", "material_pick")
 NO_HEADER = ("quantity", "quantity_source")
 

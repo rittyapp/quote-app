@@ -819,9 +819,11 @@ class Estimator:
 
     def unit_price(self, rec: dict, qty: int) -> dict:
         reasons: list[str] = []
-        mat = self.material_cost(rec, reasons)
+        from . import multi                              # 材料が2つ以上の図面(2026-12-24): 材料費は全部の材料の合計
+        mm = multi.cost(self, rec, reasons)
+        mat = mm or self.material_cost(rec, reasons)
         mat_ov = _g(rec, "adjust", "material_yen")
-        mq_all = material_quote_price(rec)
+        mq_all = None if mm else material_quote_price(rec)
         src = _g(rec, "adjust", "material_source")      # "calc" = 解析結果を使う(一括修正で選ぶ)。無し = 材料屋の見積があればそれ(2026-10-29)
         calc_yen = mat.get("yen_per_piece")
         if src == "quote" and mq_all:              # 一覧の「白」アイコンで白銅に切り替えた(人の値より優先。人の値は消さずに残す)
@@ -829,7 +831,7 @@ class Estimator:
                    "forced": True, "human_yen": round(float(mat_ov)) if mat_ov not in (None, "") else None}
             if mq_all.get("delivery_note"):
                 reasons.append(f"材料({mq_all['supplier_label']}): {mq_all['delivery_note']}")
-        elif mat_ov not in (None, ""):                  # 人が入れた材料費が最優先
+        elif mat_ov not in (None, "") and not (mm and src == "quote"):                  # 人が入れた材料費が最優先
             mat = {**mat, "calc_yen_per_piece": calc_yen, "yen_per_piece": round(float(mat_ov)), "override": True, "source": "人"}
         elif mq_all and src != "calc":             # 材料屋の見積(【4】見積もり確定 の回答)の単価をそのまま材料費に(補正なし)
             mat = {**mat, "calc_yen_per_piece": calc_yen, "yen_per_piece": mq_all["yen"], "quoted": mq_all, "source": mq_all["supplier_label"]}
@@ -841,6 +843,8 @@ class Estimator:
             mat["quote_available"] = mq_all
         # 原価タブの「どこから反映させたものか」(2026-10-30): 白銅一括(見積もり確定)/白銅単品(材料候補のWeb見積)/ユーザー入力/解析結果
         mat["source_label"] = ("ユーザー入力" if mat.get("override") else (mat["quoted"].get("label") or mat["source"]) if mat.get("quoted") else "解析結果")
+        if mm and not mat.get("override"):
+            mat.update(source=mm["source"], source_label=mm["source_label"])
         mat["quote_options"] = material_quote_options(rec)
         mach = self.machining(rec, qty, reasons)
         mins = _g(rec, "adjust", "minutes") or {}
@@ -871,8 +875,8 @@ class Estimator:
         # r10.1(ユーザー 2026-10-22「原価計算がキモ。補正は原価に掛けて。板金の補正は加工工程の円に」):
         #   原価 = 材料費×材質補正 + 加工費×工程補正×全体補正×図面補正 + 外注費 / 売価 = 原価×販売係数×客先補正
         k_mach = corr["process"] * corr["global"] * corr["drawing"]
-        k_mat = 1.0 if mat.get("quoted") else corr["material"]      # 材料屋の見積は補正を掛けない
-        use_corr = mat_yen is not None and not mat.get("quoted") and not mat.get("override")   # 定額・最低額は解析の計算値の時だけ(人の値・見積はそのまま)
+        k_mat = 1.0 if mat.get("quoted") or (mm and not mat.get("override")) else corr["material"]      # 材料屋の見積は補正を掛けない
+        use_corr = mat_yen is not None and not mm and not mat.get("quoted") and not mat.get("override")   # 定額・最低額は解析の計算値の時だけ(人の値・見積はそのまま)
         f_mat = corr["material_fixed"] if use_corr else 0.0
         m_mat = corr["material_min"] if use_corr else 0.0
         mat_corr = max((mat_yen or 0) * k_mat + f_mat, m_mat) if mat_yen is not None else 0
@@ -1240,7 +1244,10 @@ def web_quote_for(rec: dict, sup: str) -> Optional[dict]:
 def material_quote_options(rec: dict) -> list:
     """材料屋ごとの見積(1材料屋につき安い方1つ)。CSVの回答(見積もり確定 = 一括)と Web見積(材料候補 = 単品)の両方があれば安い方
     (2026-10-29「2重で保持して安いほうを反映」。2026-10-30 材料屋が増えても(白銅の次は松本)同じ形で並ぶ)"""
+    from . import multi
     from .hakudo_web import per_piece
+    if multi.parts(rec):
+        return multi.options(rec)
     out = []
     sups = list(dict.fromkeys(list((rec.get("material_quote_result") or {}).keys()) + list((rec.get("material_quote_web") or {}).keys())))
     for sup in sups:

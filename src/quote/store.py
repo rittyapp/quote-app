@@ -436,7 +436,15 @@ def _sup_prices(rec: dict) -> dict:
     web = rec.get("material_quote_web") or {}
     for o in ((rec.get("estimate") or {}).get("material") or {}).get("quote_options") or []:
         if o.get("supplier"):
-            out[o["supplier"]] = {k: o.get(k) for k in ("yen", "delivery", "spec", "web_no") if o.get(k) not in (None, "")}
+            out[o["supplier"]] = {k: o.get(k) for k in ("yen", "delivery", "spec", "web_no", "got", "of") if o.get(k) not in (None, "")}
+    from . import multi
+    if multi.parts(rec):                             # 材料が2つ以上: 合計(全部そろっていない時は 1/2 のように出す)
+        pr = multi.prices(rec)
+        for s in multi.COND:                         # 1つも値段が無く、これから取る物も無い時だけ「取れず」
+            xs = [r["sup"][s] for r in pr]
+            if s not in out and not any(x.get("wait") for x in xs):
+                out[s] = {"note": " / ".join(dict.fromkeys(str(x.get("why")) for x in xs if x.get("why"))) or "取れず"}
+        return out
     w = web.get("shinx") or {}
     it = (w.get("items") or {}).get(w.get("confirmed") or "") or {}
     if it.get("ok"):
@@ -484,6 +492,7 @@ def summary(rec: dict, path: Path) -> dict:
         "grade": (rec.get("material") or {}).get("grade"), "supply_code": (rec.get("material") or {}).get("supply_code"),
         "surface": _label("surface", (rec.get("surface") or {}).get("code")),
         "heat": _label("heat", (rec.get("heat_treatment") or {}).get("code")),
+        "materials": [{"name": p.get("name"), "grade": p.get("grade"), "size": __import__("quote.multi", fromlist=["x"]).size_text(p), "qty": p.get("qty") or 1} for p in __import__("quote.multi", fromlist=["x"]).parts(rec)] or None,   # 材料が2つ以上(2026-12-24)
         "size": size, "process": e.get("process_label") or rec.get("process_main"), "precision": rec.get("precision_class"),
         "qty": e.get("qty") or h.get("quantity"),
         "material_yen": (e.get("material") or {}).get("yen_per_piece"),

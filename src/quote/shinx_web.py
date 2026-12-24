@@ -292,11 +292,12 @@ def quote(proc: str, proc_name: str, mat: str, size: list, qty: int, delivery: s
     return _ng("page", "?")
 
 
-def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc="", notes=("", "")) -> dict:
+def _row(op, v: dict, body_delivery: tuple, i: int, proc, proc_name, mat, size, qty, faces="", mz="", mc="", notes=("", "")) -> tuple:
+    """見積の1行(Meisai[i])に入れる値 → (値, その行の情報)。頼めない時は (None, 理由)"""
     f2 = lambda x: f"{x:.2f}"   # noqa: E731
     zai = _zai(op, proc, mat)
     if not zai:
-        return _ng("input", f"{proc_name} では、この材質(コード {mat})を選べません")
+        return None, _ng("input", f"{proc_name} では、この材質(コード {mat})を選べません")
     zc, zn = str(zai["Value"]).strip(), str(zai["Text"]).strip()
     t = f2(size[0])
     if proc in "KM":                                                 # 4F・円形は在庫の板厚だけ
@@ -305,35 +306,24 @@ def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc=""
             up = sorted(float(x) for x in ts if re.fullmatch(r"\d+(\.\d+)?", x) and float(x) >= size[0] - 1e-9)
             size, t = [(up or size)[0], size[1]], f2((up or size)[0])
         if t not in ts and f"{size[0]:g}" not in ts:
-            return _ng("input", f"{zn} に板厚 {size[0]:g} の在庫がありません")
-    url, body = _req(op, f"{_base()}/{PAGE}")
-    if not _logged_in(url, body):
-        raise SessionLost
-    fm = next((x for x in (_form("<form" + p) for p in re.split(r"(?i)<form", body)[1:]) if "NohinsakiCode" in {k for k, _ in x.fields}), None)
-    if fm is None or not {"ACTNO", "Meisai[0].MS_SNP1", "Meisai[0].MS_KakouCode"} <= {k for k, _ in fm.fields}:
-        raise PageError("見積の入力欄が見つかりません")
-    d = _pick_delivery(deliveries(body), delivery)
-    if not d:
-        return _ng("setting", f"納品先「{delivery}」がシンクスの候補にありません。設定 → シンクス の納品先名を直してください")
+            return None, _ng("input", f"{zn} に板厚 {size[0]:g} の在庫がありません")
     faces = faces if proc in PICK_FACES and re.fullmatch(r"[01]{6}", faces or "") else FACES.get(proc, "000000")
     if proc in PICK_FACES and faces == "000000":
-        return _ng("input", "加工箇所(削る面)を選んでください")
+        return None, _ng("input", "加工箇所(削る面)を選んでください")
     s1, s2, s3 = (t, f2(size[1]), f2(size[2])) if len(size) == 3 else (t, f2(size[1]), "") if proc == "M" else (t, "", f2(size[1]))
-    v = dict(fm.fields)
-    r = _json(op, "api/W002000/GetShohin", {"TokuiCode": v.get("CustomerCode", ""), "NohinCode": d[0], "KakouCode": proc, "KoshuCode": zc, "Snp1": s1, "Snp2": s2 or "0", "Snp3": s3 or "0",
+    r = _json(op, "api/W002000/GetShohin", {"TokuiCode": v.get("CustomerCode", ""), "NohinCode": body_delivery[0], "KakouCode": proc, "KoshuCode": zc, "Snp1": s1, "Snp2": s2 or "0", "Snp3": s3 or "0",
                                             **dict(zip(("T1", "T2", "W1", "W2", "L1", "L2"), faces))})
     if not isinstance(r, dict) or not r.get("Status"):
         e = " ".join(str(x) for x in ((r or {}).get("ErrorMessage1"), (r or {}).get("ErrorMessage2")) if x)
-        return _ng("input", re.sub(r"\s+", " ", e) or "この寸法・材質の商品がシンクスにありません")
+        return None, _ng("input", re.sub(r"\s+", " ", e) or "この寸法・材質の商品がシンクスにありません")
     ment = {k: [(str(x.get("Value") or ""), str(x.get("Text") or "").strip()) for x in r.get(k) or []] for k in ("ZMentori", "CMentori")}
     mcode = {}
     for k, want in (("ZMentori", mz), ("CMentori", mc)):
         mcode[k] = next((c for c, t0 in ment[k] if t0 == want), "") if want else ""
         if want and not mcode[k]:
-            return _ng("input", f"{'全周' if k[0] == 'Z' else '4コーナー'}メントリ「{want}」は、この条件では選べません。選べる物: " + "・".join(t0 for _, t0 in ment[k][:12]))
-    m, g = "Meisai[0].", lambda k: str(r.get(k) or "").strip()
-    put = {"ACTNO": "ADV", "NohinsakiName": d[1], "NohinsakiCode": d[0], "OptionCopy": "xoff",
-           m + "MS_KakouName": proc_name, m + "MS_KakouCode": proc, m + "MS_oKakouName": proc_name, m + "MS_oKakouCode": proc,
+            return None, _ng("input", f"{'全周' if k[0] == 'Z' else '4コーナー'}メントリ「{want}」は、この条件では選べません。選べる物: " + "・".join(t0 for _, t0 in ment[k][:12]))
+    m, g = f"Meisai[{i}].", lambda k: str(r.get(k) or "").strip()
+    put = {m + "MS_KakouName": proc_name, m + "MS_KakouCode": proc, m + "MS_oKakouName": proc_name, m + "MS_oKakouCode": proc,
            m + "MS_ZaishitsuName": zn, m + "MS_ZaishitsuCode": zc, m + "MS_oZaishitsuName": zn, m + "MS_oZaishitsuCode": zc,
            m + "MS_SNP1": s1, m + "MS_SNP2": s2, m + "MS_SNP3": s3, m + "MS_SU": str(qty),
            m + "MS_ShohinCode": str((r.get("M003SHOHIN") or {}).get("HANM003001") or ""), m + "MS_SCenter": g("SCenter"), m + "MS_BinCode": g("BCode"), m + "MS_HaiJun": g("HJun"),
@@ -343,7 +333,30 @@ def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc=""
         put.update({m + "MS_ZMentoriName": mz, m + "MS_ZMentoriCode": mcode["ZMentori"], m + "MS_CMentoriName": mc, m + "MS_CMentoriCode": mcode["CMentori"]})
     put.update({m + k: x for k, x in zip(("MS_COrder", "MS_SOrder"), notes) if x})
     put.update({m + "MS_" + k: ("1" if x == "1" else "") for k, x in zip(("T1", "T2", "W1", "W2", "L1", "L2"), faces)})
-    miss = [k for k in put if k not in v and k != "OptionCopy"]
+    dims = "x".join(f"{x:g}" for x in size)
+    return put, {"qty": qty, "name": zn, "spec": f"{unicodedata.normalize('NFKC', proc_name)} {unicodedata.normalize('NFKC', zn)} {dims}",
+                 "cond": {"proc": proc, "faces": faces, "mat": mat, "size": size, "qty": qty, "delivery": body_delivery[1], "mz": mz, "mc": mc},
+                 "ment": {"z": [x for _, x in ment["ZMentori"]], "c": [x for _, x in ment["CMentori"]]}, "notes": list(notes), "logged_in": True}
+
+
+def _open_page(op, delivery: str) -> tuple:
+    """見積の画面 → (アドレス, フォーム, 納品先)。納品先が無い時は (None, 理由, None)"""
+    url, body = _req(op, f"{_base()}/{PAGE}")
+    if not _logged_in(url, body):
+        raise SessionLost
+    fm = next((x for x in (_form("<form" + p) for p in re.split(r"(?i)<form", body)[1:]) if "NohinsakiCode" in {k for k, _ in x.fields}), None)
+    if fm is None or not {"ACTNO", "Meisai[0].MS_SNP1", "Meisai[0].MS_KakouCode"} <= {k for k, _ in fm.fields}:
+        raise PageError("見積の入力欄が見つかりません")
+    d = _pick_delivery(deliveries(body), delivery)
+    if not d:
+        return None, _ng("setting", f"納品先「{delivery}」がシンクスの候補にありません。設定 → シンクス の納品先名を直してください"), None
+    return url, fm, d
+
+
+def _post(op, url: str, fm, put: dict, keep: str) -> str:
+    """見積実行(明細登録)。注文は使わない"""
+    names = {k for k, _ in fm.fields}
+    miss = [k for k in put if k not in names and k != "OptionCopy"]
     if miss:
         raise PageError("入力欄がありません: " + "・".join(miss[:4]))
     data, seen = [], set()
@@ -357,20 +370,118 @@ def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc=""
         raise SessionLost
     try:
         (CACHE / "shinx_page").mkdir(parents=True, exist_ok=True)
-        (CACHE / "shinx_page" / "result.html").write_text(_hide(res), encoding="utf-8")     # 最後の1枚だけ(作りが変わった時に調べるため)
+        (CACHE / "shinx_page" / keep).write_text(_hide(res), encoding="utf-8")     # 最後の1枚だけ(作りが変わった時に調べるため)
     except OSError:
         pass
+    return res
+
+
+def _head(d: tuple) -> dict:
+    return {"ACTNO": "ADV", "NohinsakiName": d[1], "NohinsakiCode": d[0], "OptionCopy": "xoff"}
+
+
+def _quote(op, proc, proc_name, mat, size, qty, delivery, faces="", mz="", mc="", notes=("", "")) -> dict:
+    url, fm, d = _open_page(op, delivery)
+    if url is None:
+        return fm
+    put, info = _row(op, dict(fm.fields), d, 0, proc, proc_name, mat, size, qty, faces, mz, mc, notes)
+    if put is None:
+        return info
+    res = _post(op, url, fm, {**_head(d), **put}, "result.html")
     o = _result(res)
     if not o.get("unit_price"):
         e = _message(res)
         if e:
             return _ng("input", e)
         raise PageError("見積の結果に単価が見つかりません")
-    dims = "x".join(f"{x:g}" for x in size)
-    return {"ok": True, **o, "qty": qty, "name": zn, "spec": f"{unicodedata.normalize('NFKC', proc_name)} {unicodedata.normalize('NFKC', zn)} {dims}",
-            "cond": {"proc": proc, "faces": faces, "mat": mat, "size": size, "qty": qty, "delivery": d[1], "mz": mz, "mc": mc},
-            "ment": {"z": [x for _, x in ment["ZMentori"]], "c": [x for _, x in ment["CMentori"]]},
-            "notes": list(notes), "logged_in": True, "at": datetime.now().isoformat(timespec="seconds")}
+    return {"ok": True, **o, **info, "at": datetime.now().isoformat(timespec="seconds")}
+
+
+# ---------------- 材料が2つ以上の図面: 1回の見積に何行も入れて、お見積No. を1つにする(2026-12-24 ユーザー指示) ----------------
+def quote_many(lines: list, delivery: str, notes=("", "")) -> dict:
+    """lines = [{"tries": [(加工コード, 加工名, 材質, 寸法), ...], "qty"}]。行ごとに、tries の頼める物を1つ選んで1回で見積する。
+    → {"ok": True, "results": [行ごとの結果], "web_no"} 。1回にまとめられない時は {"ok": False, "single": True}(呼んだ側が1行ずつ取る)"""
+    with _lock:
+        for again in (False, True):
+            try:
+                return _many(_session(), lines, delivery, notes)
+            except SessionLost:
+                reset_session()
+                if again:
+                    return _ng("login", "シンクスにログインし直しても続けられませんでした")
+            except LoginError as ex:
+                reset_session()
+                return _ng("login", f"{ex}。サーバーPCの 常駐モニター →「連携アカウント」で確かめてください")
+            except PageError as ex:
+                return {**_ng("page", str(ex)), "single": True}
+            except urllib.error.HTTPError as ex:
+                reset_session()
+                return {**_ng("page", f"エラー {ex.code}"), "single": True} if ex.code < 500 else _ng("net", f"シンクスがエラー {ex.code} を返しました")
+            except OSError as ex:
+                reset_session()
+                return _ng("net", f"シンクスに接続できませんでした({type(ex).__name__})")
+    return _ng("page", "?")
+
+
+def _many(op, lines, delivery, notes) -> dict:
+    from . import quote_no
+    url, fm, d = _open_page(op, delivery)
+    if url is None:
+        return fm
+    v, out, puts, k = dict(fm.fields), [], {}, 0
+    for ln in lines:
+        errs, info, put = [], None, None
+        for proc, name, mat, size in ln["tries"]:                    # 4F → 6F のように、頼める加工を先に確かめる
+            put, info = _row(op, v, d, k, proc, name, mat, [float(x) for x in size], int(ln["qty"]), notes=notes)
+            if put is not None:
+                break
+            errs.append(f"{name}: {info.get('error')}")
+        if put is None:
+            out.append(_ng("input", " / ".join(errs) or "加工方法が決まっていません"))
+            continue
+        out.append({**info, "row": k})
+        puts.update(put)
+        k += 1
+    if k < 2:
+        return {**_ng("input", "まとめる行が2つありません"), "single": True, "results": out}
+    for i in range(1, k):                                            # 画面の「行追加」と同じ
+        _, h = _req(op, f"{_base()}/{PAGE}/NewRow/{i}", headers={"X-Requested-With": "XMLHttpRequest", "Referer": url})
+        nf = _form("<form>" + h + "</form>")
+        if f"Meisai[{i}].MS_SNP1" not in {n for n, _ in nf.fields}:
+            raise PageError("行追加の形がいつもと違います")
+        fm.fields += nf.fields
+    today = f"{datetime.now():%Y/%m/%d}"
+    before = {x["no"] for x in quote_no.shinx_rows(quote_no.shinx_history(op, today, today, Order_Sort="降順"))}
+    res = _post(op, url, fm, {**_head(d), **puts}, "result_many.html")
+    rows = [x for x in quote_no.shinx_rows(quote_no.shinx_history(op, today, today, Order_Sort="降順")) if x["no"] not in before]
+    hit = _same_quote([x for x in out if "row" in x], rows, quote_no)       # 値段・納期・番号は、履歴に残った行から読む
+    if not hit:
+        e = _message(res)
+        raise PageError("まとめた見積が履歴に見つかりません" + (f": {e}" if e else ""))
+    at = datetime.now().isoformat(timespec="seconds")
+    for x in out:
+        if "row" in x:
+            h = hit[x.pop("row")]
+            x.update(ok=True, unit_price=round(h["price"]), total=round(h["total"] or h["price"] * x["qty"]), delivery=h["delivery"], center=h["center"], web_no=h["no"], at=at)
+    return {"ok": True, "results": out, "web_no": next(iter(hit.values()))["no"]}
+
+
+def _same_quote(want: list, rows: list, qn) -> dict:
+    """全部の行が入っている1つのお見積No. → {行の番号: 履歴の行}"""
+    by: dict = {}
+    for x in rows:
+        by.setdefault(x["no"], []).append(x)
+    for no in sorted(by, reverse=True):
+        left, hit = list(by[no]), {}
+        for w in want:
+            h = next((x for x in left if x["price"] and x["name"] == qn._n(w["name"]) and x["size"] == qn._size(w["cond"]["size"]) and x["qty"] == float(w["qty"])), None)
+            if h is None:
+                break
+            left.remove(h)
+            hit[w["row"]] = h
+        if len(hit) == len(want):
+            return hit
+    return {}
 
 
 def _int(x) -> int:

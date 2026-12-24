@@ -252,6 +252,14 @@ def _at(rec: dict) -> str:
 def _state(rec: dict, st: dict) -> tuple:
     if (rec.get("extraction") or {}).get("status") in (None, "TODO", "SKIP") or rec.get("quote_target") is False or rec.get("page_kind") not in (None, "drawing", "assembly_drawing"):
         return "skip", {}
+    from . import multi
+    if multi.parts(rec):                             # 材料が2つ以上: まだの材料を1回の見積にまとめる
+        todo, ng, n = multi.missing(rec, SUP)
+        if not n:
+            return "nocond", {}
+        if not todo:
+            return ("fail" if ng else "done"), {}
+        return ("old" if _at(rec) < (datetime.now() - timedelta(days=int(st["days"]))).isoformat() else "todo"), {"multi": True}
     c = cond(rec, st)
     if not c["ok"]:
         return "nocond", c
@@ -340,6 +348,8 @@ def run_one(est_fn, lock) -> Optional[bool]:
     if not nx:
         return None
     p, c = nx
+    if c.get("multi"):
+        return run_multi(p, est_fn, lock)[0]
     res, errs, nt = _none(), [], notes(store.load(p))
     tries = [(a, b, c["mat"], c["size"]) for a, b in c["procs"]] + [(x["proc"], x["name"], x["mat"], x["size"]) for x in c["alts"]]
     pk = c.get("pick")
@@ -379,6 +389,64 @@ def run_one(est_fn, lock) -> Optional[bool]:
     print(f"シンクス自動見積 {msg}")
     _ST["last"] = f"{datetime.now():%H:%M} {msg}"
     return bool(res.get("ok"))
+
+
+def run_multi(p, est_fn, lock, again: bool = False) -> tuple:
+    """材料が2つ以上の図面: シンクスで頼める材料を、1回の見積(お見積No. 1つ)にまとめて取る → (取れたか, 人に見せる文)。again = 取れている物も取り直す"""
+    from . import multi, store
+    st, rec = settings(), store.load(p)
+    dn, nt = (rec.get("header") or {}).get("drawing_no") or p.stem, notes(rec)
+    cs: dict = {}
+    for x in multi.parts(rec):
+        c = multi.cond_shinx(rec, x)
+        if c.get("ok"):
+            cs.setdefault(c["key"], c)
+    todo = list(cs.values()) if again or len(cs) > 1 else [c for c in cs.values() if not multi.got(rec, SUP, c)]      # 番号をそろえるため、1つでも足りなければ全部まとめて取る
+    if not todo:
+        return True, "シンクスで取れる材料がありません" if not cs else "もう取れています"
+    tries = [[(a, b, c["mat"], c["size"]) for a, b in c["procs"]] + [(x["proc"], x["name"], x["mat"], x["size"]) for x in c["alts"]] for c in todo]
+    r = sx.quote_many([{"tries": t, "qty": c["qty"]} for t, c in zip(tries, todo)], st["delivery"], notes=nt) if len(todo) > 1 else {"single": True}
+    if r.get("ok"):
+        out = r["results"]
+    elif r.get("single"):                                    # 1つだけ、またはまとめられない → 1行ずつ
+        if r.get("kind") == "page":
+            print(f"シンクス: {dn} は1回にまとめられなかったので、材料ごとに取ります({r.get('error')})")
+        out = []
+        for t, c in zip(tries, todo):
+            res = _none()
+            for code, name, mat, size in t:
+                res = sx.quote(code, name, mat, size, c["qty"], st["delivery"], notes=nt)
+                if res.get("ok") or res.get("kind") != "input":
+                    break
+            out.append(res)
+            if not res.get("ok") and res.get("kind") != "input":
+                r = res
+                break
+    else:
+        out = []
+    done = 0
+    with lock:
+        rec = store.load(p)
+        for c, res in zip(todo, out):
+            if res.get("ok") or res.get("kind") == "input":
+                multi.put(rec, SUP, c["key"], res)
+                done += bool(res.get("ok"))
+        if out:
+            _ST.update(cnt_at=0.0)
+            store.save(p, est_fn().apply(rec))
+    if not out or r.get("kind") in ("net", "login", "setting"):
+        if r.get("kind") == "net":
+            _ST["pause"] = time.time() + 900
+        else:
+            _ST["hold"] = f"止めています: {r.get('error')}"
+        msg = f"{dn} 保留 … {r.get('error')}"
+    else:
+        msg = f"{dn} 材料{len(todo)}つ: {done}つ取れました" + (f"(お見積No. {r['web_no']} にまとめました)" if r.get("web_no") else "")
+        ng = [x.get("error") for x in out if not x.get("ok")]
+        msg += f" 取れず: {' / '.join(map(str, ng))}" if ng else ""
+    print(f"シンクス自動見積 {msg}")
+    _ST["last"] = f"{datetime.now():%H:%M} {msg}"
+    return done > 0, msg
 
 
 def loop(est_fn, lock) -> None:

@@ -62,6 +62,11 @@ def validate(rec: dict, cat: Catalog | None = None) -> list[str]:
         e.append("dimensions.finished_sizes は小さい順に")
     if rec.get("process_main") in ("lathe", "lathe+mill") and not (d.get("diameter_mm") and d.get("length_mm")):
         e.append("旋盤物は dimensions.diameter_mm と length_mm を入れる")
+    if rec.get("materials"):
+        from .multi import clean
+        e += clean(rec["materials"])[1]
+        if len(rec["materials"]) == 1:
+            e.append("materials は材料が2つ以上の時だけ(1つなら書かない)")
     f = rec.get("features") or {}
     for h_ in f.get("holes") or []:
         if not isinstance(h_, dict):

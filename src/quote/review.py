@@ -52,6 +52,10 @@ def advice(rec: dict) -> list:
         out.append("曲げの数 features.bend_count が無い")
     if pm == "sheet_weld" and not (f.get("weld_length_mm") or f.get("weld_count")):
         out.append("溶接の長さ features.weld_length_mm(か、か所数 weld_count)が無い")
+    if not rec.get("materials") and rec.get("materials_by") != "人" and not pm.startswith("sheet"):      # 溶接は、材料が分かれている目安(2026-12-24 ユーザー指示)
+        said = text + " " + " ".join(str(x) for k in ("notes",) for x in (_g(rec, "extraction", k) or []) if isinstance(x, str))
+        if f.get("weld_length_mm") or f.get("weld_count") or ("溶接" in said and not re.search("溶接(なし|無し|無い|はない|しない)", said)):
+            out.append("溶接の図面なのに materials が無い。素材が2つ以上(フランジ+パイプ、板+丸棒 など)なら materials に分けて書く。1つの素材なら、そのままでよい")
     if not pm.startswith("sheet") and not f.get("geometric_tolerances") and re.search(r"平行度|直角度|平面度|同軸|位置度|真円度|円筒度", text):
         out.append("根拠に幾何公差があるのに features.geometric_tolerances に入っていない")
     if any(re.search("長穴|長孔", str(h.get("note") or "")) for h in f.get("holes") or [] if isinstance(h, dict)) and not f.get("slot_count"):

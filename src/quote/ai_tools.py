@@ -24,7 +24,7 @@ from .pdf_lock import PDF
 
 FACT_KEYS = ("page_kind", "quote_target", "skip_reason", "document", "header", "purchased", "material", "surface",
              "heat_treatment", "dimensions", "features", "process_main", "precision_class", "quality", "extraction",
-             "ai_estimate", "source")
+             "ai_estimate", "source", "materials")
 SUB_ALLOWED = {"source": {"rotation"}, "quality": {"review_reasons", "confidence_overall"},
                "extraction": {"status", "evidence", "notes", "reanalyze"}}
 ZOOM_MAX_PX = 1600          # 多くのモデルは長い辺 1500〜1600px に縮めて見るので、それに合わせる
@@ -272,6 +272,13 @@ def _merge(rec: dict, facts: dict) -> list:
     for k, v in facts.items():
         if k not in FACT_KEYS:
             skipped.append(k)
+            continue
+        if k == "materials":                         # 材料が2つ以上の図面(溶接品など)
+            if rec.get("materials_by") == "人":
+                skipped.append("materials(人が決めた値を使います)")
+            else:
+                from . import multi
+                rec["materials"] = multi.clean(v)[0]
             continue
         if isinstance(v, dict) and k not in ("document", "ai_estimate", "purchased"):
             cur = rec.get(k) if isinstance(rec.get(k), dict) else {}

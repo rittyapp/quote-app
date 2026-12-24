@@ -50,7 +50,7 @@ def shinx_rows(body: str) -> list:
             continue
         d = re.match(r"(\d{4})/(\d{1,2})/(\d{1,2})", x.get("MitsumoriDate") or "")
         out.append({"no": x["OrderNo"], "date": f"{d[1]}-{int(d[2]):02d}-{int(d[3]):02d}" if d else "", "name": _n(x.get("Zaishitsu")),
-                    "size": _size(re.split(r"(?i)x", x.get("Size") or "")), "qty": _f(x.get("Inzu")), "price": _f(x.get("Tanka")),
+                    "size": _size(re.split(r"(?i)x", x.get("Size") or "")), "qty": _f(x.get("Inzu")), "price": _f(x.get("Tanka")), "total": _f(x.get("Kingaku")), "delivery": (x.get("HyojunNoki") or "").strip(), "center": (x.get("ShukkaCenter") or "").strip(),
                     "notes": (_n(x.get("OkyakusamaOrderNo")), _n(x.get("ShimukesakiOrderNo")))})
     return out
 
