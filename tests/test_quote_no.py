@@ -44,7 +44,37 @@ def test_match():
     assert qn.shinx_match([old], rows) == {0: "103"}                                    # 条件の控えが無い古い見積
     same = qn.shinx_rows(_row(0, "201") + _row(1, "202"))
     assert qn.shinx_match([_item(at="2026-01-02T11:00:00"), _item(at="2026-01-02T10:00:00")], same) == {0: "202", 1: "201"}
-    assert qn.shinx_match([_item()], same) == {}                                        # どちらか分からない → 出さない
+    assert qn.shinx_match([_item()], same) == {0: "202"}                                # 取り直した → 最後の見積
+    assert qn.shinx_match([_item(), _item()], same[:1]) == {}                           # どちらの図面か分からない → 出さない
+
+
+def _hk(no, yen="1,234"):
+    return (f'<input id="HD_MUKOFLG_{no}" value="False"><div>商品コード：304010</div><input type="checkbox" id=check_W{no} name="CH_MEISAI_LINE"><p>寸法mm</p> <p>30x46x194(&#x539A;&#x3055;x)</p>'
+            f'<strong>見積り登録日：</strong>2026&#x5E74;01&#x6708;02&#x65E5;<strong>見積り番号：</strong> <span>W</span>{no} <strong>員数</strong> <strong>：</strong> 2 &#x679A; <strong>税抜単価：</strong> {yen} &#x5186;')
+
+
+def test_hakudo_history():
+    rows = qn.hakudo_rows(_hk("11111111") + _hk("11111112", "999"))
+    assert rows[0] == {"no": "W11111111", "date": "2026-01-02", "code": "304010", "size": (30.0, 46.0, 194.0), "qty": 2.0, "price": 1234.0}
+    it = {"at": "2026-01-02T09:00:00", "code": "304010", "size": "30x46x194", "qty": 2, "unit_price": 1234}
+    assert qn.hakudo_match([(None, it), (None, {**it, "unit_price": 5})], rows) == {0: "W11111111"}
+
+
+def test_hakudo_all_pages(monkeypatch):
+    from quote import hakudo_web as hw
+    page = ('<script>var uniqueId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";</script><form name="N1006_01Form" action="/x"><input name="TxTorokubFrom"><input name="TxTorokubTo"><input type="checkbox" name="ChTorokubToday" value="true" checked>'
+            '<input type="checkbox" name="ChYukoKigengai" value="true"><input type="hidden" name="TabId"><input type="submit" id="BT_SERCH" formaction="/N1006/N1006E01"><button formaction="/N1006/N1006E03"></button>'
+            '<input type="hidden" name="ChTorokubToday" value="false"><input type="hidden" name="ChYukoKigengai" value="false"></form>')
+    sent = []
+
+    def req(op, url, data=None, headers=None, timeout=40, method=None):
+        sent.append((url, (data or b"").decode()))
+        return url, page if url.endswith("N1006_01") else "全3件" + _hk("11111111") if url.endswith("E01") else _hk("11111111") + _hk("11111112") + _hk("11111113")
+    monkeypatch.setattr(hw, "_req", req)
+    monkeypatch.setattr(hw, "_session", lambda cfg: (None, True, None))
+    assert len(qn._hakudo_all("2026/01/01", "2026/01/03")) == 3
+    assert [u.rsplit("/", 1)[1] for u, _ in sent] == ["N1006_01", "N1006E01", "Page"]          # 検索とページ送りだけ
+    assert "TxTorokubFrom=20260101" in sent[1][1] and "ChTorokubToday=false" in sent[1][1] and "ChYukoKigengai=true" in sent[1][1] and sent[1][1].count("ChTorokubToday") == 1
 
 
 def test_hakudo_no():

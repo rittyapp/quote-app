@@ -1,8 +1,8 @@
 """材料屋のWeb見積の番号(白銅の Web見積番号・シンクスの お見積No.)。
 
 - 番号は見積の履歴の画面にある(2026-12-24 ユーザー指示: 一覧に番号も出す)。履歴は「見るだけ」。見積・再見積・注文・見積書の発行はしない
-- シンクス: 履歴の行と図面の見積を、日付・材質・寸法・員数・単価・注番で結び付ける。白銅: 見積した後の画面に番号が入っている(hakudo_web.web_no)
-- peek(): 履歴の画面の写しを .cache/quote_no に1回だけ置く(画面の作りを調べる・変わった時に直すため。社外には出さない)
+- シンクス: 履歴の行と図面の見積を、日付・材質・寸法・員数・単価・注番で結び付ける。白銅: 見積した後の画面に番号が入っている(hakudo_web.web_no)。
+  前に取った分は、履歴の行と 日付・商品コード・寸法・員数・単価 で結び付ける
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from .material_quote import config as mcfg
 
 OUT = sx.CACHE / "quote_no"
 KEEP_DAYS = 55                               # シンクスの履歴で日付を選べるのは約2か月前まで
-PEEK_V = 3                                   # 写しの取り方を変えたら上げる(もう一度だけ取る)
 
 
 def shinx_history(op, d_from: str, d_to: str, **over) -> str:
@@ -71,27 +70,57 @@ def _size(parts) -> tuple:
     return tuple(x for x in (_f(p) for p in parts or []) if x)            # 径の時の空き(0)は飛ばす
 
 
+def _pair(want: dict, pool: dict) -> dict:
+    """同じ条件どうしを結び付ける。want = {条件: [(日時, 図面の番号)]}、pool = {条件: [見積の番号]} → {図面の番号: 見積の番号}
+    同じ条件が履歴に何行もある時は、新しい方から当てる(取り直した図面が持っているのは最後の見積。条件も値段も同じ)。
+    履歴の方が少ない時は、どの図面の物か分からないので空のまま"""
+    out = {}
+    for k, idx in want.items():
+        nos = sorted(set(pool.get(k) or []))
+        if len(nos) >= len(idx):
+            out.update(zip([i for _, i in sorted(idx)], nos[-len(idx):]))
+    return out
+
+
 def shinx_match(items: list, rows: list) -> dict:
-    """図面の見積と履歴の行を結び付ける。items = [(図面, 見積, ...)] → {items の番号: お見積No.}
-    日付・材質・寸法・員数・単価が全部同じ行だけ。注番(図番・分類)を入れた見積は注番も同じ物。
-    同じ条件が何行もある時: 注番があれば一番新しい行、無ければ数が同じ時だけ順番に当てる(分からない物は空のまま。まちがった番号は出さない)"""
+    """図面の見積と履歴の行を結び付ける。items = [(図面, 見積)] → {items の番号: お見積No.}
+    日付・材質・寸法・員数・単価・注番(図番・分類)が全部同じ行だけ"""
     pool: dict = {}
     for x in rows:
         pool.setdefault((x["date"], x["name"], x["size"], x["qty"], x["price"], x["notes"]), []).append(x["no"])
     want: dict = {}
     for i, (_, it) in enumerate(items):
         nt = [_n(v) for v in (it.get("notes") or [])] + ["", ""]
-        k = (str(it.get("at") or "")[:10], _n(it.get("name")), _size((it.get("cond") or {}).get("size") or str(it.get("spec") or "").split(" ")[-1].split("x")), _f(it.get("qty")), _f(it.get("unit_price")), (nt[0], nt[1]))
-        want.setdefault(k, []).append(i)
-    out = {}
-    for k, idx in want.items():
-        nos = sorted(set(pool.get(k) or []))
-        idx.sort(key=lambda i: str(items[i][1].get("at") or ""))
-        if len(nos) == len(idx):
-            out.update(zip(idx, nos))
-        elif nos and len(idx) == 1 and any(k[5]):
-            out[idx[0]] = nos[-1]
+        k = (str(it.get("at") or "")[:10], _n(it.get("name")), _size((it.get("cond") or {}).get("size") or str(it.get("spec") or "").split(" ")[-1].split("x")),
+             _f(it.get("qty")), _f(it.get("unit_price")), (nt[0], nt[1]))
+        want.setdefault(k, []).append((str(it.get("at") or ""), i))
+    return _pair(want, pool)
+
+
+def hakudo_rows(body: str) -> list:
+    """白銅の見積り履歴の画面 → [{no, date, code, size, qty, price}]"""
+    out = []
+    for b in re.split(r'(?i)(?=<input[^>]*id="HD_MUKOFLG_)', body)[1:]:
+        t = re.sub(r"\s+", " ", html.unescape(re.sub(r"(?s)<[^>]+>", " ", re.sub(r"(?is)<script.*?</script>", " ", b))))
+        g = lambda p: (re.search(p, t) or ["", ""])[1]   # noqa: E731
+        no, d = g(r"見積り番号：\s*W?\s*(\d{6,})"), re.search(r"見積り登録日：\s*(\d{4})年\s*(\d+)月\s*(\d+)日", t)
+        if not no:
+            continue
+        out.append({"no": "W" + no, "date": f"{d[1]}-{int(d[2]):02d}-{int(d[3]):02d}" if d else "", "code": g(r"商品コード：\s*(\w+)"),
+                    "size": _size(re.split(r"[xX×]", g(r"寸法mm\s*([\d.,xX×]+)"))), "qty": _f(g(r"員数\s*：\s*([\d,.]+)")), "price": _f(g(r"税抜単価：\s*([\d,.]+)"))})
     return out
+
+
+def hakudo_match(items: list, rows: list) -> dict:
+    """日付・商品コード・寸法・員数・単価が全部同じ行だけ"""
+    pool: dict = {}
+    for x in rows:
+        pool.setdefault((x["date"], x["code"], x["size"], x["qty"], x["price"]), []).append(x["no"])
+    want: dict = {}
+    for i, (_, it) in enumerate(items):
+        k = (str(it.get("at") or "")[:10], str(it.get("code") or ""), _size(re.split(r"[xX×]", str(it.get("size") or ""))), _f(it.get("qty")), _f(it.get("unit_price")))
+        want.setdefault(k, []).append((str(it.get("at") or ""), i))
+    return _pair(want, pool)
 
 
 def _shinx_all(d_from: str, d_to: str) -> list:
@@ -118,9 +147,13 @@ def _shinx_all(d_from: str, d_to: str) -> list:
 
 def _tries() -> dict:
     try:
-        return json.loads((OUT / "tries2.json").read_text(encoding="utf-8"))
+        return json.loads((OUT / "tries.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def _tkey(p, it) -> str:
+    return f"{p.stem}|{it.get('at')}"
 
 
 def _todo(sup: str, tries: dict) -> list:
@@ -129,11 +162,10 @@ def _todo(sup: str, tries: dict) -> list:
     old = f"{datetime.now() - timedelta(days=KEEP_DAYS):%Y-%m-%d}"
     out = []
     for p, rec in store.load_many(store.iter_json("all"), cached=True):
-        w = (rec.get("material_quote_web") or {}).get(sup) or {}
-        k = w.get("confirmed") or ""
-        it = (w.get("items") or {}).get(k) or {}
-        if it.get("ok") and not it.get("web_no") and str(it.get("at") or "")[:10] >= old and tries.get(f"{p.stem}|{it.get('at')}", 0) < 3:
-            out.append((p, it, k))
+        for k, it in (((rec.get("material_quote_web") or {}).get(sup) or {}).get("items") or {}).items():
+            if (it.get("ok") and it.get("logged_in") and not it.get("web_no") and str(it.get("at") or "")[:10] >= old
+                    and tries.get(f"{sup}|{_tkey(p, it)}", 0) < 3):
+                out.append((p, it, k))
     return out
 
 
@@ -152,49 +184,78 @@ def _put(p, sup: str, k: str, at: str, no: str, lock) -> bool:
     return True
 
 
-def run_shinx(lock) -> int:
-    if not sx.credential_status().get("found"):
+def _hakudo_all(d_from: str, d_to: str) -> list:
+    """期間の履歴を全部(検索 → 100件ずつページを送る。画面の「次へ」と同じ通信)"""
+    with hw._lock:
+        op, logged, _ = hw._session(mcfg().get("hakudo") or {})
+        if not logged:
+            return []
+        body, tab = hakudo_history(op, d_from.replace("/", ""), d_to.replace("/", ""))
+        rows = {x["no"]: x for x in hakudo_rows(body)}
+        total = re.search(r"全\s*([\d,]+)\s*件", re.sub(r"<[^>]+>", "", body.split("DISP_NUMBER", 1)[-1])) or re.search(r"全(\d[\d,]*)件", re.sub(r"<[^>]+>|\s", "", body))
+        n = int(total[1].replace(",", "")) if total else len(rows)
+        shown, page = list(rows), 1
+        while len(rows) < n and page <= 20:
+            _, b = hw._req(op, hw.BASE + "/N1006/Page", headers={"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest", "Referer": hw.BASE + "/N1006/N1006E01"},
+                           data=json.dumps({"tabId": tab, "page": page, "mItrMeisaiList": shown, "valList": [False] * len(shown), "kensu": "100"}).encode("utf-8"), timeout=60)
+            got = hakudo_rows(b)
+            if not got:
+                break
+            shown = [x["no"] for x in got]
+            rows.update((x["no"], x) for x in got)
+            page += 1
+        print(f"白銅の見積り履歴を見ました({len(rows)}件 / 全{n}件)")
+    return list(rows.values())
+
+
+SUPS = {"shinx": ("シンクス", lambda: sx.credential_status().get("found"), _shinx_all, shinx_match),
+        "hakudo": ("白銅", lambda: hw.credential_status(mcfg().get("hakudo") or {}).get("found"), _hakudo_all, hakudo_match)}
+
+
+def run(sup: str, lock) -> int:
+    name, ready, fetch, match = SUPS[sup]
+    if not ready():
         return 0
     tries = _tries()
-    todo = _todo("shinx", tries)
+    todo = _todo(sup, tries)
     if not todo:
         return 0
     days = sorted(str(it["at"])[:10].replace("-", "/") for _, it, _ in todo)
-    hit = shinx_match([(p, it) for p, it, _ in todo], _shinx_all(days[0], days[-1]))
-    n = 0
+    hit, n = match([(p, it) for p, it, _ in todo], fetch(days[0], days[-1])), 0
     for i, (p, it, k) in enumerate(todo):
         if i in hit:
-            n += _put(p, "shinx", k, it["at"], hit[i], lock)
+            n += _put(p, sup, k, it["at"], hit[i], lock)
         else:
-            tries[f"{p.stem}|{it['at']}"] = tries.get(f"{p.stem}|{it['at']}", 0) + 1
+            t = f"{sup}|{_tkey(p, it)}"
+            tries[t] = tries.get(t, 0) + 1
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "tries2.json").write_text(json.dumps(dict(list(tries.items())[-3000:]), ensure_ascii=False), encoding="utf-8")
-    print(f"シンクスの見積番号: {n}件を一覧に入れました" + (f"(履歴で見分けられない物 {len(todo) - len(hit)}件)" if len(todo) > len(hit) else ""))
+    (OUT / "tries.json").write_text(json.dumps(dict(list(tries.items())[-5000:]), ensure_ascii=False), encoding="utf-8")
+    print(f"{name}の見積番号: {n}件を入れました" + (f"(履歴に同じ条件が見つからない物 {len(todo) - len(hit)}件)" if len(todo) > len(hit) else ""))
     return n
 
 
 def loop(lock) -> None:
     """10分ごとに、番号の無い見積があれば履歴を見て入れる。無ければ何もしない(材料屋のサイトも見に行かない)"""
     time.sleep(50)
-    try:
-        peek()
-    except Exception as ex:  # noqa: BLE001
-        print(f"見積番号の画面の写しが取れませんでした: {type(ex).__name__}: {str(ex)[:80]}")
+    rest = dict.fromkeys(SUPS, 0.0)
     while True:
-        wait = 600
-        try:
-            run_shinx(lock)
-        except (OSError, sx.LoginError) as ex:                            # 通信・ログイン: 自動見積の方で知らせるので、ここでは静かに休む
-            print(f"シンクスの見積番号は後でやり直します({type(ex).__name__}: {str(ex)[:60]})")
-            wait = 3600
-        except Exception as ex:  # noqa: BLE001
-            print(f"[!] シンクスの見積番号が読めませんでした(アプリの修正が必要): {type(ex).__name__}: {str(ex)[:120]}")
-            wait = 6 * 3600
-        time.sleep(wait)
+        for sup, (name, *_) in SUPS.items():
+            if rest[sup] > time.time():
+                continue
+            try:
+                run(sup, lock)
+            except (OSError, sx.LoginError, hw.LoginError, sx.SessionLost) as ex:      # 通信・ログイン: 自動見積の方で知らせるので、ここでは静かに休む
+                print(f"{name}の見積番号は後でやり直します({type(ex).__name__}: {str(ex)[:60]})")
+                rest[sup] = time.time() + 3600
+            except Exception as ex:  # noqa: BLE001
+                print(f"[!] {name}の見積番号が読めませんでした(アプリの修正が必要): {type(ex).__name__}: {str(ex)[:120]}")
+                rest[sup] = time.time() + 6 * 3600
+        time.sleep(600)
 
 
-def hakudo_history(op, d_from: str, d_to: str) -> str:
-    """白銅の見積り履歴を登録日で検索した画面(検索ボタンと同じ通信。日付は 20261224 の形)"""
+def hakudo_history(op, d_from: str, d_to: str) -> tuple:
+    """白銅の見積り履歴を登録日で検索した画面(検索ボタンと同じ通信。日付は 20261224 の形)→ (画面, タブの印)。
+    注文・再見積・削除のボタンの送り先は使わない"""
     url, page = hw._req(op, hw.BASE + "/N1006/N1006_01", headers={"Referer": hw.QUOTE_PAGE})
     m = re.search(r'(?is)<form[^>]*name="N1006_01Form".*?</form>', page)
     f = hw._form(m[0]) if m else None
@@ -203,10 +264,10 @@ def hakudo_history(op, d_from: str, d_to: str) -> str:
     tab = re.search(r'uniqueId\s*=\s*"([0-9a-f-]{20,})"', page)
     data, seen = [], set()
     for k, v in f.fields:
-        if k == "ChTorokubToday":                                         # 「当日分」のチェックを外す
+        if k.startswith("Ch"):                                            # 「当日分」は外す・「印刷・注文済み」「有効期限切れ」も出す
             if k in seen:
                 continue
-            v = "false"
+            v = "false" if k == "ChTorokubToday" else "true" if k in ("ChInsatsuzumi", "ChYukoKigengai") else v
         v = {"TxTorokubFrom": d_from, "TxTorokubTo": d_to, "TabId": tab[1] if tab else ""}.get(k, v)
         data.append((k, v))
         seen.add(k)
@@ -215,20 +276,4 @@ def hakudo_history(op, d_from: str, d_to: str) -> str:
         raise sx.PageError("白銅の見積り履歴の検索ボタンが見つかりません")
     _, res = hw._req(op, urllib.parse.urljoin(url, go[1]), data=urllib.parse.urlencode(data).encode("utf-8"),
                      headers={"Referer": url, "Origin": hw.BASE, "Content-Type": "application/x-www-form-urlencoded"}, timeout=60)
-    return res
-
-
-def peek() -> None:
-    """白銅の履歴の画面の写しを1回だけ(版が同じ間)"""
-    mark = OUT / "at.txt"
-    if mark.exists() and mark.read_text(encoding="utf-8").split()[0] == str(PEEK_V):
-        return
-    OUT.mkdir(parents=True, exist_ok=True)
-    msg = "ログインなし"
-    with hw._lock:
-        op, logged, _ = hw._session(mcfg().get("hakudo") or {})
-        if logged:
-            t = datetime.now()
-            (OUT / "hakudo_history.html").write_text(sx._hide(hakudo_history(op, f"{t - timedelta(days=55):%Y%m%d}", f"{t:%Y%m%d}")), encoding="utf-8")
-            msg = "取れた"
-    mark.write_text(f"{PEEK_V} {datetime.now():%Y-%m-%dT%H:%M:%S} {msg}", encoding="utf-8")
+    return res, tab[1] if tab else ""
