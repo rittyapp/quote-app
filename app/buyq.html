@@ -75,7 +75,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
       <span class="sub">表・資料に書いてあれば、そちらを使います</span>
     </div>
     <div id="drop">ここに Excel(.xlsx)・CSV・PDF・FAX の画像(TIFF・PNG・JPG)をドロップ(複数可)、または <button id="pick">ファイルを選ぶ</button>
-      <input type="file" id="file" multiple accept=".xlsx,.xlsm,.csv,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" hidden>
+      <input type="file" id="file" multiple accept=".xlsx,.xlsm,.csv,.pdf,.png,.jpg,.jpeg,.jpe,.jfif,.tif,.tiff,.bmp,.dib,.gif,.webp,.heic,.heif,.avif,.jp2,.ico,.wmf,.emf,.xps,.oxps,.svg" hidden>
       <div class="small" style="margin-top:8px">Excel・CSV は見出し(図番・単価 または 金額・数量・品名・サイズ・仕入先・日付・範囲)で列を見分けます。PDF・FAX は OCR で読みます(AIは使いません。1ページ数十秒)</div></div>
   </div>
   <div class="card" id="f5">

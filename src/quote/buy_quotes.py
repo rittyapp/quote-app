@@ -24,6 +24,7 @@ from typing import Optional
 from . import fresh
 from .paths import BUY, DB, MARKET
 from .pdf_lock import PDF, opened
+from .to_pdf import IMAGE_EXT, safe_bytes
 
 STORE = DB / "buy_quotes.jsonl"
 PICK = DB / "buy_quote_pick.json"
@@ -658,10 +659,8 @@ def save_doc(name: str, data: bytes) -> str:
     folder = BUY / IMPORT_DIR_NAME / datetime.now().strftime("%Y%m")
     folder.mkdir(parents=True, exist_ok=True)
     ext = Path(name).suffix.lower()
-    if ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"):
-        import fitz
-        with PDF, fitz.open(stream=data, filetype=ext.lstrip(".").replace("jpg", "jpeg").replace("tif", "tiff").replace("tifff", "tiff")) as img:
-            data = img.convert_to_pdf()
+    if ext in IMAGE_EXT:
+        data = safe_bytes(data, ext)
         name = Path(name).stem + ".pdf"
     dest, i = folder / name, 2
     while dest.exists():

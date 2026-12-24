@@ -285,7 +285,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <header>
   <h1>自動見積もり</h1><span id="lanSrv" hidden title="見積サーバーが2台以上動いています。今この画面がつながっているサーバーPC"></span><span class="ver" id="ver"></span><button id="hkResume" hidden style="margin-left:8px" title="白銅のサーバー側・接続のエラーが3回続いたので自動見積を止めています。押すと再開します">材料見積を再開</button>
   <span id="cvSw"><button id="cvA" title="タイル表示にします。リストに変えた時の列も、見積モードの形になります(この PC だけ)">見積モード</button><button id="cvB" title="リスト表示にして、材料の見積(白銅・シンクス・ミスミ)を見る時の列だけを出します(この PC だけ)">材料モード</button><button id="cvU" hidden title="「見積モード」「材料モード」を押す前の、自分で決めた列に戻します">押す前に戻す</button></span>
-  <button id="bIngest" title="PCの図面PDFを選んで(複数可)【2】見積もり中 に取り込む。【1】見積もり前 のフォルダに直接入れた物も、1〜2分で自動で取り込みます">図面登録</button><input type="file" id="fIngest" accept=".pdf,.zip,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif,.webp" multiple hidden><button id="bIngestDir" title="フォルダを選んで、中のPDFをフォルダの形のまま【1】見積もり前 に入れる(サブフォルダ名が一覧の「分類」になる)。一覧の画面にファイル・フォルダをドラッグ&ドロップしても同じ">フォルダで登録</button><input type="file" id="fIngestDir" webkitdirectory multiple hidden>
+  <button id="bIngest" title="PCの図面PDFを選んで(複数可)【2】見積もり中 に取り込む。【1】見積もり前 のフォルダに直接入れた物も、1〜2分で自動で取り込みます">図面登録</button><input type="file" id="fIngest" accept=".pdf,.zip,.png,.jpg,.jpeg,.jpe,.jfif,.tif,.tiff,.bmp,.dib,.gif,.webp,.heic,.heif,.avif,.jp2,.ico,.wmf,.emf,.xps,.oxps,.svg" multiple hidden><button id="bIngestDir" title="フォルダを選んで、中のPDFをフォルダの形のまま【1】見積もり前 に入れる(サブフォルダ名が一覧の「分類」になる)。一覧の画面にファイル・フォルダをドラッグ&ドロップしても同じ">フォルダで登録</button><input type="file" id="fIngestDir" webkitdirectory multiple hidden>
   <button id="bBuyq" title="仕入先・外注先の見積を、FAX の画像・PDF・Excel・CSV から一括で読み取って入れる。図番が合う図面の原価に使います(別のタブで開きます)">仕入先FAX一括解析</button>
   <button id="bResume" hidden title="「止める」で止めた解析AIを、残りのページから続けます">▶ 解析を再開</button>
   <button id="bCorr" title="補正値 / 実績集計 / 解析 / 自動入力">設定</button>
@@ -1656,7 +1656,7 @@ $("#bResume").onclick = async()=>{ const b = $("#bResume"); if(b.disabled) retur
 $("#bIngest").onclick = ()=> $("#fIngest").click();       // エクスプローラー(ファイルを選ぶ画面)を開く
 // 図面の登録: list = [{file, rel}](rel = 【1】見積もり前 の下のフォルダ。ファイルだけの時は "")。2026-11-06 フォルダで登録・ドラッグ&ドロップ
 async function uploadPdfs(list){
-  const pdfs = list.filter(x=>/\.(pdf|zip|png|jpe?g|tiff?|bmp|gif|webp)$/i.test(x.file.name) && !x.file.name.startsWith("."));   // ZIP は解凍、画像は PDF に変えて取り込む(2026-11-11)
+  const pdfs = list.filter(x=>/\.(pdf|zip|png|jpg|jpeg|jpe|jfif|tif|tiff|bmp|dib|gif|webp|heic|heif|avif|jp2|ico|wmf|emf|xps|oxps|svg)$/i.test(x.file.name) && !x.file.name.startsWith("."));   // ZIP は解凍、画像は PDF に変えて取り込む(2026-11-11)
   const skip = list.length - pdfs.length;
   if(!pdfs.length){ toast(skip ? `PDF・ZIP・画像がありませんでした(ほかの ${skip} 個は飛ばしました)` : "ファイルがありません"); return; }
   const dirs = [...new Set(pdfs.map(x=>x.rel).filter(Boolean))];

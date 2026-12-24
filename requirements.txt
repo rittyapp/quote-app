@@ -5,6 +5,7 @@ pydantic>=2.5
 openpyxl>=3.1
 pymupdf>=1.23
 pillow>=9
+pillow-heif            # iPhone photos (HEIC)
 pystray>=0.19          # task tray
 numpy
 opencv-python-headless # title block frames, supplier quote images

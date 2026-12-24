@@ -2128,7 +2128,8 @@ def _buyq_import(h) -> dict:
         print(f"仕入先FAX一括解析: {name} から {len(saved)} 行(図面と一致 {len(saved) - len(review)} 行・要確認 {len(review)} 行)")
         threading.Thread(target=_buyq_recalc, args=(pages,), daemon=True).start()
         return {"ok": True, "added": len(saved), "matched": len(saved) - len(review), "review": len(review), "pages": len(pages)}
-    if ext not in (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"):
+    from quote.to_pdf import IMAGE_EXT
+    if ext not in (".pdf", *IMAGE_EXT):
         raise ValueError("Excel(.xlsx)・CSV・PDF・画像(FAX の TIFF・PNG・JPG)を選んでください")
     if ext == ".pdf" and not data.startswith(b"%PDF"):
         raise ValueError(f"PDF ではありません: {name}")

@@ -20,6 +20,7 @@ from typing import Optional
 
 from .paths import INBOX, WORK
 from .pdf_lock import PDF
+from .to_pdf import IMAGE_EXT, safe as image_to_pdf  # noqa: F401
 
 SCHEMA_VERSION = "0.3"
 BATCH_AT: Optional[str] = None      # 取り込み1回分の入力日時(ingest_all が決める)
@@ -212,7 +213,6 @@ def ingest_all(inbox: Path = INBOX, work: Path = WORK, move: bool = True, skip=f
     return made
 
 
-IMAGE_EXT = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp")
 DONE_SRC = Path(__file__).resolve().parents[2] / "取り込み済みの元ファイル"   # 解凍した ZIP・PDF に変えた画像の元(【6】DATA の中。消さずに残す)
 
 
@@ -288,9 +288,9 @@ def expand_inbox(inbox: Path, skip=frozenset()) -> list[str]:
             msgs.append(f"ZIP を解凍できませんでした: {z.name} … {ex}")
     for im in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() in IMAGE_EXT and x not in skip):
         try:
-            import fitz  # PyMuPDF
-            with PDF, fitz.open(str(im)) as doc:
-                pdf = doc.convert_to_pdf()
+            with open(im, "rb"):                      # 使用中なら、ここで分かる
+                pass
+            pdf = image_to_pdf(im)
             d, i = im.with_suffix(".pdf"), 2
             while d.exists():
                 d = im.with_name(f"{im.stem}_{i}.pdf")
