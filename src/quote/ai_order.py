@@ -42,6 +42,27 @@ def _read(p) -> dict:
         return {}
 
 
+def _holds(d: dict) -> dict:
+    """「この時刻まで使わない」の印のうち、まだ効いている物 {key: "2026-12-25T10:00" か ""(チェックを外すまで)}"""
+    h = d.get("hold") if isinstance(d.get("hold"), dict) else {}
+    out = {}
+    for k in KEYS:
+        try:
+            if k in h and (not h[k] or datetime.fromisoformat(str(h[k])) > datetime.now()):
+                out[k] = str(h[k] or "")
+        except ValueError:
+            pass
+    return out
+
+
+def held(key: str) -> Optional[str]:
+    """今、人が使わないようにしているAIなら、その説明。使ってよければ None"""
+    h = _holds(_read(FILE))
+    if key not in h:
+        return None
+    return f"{LABEL[key]} は {datetime.fromisoformat(h[key]):%m/%d %H:%M} まで使わない設定です" if h[key] else f"{LABEL[key]} は、チェックを外すまで使わない設定です"
+
+
 def load(cfg: Optional[dict] = None) -> dict:
     """{"order": [...], "mode": {...}, "preread": bool}。欠けている・知らない値は初期設定で補う"""
     d = _read(FILE)
@@ -54,7 +75,8 @@ def load(cfg: Optional[dict] = None) -> dict:
     t = d.get("today") if isinstance(d.get("today"), dict) else {}
     today = {k: t[k] for k in KEYS if t.get(k) == _today() and mode[k] == "manual"}
     n = d.get("num") if isinstance(d.get("num"), dict) else {}
-    return {"order": order, "mode": mode, "today": today, "now": {k: "auto" if k in today else mode[k] for k in KEYS},   # now = 今日だけ自動 を入れた、今の動作
+    hold = _holds(d)                               # この間は、ボタンでも使わない(2026-12-24 ユーザー指示)
+    return {"order": order, "mode": mode, "today": today, "hold": hold, "now": {k: "off" if k in hold else "auto" if k in today else mode[k] for k in KEYS},   # now = 今日だけ自動 を入れた、今の動作
             "num": {k: n[k] for k in NUMS if isinstance(n.get(k), (int, float))}, "preread": d.get("preread") is not False}
 
 
@@ -72,7 +94,7 @@ def overlay(cfg: dict) -> dict:
     return cfg
 
 
-def save(order=None, mode=None, preread=None, cfg: Optional[dict] = None, today=None, num=None) -> dict:
+def save(order=None, mode=None, preread=None, cfg: Optional[dict] = None, today=None, num=None, hold=None) -> dict:
     with _LOCK:
         d = load(cfg)
         if order is not None:
@@ -102,6 +124,18 @@ def save(order=None, mode=None, preread=None, cfg: Optional[dict] = None, today=
             if not lo <= f <= hi or (not dec and f != int(f)):
                 raise ValueError(f"{NUM_LABEL[k]} は {lo}〜{hi} の{'数' if dec else '整数'}で入れてください")
             d["num"][k] = f if dec else int(f)
+        for k, v in (hold or {}).items():               # None = 外す / "" = 外すまで / 時刻 = その時刻まで
+            if k not in KEYS:
+                raise ValueError("AIの指定が正しくありません")
+            d["hold"].pop(k, None)
+            if v is None:
+                continue
+            try:
+                if v and datetime.fromisoformat(str(v)) <= datetime.now():
+                    raise ValueError("その時刻はもう過ぎています")
+            except TypeError:
+                raise ValueError("年月日と時刻を入れてください") from None
+            d["hold"][k] = str(v)
         d.pop("now", None)
         d["at"] = datetime.now().isoformat(timespec="seconds")
         FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -109,6 +143,7 @@ def save(order=None, mode=None, preread=None, cfg: Optional[dict] = None, today=
         tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(FILE)
     print("解析AIの順番: " + " → ".join(f"{LABEL[k]}({ {'auto': '自動', 'manual': 'ボタンだけ', 'off': '使わない'}[d['mode'][k]]}{'・今日だけ自動' if k in d['today'] else ''})" for k in d["order"])
+          + "".join(f" ・ {held(k)}" for k in d["hold"])
           + "".join(f" ・ {NUM_LABEL[k]} {v:g}" for k, v in d["num"].items()) + f" ・ 下読み {'使う' if d['preread'] else '使わない'}")
     return load(cfg)
 

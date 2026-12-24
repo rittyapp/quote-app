@@ -1431,7 +1431,7 @@ class H(BaseHTTPRequestHandler):
             which = b.get("which") if b.get("which") in ("gemini", "chatgpt") else "claude"
             level = "medium" if b.get("level") == "medium" else "low"
             from quote import agent_runner as _ar, store as _st
-            if not _ar.find_claude(None, which) or not _ar._logged_in(which) or _ar.ai_order.load()["mode"][which] == "off":
+            if not _ar.find_claude(None, which) or not _ar._logged_in(which) or _ar.ai_order.load()["now"][which] == "off":
                 return self._send(200, _ar.use_claude(level, "常駐モニター", which))
             if _ar.status(lite=True).get("running"):
                 return self._send(200, {"ok": False, "message": "今、解析AIが動いています。終わってから(または止めてから)にしてください"})
@@ -1518,8 +1518,8 @@ class H(BaseHTTPRequestHandler):
             from quote import agent_runner as _ar, ai_order as _ao
             b = self._body()
             try:
-                if any(k in b for k in ("order", "mode", "preread", "today", "num")):
-                    _ao.save(b.get("order"), b.get("mode"), b.get("preread"), _ar.config(), b.get("today"), b.get("num"))
+                if any(k in b for k in ("order", "mode", "preread", "today", "num", "hold")):
+                    _ao.save(b.get("order"), b.get("mode"), b.get("preread"), _ar.config(), b.get("today"), b.get("num"), b.get("hold"))
                 if b.get("model"):
                     if b["model"] not in _ar.all_models():
                         raise ValueError("候補に無いモデルです")

@@ -30,6 +30,7 @@ a{color:#8fb4ff}
 #ordNow button{font:inherit;color:#fff;background:#b42318;border:0;border-radius:6px;padding:5px 16px;cursor:pointer;font-weight:700}
 .nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 18px;border-top:1px solid var(--line);padding:12px 0} .nums label{display:flex;flex-direction:column;gap:4px;font-weight:700;min-width:0} .nums small{font-weight:400;color:var(--sub)}
 .nums select{font:inherit;font-weight:400;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:4px 6px;width:100%;min-width:0} .nums span{font-weight:400}
+.hd{display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer} .hdt{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:3px 6px;color-scheme:dark}
 .wf{display:flex;gap:10px 14px;align-items:flex-end;flex-wrap:wrap;margin-top:10px} .wf label{display:flex;flex-direction:column;gap:4px;font-weight:700} .wf>b{padding-bottom:6px} .wf input,.wf select{font:inherit;font-weight:400;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;color-scheme:dark}
 .ord select{padding:6px 8px} .ord button.lk{font-size:12px;padding:2px 8px}
 </style></head>
@@ -117,6 +118,7 @@ async function load(only){
   }catch(e){ document.getElementById("list").textContent = "読み込めませんでした: " + e; }
 }
 let ORD = null;
+let HOLDT = (() => { const d = new Date(), p = n => String(n).padStart(2, "0"); if(d.getHours() >= 10) d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T10:00`; })();      // はじめの値 = 次の10時
 function ordShow(o){
   if(!o) return; ORD = o; const el = document.getElementById("ordRows"), dis = LOCAL ? "" : "disabled", busy = !!o.running;
   const M = [["auto","自動で使う"],["manual","ボタンを押した時だけ"],["off","使わない"]];
@@ -128,13 +130,17 @@ function ordShow(o){
     <span class="mv"><button type="button" data-mv="-1" data-k="${x.key}" ${dis || (i ? "" : "disabled")} aria-label="${esc(x.label)} を上へ">▲</button><button type="button" data-mv="1" data-k="${x.key}" ${dis || (i < o.rows.length-1 ? "" : "disabled")} aria-label="${esc(x.label)} を下へ">▼</button></span>
     <span class="nm"><b>${esc(x.label)}</b><small>${esc(x.model)} ・ 略称 <b>${esc(x.code)}</b></small></span>
     <span class="md"><select data-mode="${x.key}" ${dis} aria-label="${esc(x.label)} の動作">${M.map(([v,l]) => `<option value="${v}" ${v===x.mode?"selected":""}>${l}</option>`).join("")}</select>
-      ${x.mode === "manual" ? `<button type="button" class="td ${x.today ? "on" : ""}" data-today="${x.key}" aria-pressed="${x.today}" ${dis} title="今日の終わりまで自動で使います。明日は「ボタンを押した時だけ」に戻ります">${x.today ? "✔ 今日だけ自動(押すと取り消し)" : "今日だけ自動にする"}</button>` : ""}</span>
-    <span class="st">${x.mode === "off" ? '<span class="sub">使いません</span>' : x.problem ? `<span class="${x.mode === "auto" || x.today ? "bad" : "warn"}">${esc(x.problem)}</span>` : x.rest ? `<span class="warn">${esc(x.rest)} まで休み中</span> <button type="button" class="lk" data-wake="${x.key}" ${dis}>今すぐ戻す</button>` : '<span class="ok">使えそう</span>'}
+      ${x.mode === "manual" ? `<button type="button" class="td ${x.today ? "on" : ""}" data-today="${x.key}" aria-pressed="${x.today}" ${dis} title="今日の終わりまで自動で使います。明日は「ボタンを押した時だけ」に戻ります">${x.today ? "✔ 今日だけ自動(押すと取り消し)" : "今日だけ自動にする"}</button>` : ""}
+      ${x.key === "opencode" ? `<label class="hd"><input type="checkbox" data-hold="${x.key}" ${x.hold != null ? "checked" : ""} ${dis}> この時刻まで使わない</label><input type="datetime-local" class="hdt" data-holdt="${x.key}" value="${esc(x.hold != null ? x.hold : HOLDT)}" ${dis} aria-label="使わない期限"><small>時刻を消すと、チェックを外すまで使いません</small>` : ""}</span>
+    <span class="st">${x.hold != null ? `<span class="warn">${x.hold ? esc(x.hold.slice(5).replace("-", "/").replace("T", " ")) + " まで使いません" : "チェックを外すまで使いません"}</span>` : x.mode === "off" ? '<span class="sub">使いません</span>' : x.problem ? `<span class="${x.mode === "auto" || x.today ? "bad" : "warn"}">${esc(x.problem)}</span>` : x.rest ? `<span class="warn">${esc(x.rest)} まで休み中</span> <button type="button" class="lk" data-wake="${x.key}" ${dis}>今すぐ戻す</button>` : '<span class="ok">使えそう</span>'}
       ${x.key === "opencode" ? "" : `<small>今日 ${x.used} 回 / 上限 <input type="number" data-num="${x.key}_runs" min="0" max="99" value="${x.limit}" ${dis} aria-label="${esc(x.label)} の1日の上限回数" title="0 = 上限なし"> 回${x.limit ? "" : "(上限なし)"}</small>`}</span>
-    <button type="button" class="go" data-run="${x.key}" ${dis || (busy || x.mode === "off" || !o.todo ? "disabled" : "")} title="${busy ? "解析中です" : !o.todo ? "読み取り待ちの図面がありません" : "読み取り待ちを、このAIで今から読みます"}">今すぐ解析</button></div>`).join("");
+    <button type="button" class="go" data-run="${x.key}" ${dis || (busy || x.mode === "off" || x.hold != null || !o.todo ? "disabled" : "")} title="${busy ? "解析中です" : !o.todo ? "読み取り待ちの図面がありません" : "読み取り待ちを、このAIで今から読みます"}">今すぐ解析</button></div>`).join("");
   el.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { const a = ORD.rows.map(x => x.key), i = a.indexOf(b.dataset.k), j = i + Number(b.dataset.mv); [a[i], a[j]] = [a[j], a[i]]; ordSave({order: a}, "順番を保存しました"); });
   el.querySelectorAll("[data-mode]").forEach(s => s.onchange = () => ordSave({mode: {[s.dataset.mode]: s.value}}, "動作を保存しました"));
   el.querySelectorAll("[data-today]").forEach(b => b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; ordSave({today: {[b.dataset.today]: on}}, on ? "今日だけ自動で使います(明日は元に戻ります)" : "今日だけ自動を取り消しました"); });
+  const hc = el.querySelector("[data-hold]"), ht = el.querySelector("[data-holdt]");
+  if(hc){ const put = () => ordSave({hold: {[hc.dataset.hold]: hc.checked ? ht.value : null}}, !hc.checked ? "OpenCode を使えるようにしました" : (ht.value ? ht.value.replace("T", " ") + " まで OpenCode を使いません" : "チェックを外すまで OpenCode を使いません") + (o.running && /OpenCode/.test(o.running.label) ? "(今動いている分は、その回で終わります)" : ""));
+    hc.onchange = put; ht.onchange = () => { HOLDT = ht.value; if(hc.checked) put(); }; }
   el.querySelectorAll("[data-wake]").forEach(b => b.onclick = () => ordSave({wake: b.dataset.wake}, "順番に戻しました"));
   el.querySelectorAll("[data-run]").forEach(b => b.onclick = () => ordPost("/api/ai/run", {key: b.dataset.run}));
   const sp = document.getElementById("ordStop"); if(sp) sp.onclick = () => ordPost("/api/agent/stop", {by: "ボタン"});

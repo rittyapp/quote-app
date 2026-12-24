@@ -831,7 +831,7 @@ def resume_choice() -> Optional[str]:
         d = json.loads(CHOICE.read_text(encoding="utf-8"))
         old = datetime.fromisoformat(d["at"]) < datetime.now() - timedelta(days=1)
         alt = d.get("alt") or _alt()
-        if old or d["engine"] not in ("low", "medium") or stopped_by_user(status(lite=True).get("last")) or ai_order.load()["mode"].get(alt) == "off":
+        if old or d["engine"] not in ("low", "medium") or stopped_by_user(status(lite=True).get("last")) or ai_order.load()["now"].get(alt) == "off":
             CHOICE.unlink(missing_ok=True)
             return None
     except FileNotFoundError:
@@ -888,7 +888,9 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             print(f"解析AI: {msg}")
         return {"started": False, "message": msg}
     if not engine:
-        k = _STATE.pop("once", None) or next_ai(cfg) or ("opencode" if ai_order.load(cfg)["mode"]["opencode"] == "auto" else None)
+        k = _STATE.pop("once", None) or next_ai(cfg) or ("opencode" if ai_order.load(cfg)["now"]["opencode"] == "auto" else None)
+        if not k and ai_order.held("opencode"):
+            return {"started": False, "message": f"{ai_order.held('opencode')}。ほかに今すぐ自動で使えるAIが無いので、始めません(読み取り待ちはそのまま残ります)"}
         if not k:
             return {"started": False, "message": "自動で使う解析AIがありません(常駐モニターの「解析AI → AIの優先順位とアカウント」で「自動」のAIを決めるか、休み中のAIが戻るのを待ってください)"}
         _STATE["alt"] = None if k == "opencode" else k
@@ -1357,6 +1359,8 @@ def check_token(timeout: int = 120) -> dict:
     """起動時の確認(2026-11-04): OpenCode に「モデル名だけ答えて」と1回だけ聞き、返事が来ればトークンあり。
     無料枠切れ・応答なしならトークンなし。結果はアプリのターミナルに出す"""
     import os as _os
+    if ai_order.held("opencode"):                  # 使わない間は、1行の確認もしない
+        return {"ok": False, "message": ai_order.held("opencode")}
     cfg = config()
     exe = find_command(cfg)
     model = str(cfg.get("model") or "")
@@ -1571,6 +1575,9 @@ def auto_resume() -> Optional[dict]:
         if _AUTO["said"] != msg:
             _AUTO["said"] = msg
             print(f"解析AI: {msg}")
+    if not chosen and ai_order.held("opencode") and not next_ai(cfg):
+        say(f"{ai_order.held('opencode')}。ほかに今すぐ自動で使えるAIが無いので、待ちます(読み取り待ち {len(todo)} ページ)")
+        return None
     q = None if chosen else st.get("quota")
     if q:                                         # 止まっているAIの代わりに、優先順位の次のAIが使えるなら始める(2026-12-22)
         if last.get("engine") in (None, "opencode") and not ai_order.rest_until("opencode"):
@@ -1654,7 +1661,7 @@ def next_ai(cfg: Optional[dict] = None) -> Optional[str]:
     """次に自動で使うAI(優先順位と動作から。2026-12-22 ユーザー指示)。使える物が無ければ None"""
     cfg = cfg or config()
     w = ai_window.now()                            # 時間を決めた解析の間は、選んだAIが先(「ボタンを押した時だけ」・1日の上限があっても)
-    if w and ai_order.load(cfg)["mode"][w["key"]] != "off" and not ai_order.rest_until(w["key"]) and _ready(w["key"], cfg, False):
+    if w and ai_order.load(cfg)["now"][w["key"]] != "off" and not ai_order.rest_until(w["key"]) and _ready(w["key"], cfg, False):
         return w["key"]
     return ai_order.pick(lambda k: _ready(k, cfg), cfg)
 
@@ -1938,6 +1945,8 @@ def use_claude(level: str, why: str, which: Optional[str] = None) -> dict:
     if status(lite=True).get("running"):
         return {"ok": False, "message": "今、解析AIが動いています。終わってから(または止めてから)にしてください"}
     w = which if which in ("claude", "gemini", "chatgpt") else _alt()
+    if ai_order.held(w):
+        return {"ok": False, "message": ai_order.held(w)}
     if ai_order.load()["mode"][w] == "off":
         return {"ok": False, "message": f"{ai_order.LABEL[w]} は「使わない」にしてあります(常駐モニターの「解析AI → AIの優先順位とアカウント」で変えられます)"}
     if which in ("claude", "gemini", "chatgpt"):
@@ -2024,6 +2033,8 @@ def run_now(key: str, level: str = "low") -> dict:
     cfg, nm = config(), ai_order.LABEL[key]
     if status(lite=True).get("running"):
         return {"ok": False, "message": "今、解析AIが動いています。終わってから(または止めてから)押してください"}
+    if ai_order.held(key):
+        return {"ok": False, "message": f"{ai_order.held(key)}。使う時は、チェックを外してください"}
     if ai_order.load(cfg)["mode"][key] == "off":
         return {"ok": False, "message": f"{nm} は「使わない」にしてあります。動作を変えてから押してください"}
     if not (find_command(cfg) if key == "opencode" else find_claude(cfg, key)):
@@ -2068,7 +2079,7 @@ def order_view() -> dict:
             c = gem_cost_summary()
             if c.get("budget_usd") and c["month_usd"] >= c["budget_usd"]:
                 bad = "今月の目安を超えたので、自動では使いません"
-        rows.append({"key": k, "label": ai_order.LABEL[k], "code": ai_names.code(f"claude-{(cfg.get(k) or {}).get('model') or 'sonnet'}" if k == "claude" else ((cfg.get(k) or {}).get("model") or "gemini") if k == "gemini" else _gpt_name(cfg) if k == "chatgpt" else (cfg.get("model") or "opencode")), "mode": o["mode"][k], "today": k in o["today"], "problem": bad, "used": used, "limit": lim,
+        rows.append({"key": k, "label": ai_order.LABEL[k], "code": ai_names.code(f"claude-{(cfg.get(k) or {}).get('model') or 'sonnet'}" if k == "claude" else ((cfg.get(k) or {}).get("model") or "gemini") if k == "gemini" else _gpt_name(cfg) if k == "chatgpt" else (cfg.get("model") or "opencode")), "mode": o["mode"][k], "hold": o["hold"].get(k), "today": k in o["today"], "problem": bad, "used": used, "limit": lim,
                      "rest": datetime.fromtimestamp(r).strftime("%m/%d %H:%M") if r > time.time() else None,
                      "model": str(cfg.get("model") or "") if k == "opencode" else str((cfg.get(k) or {}).get("model") or "既定のモデル")})
     st = status(lite=True)
@@ -2144,6 +2155,8 @@ def run_task(tag: str, message: str, on_done=None, max_minutes: float = 30) -> d
     cfg = config()
     if task_running(tag):
         return {"started": False, "message": "この作業は解析AIが作業中です(終わると自動で反映します)", "running": True}
+    if ai_order.held("opencode"):
+        return {"started": False, "message": f"{ai_order.held('opencode')}。使う時は、アカウント設定でチェックを外してください"}
     exe = find_command(cfg)
     if not exe:
         return {"started": False, "message": f"{cfg.get('command') or 'opencode'} が見つかりません(初期設定で OpenCode を入れてください)"}

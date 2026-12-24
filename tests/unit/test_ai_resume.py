@@ -15,7 +15,7 @@ from quote import agent_runner as ar, ai_order, ai_usage, store  # noqa: E402
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(ar, "CHOICE", tmp_path / "c.json"); monkeypatch.setattr(ar, "RUNS", tmp_path / "runs.jsonl")
     monkeypatch.setattr(ar, "_STATE", ar._Keep(proc=None, run=None)); monkeypatch.setattr(ar, "_AUTO", {"said": "", "last_try": 0})
-    monkeypatch.setattr(ai_order, "load", lambda *a: {"mode": {"claude": "button", "gemini": "button", "chatgpt": "button", "opencode": "auto"}})
+    monkeypatch.setattr(ai_order, "load", lambda *a: dict.fromkeys(("mode", "now"), {"claude": "manual", "gemini": "manual", "chatgpt": "manual", "opencode": "auto"}))
     monkeypatch.setattr(ai_order, "overlay", lambda c: c)
     rests, recs, starts = [], [], []
     monkeypatch.setattr(ai_order, "rest", lambda *a: rests.append(a[0])); monkeypatch.setattr(ai_usage, "record", lambda *a: recs.append(a) or {}); monkeypatch.setattr(ai_usage, "held", lambda: set())
