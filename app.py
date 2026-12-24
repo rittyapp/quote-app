@@ -2488,6 +2488,12 @@ def _sweep_loop() -> None:
                     _at.prepare_files()
             except Exception as ex:  # noqa: BLE001
                 print(f"ファイルだけの解析の受け取りでエラー: {type(ex).__name__}: {ex}")
+        if n % 4 == 0:                                   # 2分ごとに: 図面に書いてある回答単価を実績原価へ(db/実績原価_取り込み.jsonl を置いた時だけ。2026-12-24)
+            try:
+                from quote import actual_inbox
+                actual_inbox.apply(LOCK)
+            except Exception as ex:  # noqa: BLE001
+                print(f"実績原価を取り込めませんでした: {type(ex).__name__}: {ex}")
         if n % 4 == 1:                                   # 2分ごとに、必要な図面だけ再計算と書き方の検査(2026-10-29)
             try:
                 mr = {"recalculated": 0, "checked": 0, "changes": []}
