@@ -29,7 +29,35 @@ from .paths import BASE, CONFIG, DATA, LOGS, WORK
 CFG = CONFIG / "agent.yaml"
 RUNS = LOGS / "agent_runs.jsonl"
 DONE_LOG = LOGS / "agent_done.jsonl"      # 作業ごとに解析し終えたページ(2026-11-25: 開始・終了・枚数を常駐モニターで追う)
-_STATE: dict = {"proc": None, "run": None}
+CHOICE = DATA / "db" / "ai_choice.json"      # 人が「今すぐ解析」で選んだAI。起動し直しても、残りを同じAIで読むため(2026-12-24 ユーザー指示)
+
+
+class _Keep(dict):
+    """_STATE。engine・alt(人が選んだAI)が変わった時だけ CHOICE に控える。読み終えた・上限・枠切れで engine が消えたら控えも消す"""
+    on = False                               # 見積アプリの中だけ(resume_choice で入れる)
+
+    def __setitem__(self, k, v):
+        was = self.get(k)
+        super().__setitem__(k, v)
+        if self.on and k in ("engine", "alt") and v != was:
+            self._save()
+
+    def update(self, *a, **kw):
+        for k, v in dict(*a, **kw).items():
+            self[k] = v
+
+    def _save(self):
+        try:
+            if self.get("engine"):
+                CHOICE.parent.mkdir(parents=True, exist_ok=True)
+                CHOICE.write_text(json.dumps({"engine": self["engine"], "alt": self.get("alt"), "at": datetime.now().isoformat(timespec="seconds")}), encoding="utf-8")
+            else:
+                CHOICE.unlink(missing_ok=True)
+        except OSError as ex:
+            print(f"解析AI: 選んだAIを控えられませんでした(解析は続けます): {ex}")
+
+
+_STATE: dict = _Keep(proc=None, run=None)
 _LOCK = threading.Lock()
 
 
@@ -778,6 +806,45 @@ def _prepare_pages(store, cfg: dict, pages: Optional[list], reason: str) -> list
     return pages[:n] if n > 0 and len(pages) > n else pages
 
 
+def _later(sec: float, fn) -> None:
+    """少し後に続きを始める。その間は between() が True(自動更新が割り込まない)"""
+    _STATE["after"] = time.time() + sec
+
+    def go():
+        try:
+            fn()
+        finally:
+            _STATE["after"] = 0
+    threading.Timer(sec, go).start()
+
+
+def between() -> bool:
+    """作業と作業の合間(結果の取り込み中・続きを始めるところ)か。長くても10分で外れる"""
+    from . import store
+    return bool(store.PREP.get("active")) or time.time() - (_STATE.get("after") or 0) < 600
+
+
+def resume_choice() -> Optional[str]:
+    """起動時: 前に人が選んだAIで読んでいる途中だったら、残りも同じAIで続ける(1日前まで。人が止めた時は続けない)"""
+    _STATE.on = True
+    try:
+        d = json.loads(CHOICE.read_text(encoding="utf-8"))
+        old = datetime.fromisoformat(d["at"]) < datetime.now() - timedelta(days=1)
+        alt = d.get("alt") or _alt()
+        if old or d["engine"] not in ("low", "medium") or stopped_by_user(status(lite=True).get("last")) or ai_order.load()["mode"].get(alt) == "off":
+            CHOICE.unlink(missing_ok=True)
+            return None
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        CHOICE.unlink(missing_ok=True)
+        return None
+    _STATE.update(alt=alt, restored=True)
+    _STATE["engine"] = d["engine"]
+    print(f"解析AI: 起動し直す前に選んでいた {_alt_label()} で、残りの図面を続けます(読み終えたら優先順位どおりに戻ります)")
+    return alt
+
+
 def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[str]] = None) -> dict:
     """OpenCode を裏で起動する。すでに動いていれば何もしない。"""
     cfg = config()
@@ -937,7 +1004,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                "command": (" ".join(args[:-1]) + " <依頼>") if isinstance(args, list) else ("chcp 65001 & " + (_alt(cfg) if engine else "opencode") + " … <依頼>"),
                "model": ((f"Gemini {(cfg.get('gemini') or {}).get('model') or '(既定)'}(今日 {gemini_used_today()}回目)" if _alt(cfg) == "gemini" else f"ChatGPT {(cfg.get('chatgpt') or {}).get('model') or '(既定)'}(今日 {alt_used_today('chatgpt')}回目)" if _alt(cfg) == "chatgpt" else f"Claude {(cfg.get('claude') or {}).get('model') or 'sonnet'}(考える深さ {engine}・今日 {alt_used_today('claude')}回目)") if engine else (cfg.get("model") or "(OpenCode の設定のまま)")), "engine": _alt(cfg) if engine else "opencode", "gem_model": ((cfg.get("gemini") or {}).get("model") or "(既定)") if engine and _alt(cfg) == "gemini" else None, "prompt_file": prompt_file.relative_to(DATA).as_posix(),
                "log": log.relative_to(DATA).as_posix(), "pid": proc.pid}
-        _STATE.update(proc=proc, run=run)
+        _STATE.update(proc=proc, run=run, restored=False)
     _write_run({**run, "event": "start"})
     print(f"解析AI 作業開始: {len(pages or [])}ページ({reason}) モデル {run['model']}")
 
@@ -1070,6 +1137,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 run["quota_text"] = q
                 if not engine:
                     _rest_opencode(q, (_quota_info({**run, "event": "end", "returncode": rc}, q) or {}).get("reset_at"))
+        _STATE["after"] = t_end = time.time()
         _write_run({**run, "event": "end"})
         mins = int((time.time() - t_start) / 60)
         why = run.get("stopped") or ("完了" if rc == 0 else "AIの無料枠・使用量の上限に当たった" if run.get("quota_text") else f"終了コード {rc}")
@@ -1127,17 +1195,17 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 _STATE["alt"] = None
                 print(f"解析AI: {eng_nm} が{'上限・枠切れ・残高切れ' if gem_q else '1ページも読めずに終わった'}ので、優先順位の次のAIで続けます" + (f"({gem_q})" if gem_q else ""))
                 if left and cfg.get("auto_continue", True) and (not done_now or run.get("stopped")):   # 読めたページがあり止めていない時は、下の「続き」が OpenCode で始める
-                    threading.Timer(5, lambda: start(f"{eng_nm} の続き(残り{len(left)}ページ)", left)).start()
+                    _later(5, lambda: start(f"{eng_nm} の続き(残り{len(left)}ページ)", left))
             if done_now:
                 _STATE["stall_retry"] = 0
                 _STATE.pop("slow_retry", None)
             if left and done_now and (not run.get("stopped") or run.get("auto_stopped")) and cfg.get("auto_continue", True):   # 時間切れ・無反応で止めた時も、読めたページがあれば続ける
-                threading.Timer(5, lambda: start(f"続き(残り{len(left)}ページ)", left)).start()
+                _later(5, lambda: start(f"続き(残り{len(left)}ページ)", left))
             elif left and run.get("slow") and cfg.get("auto_continue", True):   # 時間がかかり過ぎて止めた: 混雑ならもう一度で済むことが多いので1回だけ出し直す。2回目は休ませて、次のAIへ
                 if not _STATE.pop("slow_retry", None):
                     _STATE["slow_retry"] = True
                     print("解析AI: 1分後に、もう一度だけ頼みます")
-                    threading.Timer(60, lambda: start("時間がかかり過ぎたため出し直し", left)).start()
+                    _later(60, lambda: start("時間がかかり過ぎたため出し直し", left))
                 else:
                     ai_order.rest(run.get("engine") or "opencode", time.time() + _probe_sec(), run["stopped"])
                     _STATE["engine"] = _STATE["alt"] = None
@@ -1148,7 +1216,7 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
                 mx = int(cfg.get("stall_retry_max") or 3)
                 if n_retry <= mx:
                     print(f"解析AI: 無反応で止めたので解析依頼を出し直します({n_retry}/{mx}回目)")
-                    threading.Timer(5, lambda: start(f"無反応のため出し直し{n_retry}回目(残り{len(left)}ページ)", left)).start()
+                    _later(5, lambda: start(f"無反応のため出し直し{n_retry}回目(残り{len(left)}ページ)", left))
                 else:
                     _STATE["stall_retry"] = 0
                     print(f"解析AI: 出し直しても{mx}回続けて進まないので止めます(モデルを変えるか、止まっているページを確認してください)")
@@ -1169,6 +1237,8 @@ def start(reason: str, pages: Optional[list[str]] = None, _tried: Optional[list[
             pass                                   # 【2】→【3】へ移った直後だけ。次の見回りで計算する(2026-12-11 赤字を出さない)
         except Exception as ex:  # noqa: BLE001
             print(f"再計算できませんでした: {ex}")
+        if _STATE.get("after") == t_end:           # 続きを予約しなかった
+            _STATE["after"] = 0
     threading.Thread(target=_wait, daemon=True).start()
     return {"started": True, "message": f"読み取りAI({ai_order.LABEL.get(run['engine'], 'OpenCode')})を起動しました", "run": run}
 
@@ -1394,9 +1464,17 @@ def adopt() -> Optional[dict]:
                "adopted": True, "note": "アプリの再起動をまたいで動いた作業"}
         if why:
             end.update(stopped=why, auto_stopped=True, stall_killed="ログが増えない" in why)
-        _write_run(end)
-        left = set(_todo_now())
-        ai_usage.record({**end, "quota_text": _log_quota(end.get("log"))}, [pg for pg in end.get("pages") or [] if pg not in left], str(ai_dir(cfg)))
+        now = status(lite=True).get("last") or {}
+        byhand = now.get("started_at") == last.get("started_at") and stopped_by_user(now)      # 「止める」で止めた時は、終わりの記録がもう入っている(上書きすると、人が止めた事が消える)
+        if byhand:
+            end = {**end, **now}
+        else:
+            _STATE["after"] = time.time()
+            _write_run(end)
+        todo = _todo_now()
+        left, quota = set(todo), _log_quota(end.get("log"))
+        done_now = [pg for pg in end.get("pages") or [] if pg not in left]
+        ai_usage.record({**end, "quota_text": quota}, done_now, str(ai_dir(cfg)))
         print(f"解析AI: 再起動をまたいだ作業が{'止まりました: ' + why if why else '終わりました'}")
         if last.get("engine") == "gemini":
             _gem_cost_add(last, None)
@@ -1405,6 +1483,19 @@ def adopt() -> Optional[dict]:
             if q:
                 sec = _gem_rest(q)
                 print(f"解析AI: Gemini が無料枠切れなので、{datetime.fromtimestamp(time.time() + sec).strftime('%m/%d %H:%M')} まで休ませて、優先順位の次のAIで続けます({q})")
+        if not byhand and _STATE.get("engine") and last.get("engine") == _alt(cfg):      # 人が選んだAIの続き(起動し直す前と同じ扱い。2026-12-24)
+            hold = ai_usage.held()
+            rest = [pg for pg in todo if pg not in hold]
+            if quota or (end.get("pages") and not done_now):
+                if last["engine"] != "gemini":
+                    ai_order.rest(last["engine"], time.time() + _probe_sec(), quota or "1ページも読めずに終わった")
+                _STATE["engine"] = _STATE["alt"] = None
+                print("解析AI: 選んだAIが上限・枠切れか、1ページも読めずに終わったので、優先順位の次のAIで続けます")
+            elif not rest:
+                _STATE["engine"] = _STATE["alt"] = None
+            else:
+                return _later(5, lambda: start(f"続き(残り{len(rest)}ページ)", rest))
+        _STATE["after"] = 0
     threading.Thread(target=_loop, daemon=True).start()
     return last
 
@@ -1445,19 +1536,22 @@ def auto_resume() -> Optional[dict]:
     if not cfg.get("enabled") or not cfg.get("auto_resume", True):
         return None
     st = status(lite=True)
-    if st.get("running") or _STATE.get("preparing"):
+    if st.get("running") or _STATE.get("preparing") or between():          # 片付け中・続きを始めるところなら任せる
         return None
     hold = ai_usage.held()
     todo = [pg for pg in store.todo_pages() if pg not in hold]      # 何度頼んでも結果が出ない図面は、人が押すまで頼まない
     if not todo:
+        if _STATE.get("restored"):                # 起動し直した後に、残りがもう無い
+            _STATE.update(engine=None, alt=None, restored=False)
         return None
     last = st.get("last") or {}
+    chosen = bool(_STATE.get("engine") and _STATE.get("restored"))      # 起動し直す前に人が選んだAIの続き: 待たずに始める
 
     def say(msg):
         if _AUTO["said"] != msg:
             _AUTO["said"] = msg
             print(f"解析AI: {msg}")
-    q = st.get("quota")
+    q = None if chosen else st.get("quota")
     if q:                                         # 止まっているAIの代わりに、優先順位の次のAIが使えるなら始める(2026-12-22)
         if last.get("engine") in (None, "opencode") and not ai_order.rest_until("opencode"):
             ra0 = q.get("reset_at")
@@ -1483,7 +1577,7 @@ def auto_resume() -> Optional[dict]:
         return None
     ended = last.get("ended_at")
     try:
-        if ended and (datetime.now() - datetime.fromisoformat(ended)).total_seconds() < 300:
+        if ended and (datetime.now() - datetime.fromisoformat(ended)).total_seconds() < 300 and not chosen:
             return None
     except ValueError:
         pass

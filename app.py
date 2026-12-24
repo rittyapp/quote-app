@@ -376,6 +376,8 @@ def _update_busy():
         from quote import agent_runner as _ar
         if _ar.status(lite=True).get("running"):
             return "解析AIが作業中な"
+        if _ar.between():                                 # 数枚ずつの作業の合間(2026-12-24)
+            return "解析AIが続きを始めるところな"
     except Exception:  # noqa: BLE001
         pass
     if LOCK.locked():
@@ -2720,6 +2722,7 @@ def main(open_browser: bool = True) -> None:
     threading.Thread(target=_sweep_loop, daemon=True).start()
     try:
         from quote import agent_runner as _ar0
+        _ar0.resume_choice()                                             # 人が選んだAI(Claude など)で読んでいる途中だったら、残りも同じAIで(2026-12-24)
         _ar0.adopt()                                                     # 再起動の前から動いている解析AIを見守る(2026-11-20)
     except Exception as ex:  # noqa: BLE001
         print(f"再起動前の解析AIの確認でエラー: {ex}")

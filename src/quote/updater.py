@@ -87,7 +87,7 @@ def check() -> dict:
         _, head = _git("rev-parse", "--short", "HEAD")
         rc1, b = _git("rev-list", "--count", "HEAD..@{u}")
         rc2, a = _git("rev-list", "--count", "@{u}..HEAD")
-        _, log = _git("log", "--format=%h\t%cd\t%s", "--date=format:%m/%d %H:%M", "-n", "15", "HEAD..@{u}")
+        _, log = _git("log", "--format=%h\t%cd\t%s", "--date=format-local:%m/%d %H:%M", "-n", "15", "HEAD..@{u}")
         _S.update({"branch": br, "head": head, "behind": int(b) if rc1 == 0 and b.isdigit() else 0,
                    "ahead": int(a) if rc2 == 0 and a.isdigit() and not (a != "0" and rewritten()) else 0,
                    "commits": [dict(zip(("id", "at", "title"), ln.split("\t", 2))) for ln in log.splitlines() if ln.count("\t") >= 2]})
