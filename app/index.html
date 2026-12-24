@@ -43,7 +43,7 @@ button:disabled{opacity:.45;cursor:default}
 #bPrio,#bQuote,#bBulk,#bTechs{color:#fff;font-weight:700}
 #bPrio{background:#8a6d45;border-color:#8a6d45} #bQuote{background:#45618a;border-color:#45618a}
 .mmP{border:1px solid var(--line,#d0d5dd);border-radius:8px;padding:8px 10px;margin:8px 0} .mmH{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px} .mmH label{display:inline-flex;gap:4px;align-items:center} .mmT{width:100%;table-layout:fixed} .mmT td{vertical-align:top} .mmSum{margin-top:10px} .mmNo{cursor:copy;text-decoration:underline dotted}
-.supc[data-supc]{cursor:pointer} .supc[data-supc]:hover{text-decoration:underline} td[data-copyno]{cursor:copy} td[data-copyno]:hover{text-decoration:underline;background:#eff6ff} .supc.on{font-weight:700;background:#dcfae6}
+.supc[data-supc]{cursor:pointer} .supc[data-supc]:hover{text-decoration:underline} td[data-copyno]{cursor:copy} td[data-copyno]:hover{text-decoration:underline;background:#eff6ff} .supc.on{font-weight:700;background:#dcfae6} .supc.on.user{background:#d5f0f7}
 #dCorr h2 .viewsw{display:flex;flex-wrap:wrap;gap:0} #dCorr h2 .viewsw button{font-size:13px;white-space:nowrap;padding:6px 10px} #dCorr h2 button{white-space:nowrap} [data-pane=listx] .row,[data-pane=shinx] .row{justify-content:flex-start} #lxList select{width:130px} #lxList td,#lxList th{max-width:none;padding:3px 6px}
 .sxWrap{overflow-x:auto} .sxT{border-collapse:collapse;margin:6px 0} .sxT th{background:#3f5f8a;color:#fff;font-weight:600;font-size:12px;padding:4px 8px;border:1px solid #6f89ad;text-align:center} .sxT th.muted{color:#dbe5f3}
 .box .sxT td{border:1px solid var(--line);padding:6px;text-align:center;vertical-align:bottom;white-space:nowrap} .sxF{display:flex;justify-content:center;gap:8px;margin-bottom:4px}
@@ -71,7 +71,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:0;min-height:cal
 .tx.ed{background:#c2410c}
 button.mini{padding:0 6px;font-size:11px;line-height:18px;min-height:0}
 .ic{display:inline-block;margin-left:3px;min-width:15px;padding:0 3px;border-radius:4px;font-size:10px;font-weight:700;line-height:15px;text-align:center;vertical-align:1px;border:1px solid #64748b;color:#334155;background:#f1f5f9;cursor:default}
-.ic.ok{border-color:#93c5fd;color:#1d4ed8;background:#dbeafe}
+.ic.ok{border-color:#93c5fd;color:#1d4ed8;background:#dbeafe} .ic.ok.user{border-color:#5eb8cf;color:#0e6b85;background:#c9ecf5}
 .ic.off{color:#cbd5e1;border-color:#e2e8f0;background:#f8fafc}   /* 透明にすると行のマウスオーバーの色が透けて変わって見えるので、地の色を付ける */  /* マウスを乗せても色は変えない(2026-10-29 ユーザー指示。意味は説明で出す) */
 .lamp{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:6px;vertical-align:1px;background:#9ca3af;box-shadow:0 0 0 1px rgba(255,255,255,.6)}
 .lamp.on{background:#22c55e;box-shadow:0 0 6px #22c55e} .lamp.off{background:#f59e0b}
@@ -737,9 +737,11 @@ function supCells(r){
 function supCell(r, k, o){
     if(!o) return `<td class="num supc" data-supc="${k}"></td>`;
     if(o.yen == null) return `<td class="num supc small muted" data-supc="${k}" title="${esc(SUP_NM[k])}で取れませんでした: ${esc(o.note||"")}\nダブルクリックで、条件と理由を見る">取れず</td>`;
-    const used = !!r.mat_quote && r.mat_quote.supplier === k && r.mat_source === r.mat_quote.supplier_label;
-    return `<td class="num supc${used?" on":""}" data-supc="${k}" title="${esc([o.of && `材料${o.of}つのうち${o.got}つの合計`, SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?"\n材料費に使っています":""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}${o.of && o.got < o.of ? `<span class="muted" style="font-weight:400"> ${o.got}/${o.of}</span>` : ""}</td>`;
+    const used = supUsed(r).includes(k), user = used && r.mat_picked === "人";
+    return `<td class="num supc${used?" on":""}${user?" user":""}" data-supc="${k}" title="${esc([o.of && `材料${o.of}つのうち${o.got}つの合計`, SUP_NM[k]+" "+yen(o.yen)+"/個", o.spec, o.delivery && "納期 "+o.delivery, o.qty && o.qty+"個の時"].filter(Boolean).join(" ・ "))}${used?`\n材料費に使っています(${user?"人が選んだ":"自動: 安い方"})`:""}\nダブルクリックで、条件と価格の詳細を開く">${yen(o.yen)}${o.of && o.got < o.of ? `<span class="muted" style="font-weight:400"> ${o.got}/${o.of}</span>` : ""}</td>`;
 }
+// 材料費に使っている材料屋
+function supUsed(r){ return r.mat_used || (r.mat_quote && r.mat_source === r.mat_quote.supplier_label ? [r.mat_quote.supplier] : []); }
 const SUP_NM = {hakudo:"白銅", shinx:"シンクス", misumi:"ミスミ"};
 // 見積番号をクリック → クリップボードへ(2026-12-24 ユーザー指示)。ほかの PC(http)ではブラウザの新しいコピーの機能が使えないので、昔からのやり方も使う
 async function copyText(t){
@@ -948,10 +950,10 @@ function matIcons(r){              // 材料見積の1文字アイコン(2026-10
   // 薄いのを押す → その価格に切り替え。濃いのを押す → 外して 人の値(無ければ解析)に戻す(2026-11-11 2つ以上の時は1つだけ反映)
   const opts = (r.mat_quote_opts && r.mat_quote_opts.length) ? r.mat_quote_opts
              : ((r.mat_quote_avail || r.mat_quote) ? [{supplier:(r.mat_quote_avail||r.mat_quote).supplier, label:(r.mat_quote_avail||r.mat_quote).supplier_label, yen:(r.mat_quote_avail||r.mat_quote).yen}] : []);
-  const usedSup = r.mat_quote && r.mat_source === r.mat_quote.supplier_label ? r.mat_quote.supplier : null;
-  for(const o of opts){ const used = o.supplier === usedSup;
-    h += `<span class="ic ${used?"ok":"off"}" data-matq="${esc(r.id)}" data-sup="${esc(o.supplier||"")}" data-used="${used?1:""}" style="cursor:pointer"
-      title="${esc(o.label||"")} ${o.yen!=null?yen(o.yen):""}: ${used?"材料費に反映中(押すと外して "+(r.mat_calc!=null?"解析 "+yen(r.mat_calc):"解析の値")+" か人の値に戻す)":"反映していない(押すとこの価格を材料費にする)"}">${esc((o.label||"?").slice(0,1))}</span>`; }
+  const usedSup = supUsed(r), user = r.mat_picked === "人";
+  for(const o of opts){ const used = usedSup.includes(o.supplier);
+    h += `<span class="ic ${used?"ok":"off"}${used&&user?" user":""}" data-matq="${esc(r.id)}" data-sup="${esc(o.supplier||"")}" data-used="${used?1:""}" style="cursor:pointer"
+      title="${esc(o.label||"")} ${o.yen!=null?yen(o.yen):""}: ${used?"材料費に反映中・"+(user?"人が選んだ":"自動で選んだ")+"(押すと外して "+(r.mat_calc!=null?"解析 "+yen(r.mat_calc):"解析の値")+" か人の値に戻す)":"反映していない(押すとこの価格を材料費にする)"}">${esc((o.label||"?").slice(0,1))}</span>`; }
   return h;
 }
 function techsMark(r){            // テックス入力済みの印(2026-10-29)。緑 T✔ = テックス入力済み / 橙 T✎ = テックス入力済みからの人の訂正
@@ -976,7 +978,7 @@ document.addEventListener("click", async ev=>{ const t = ev.target.closest && ev
   try{ const j = await api("/api/material_source", {id: r.id, source: toQuote ? "quote" : "calc", supplier: toQuote ? sup : undefined});
     const i = rows.findIndex(x=>x.id===r.id); if(i>=0) rows[i] = j.row; render();
     const n = j.row;
-    toast(toQuote ? `材料費を${lab}の価格 ${yen(n.material_yen)} にしました` : `${lab}を外して、材料費を${n.mat_source==="人"?"人が入れた値":"解析結果"} ${yen(n.material_yen)} にしました`);
+    toast(toQuote ? `材料費を${lab}の価格 ${yen(n.material_yen)} にしました${n.mat_picked==="人"?"":"(自動選択と同じなので、自動に戻しました)"}` : `${lab}を外して、材料費を${n.mat_source==="人"?"人が入れた値":"解析結果"} ${yen(n.material_yen)} にしました`);
   }catch(e){ toast("切り替えられませんでした: " + e.message) }
 }, true);
 // テックス入力済みの印: クリックは案内だけ、ダブルクリックで消す(2026-10-29)
@@ -1206,7 +1208,7 @@ function sxWire(box, v){
     const ok = same(); res.classList.toggle("old", !ok);
     res.innerHTML = conf ? cell("見積単価", yen(conf.unit_price)) + cell(`見積金額(${esc(conf.cond.qty)}個)`, yen(conf.total)) + cell("標準納期", esc(sxN(conf.delivery||""))) + cell("出荷センター", esc(conf.center||"")) + cell("取った日時", esc(fmtDate(conf.at))) : `<span class="muted">まだ値段がありません</span>`;
     if(msg || !ok) res.insertAdjacentHTML("beforeend", `<div class="sxMsg">${msg || (conf ? "条件が変わっています。この値段は前の条件の物です" : "")}</div>`);
-    const used = v.best && rows.some(r=>r.id===id && r.mat_quote && r.mat_quote.supplier==="shinx" && r.mat_source===r.mat_quote.supplier_label);
+    const used = v.best && rows.some(r=>r.id===id && supUsed(r).includes("shinx"));
     use.hidden = !conf; use.disabled = !ok; use.textContent = used ? "材料単価に使っています(押すと外す)" : "この値段を材料単価にする"; use.dataset.used = used ? "1" : ""; };
   const apply = (j, t) => { const i = rows.findIndex(x=>x.id===j.row.id); if(i>=0){ rows[i] = j.row; render(); } if(fCur && fCur.id===id && $("#dFacts").open) renderMat(j.material || {}); if(t) toast(t); };
   const run = async ()=>{ clearTimeout(tm); if(busy){ again = true; return; }

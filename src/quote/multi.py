@@ -250,19 +250,40 @@ def _calc(est, rec: dict, p: dict, reasons: list) -> dict:
     return c
 
 
+def _order(rec: dict, pr: list, r: dict) -> list:
+    """この材料に使う材料屋の順。人が選んだ材料屋 → 自動: 全部の材料がそろった材料屋のうち合計の安い方。どちらもそろっていなければ、材料ごとに安い方(同じ値段なら白銅)"""
+    adj = rec.get("adjust") or {}
+    if adj.get("material_source") == "calc":
+        return []
+    want = adj.get("material_supplier")
+    if want in COND:
+        return [want] + [s for s in COND if s != want]
+    yen = lambda x, s: x["sup"][s].get("yen")   # noqa: E731
+    full = {s: sum(yen(x, s) * int(x["part"].get("qty") or 1) for x in pr) for s in COND if all(yen(x, s) is not None for x in pr)}
+    if full:
+        return [min(full, key=lambda s: (full[s], s != "hakudo"))]
+    return sorted((s for s in COND if yen(r, s) is not None), key=lambda s: (yen(r, s), s != "hakudo"))
+
+
+def auto(rec: dict) -> list:
+    """自動の時に使う材料屋(2つ以上のこともある)"""
+    pr = prices(rec)
+    free = {**rec, "adjust": {}}
+    return sorted({next((s for s in _order(free, pr, r) if r["sup"][s].get("yen") is not None), None) for r in pr} - {None})
+
+
 def cost(est, rec: dict, reasons: list) -> Optional[dict]:
-    """材料費(製品1個あたり)。材料ごとに 白銅の見積 → 無ければ計算。シンクスは、人がシンクスを選んだ時だけ(加工込みの値段のため)"""
+    """材料費(製品1個あたり)。材料ごとに 材料屋の見積(_order の順)→ 無ければ計算"""
     pr = prices(rec)
     if not pr:
         return None
-    adj = rec.get("adjust") or {}
-    use = [] if adj.get("material_source") == "calc" else ["shinx", "hakudo"] if adj.get("material_supplier") == "shinx" else ["hakudo"]
     k = float(est.corrections(rec).get("material") or 1.0)
-    rows, total, kg, ok = [], 0.0, 0.0, True
+    rows, total, kg, ok, used = [], 0.0, 0.0, True, set()
     for i, r in enumerate(pr, 1):
         p, n = r["part"], int(r["part"].get("qty") or 1)
         c = _calc(est, rec, p, reasons)
-        sup = next((s for s in use if r["sup"][s].get("yen") is not None), None)
+        sup = next((s for s in _order(rec, pr, r) if r["sup"][s].get("yen") is not None), None)
+        used |= {sup} - {None}
         y = r["sup"][sup]["yen"] if sup else (c["yen_per_piece"] * k if c.get("yen_per_piece") is not None else None)
         if y is None:
             ok = False
@@ -272,7 +293,7 @@ def cost(est, rec: dict, reasons: list) -> Optional[dict]:
         rows.append({"no": i, "name": p.get("name"), "grade": p.get("grade"), "size": size_text(p), "qty": n, "yen": None if y is None else round(y), "source": _sup_label(sup) if sup else "計算",
                      "calc": c.get("yen_per_piece"), "sup": r["sup"]})
     srcs = list(dict.fromkeys(x["source"] for x in rows))
-    return {"grade": (rec.get("material") or {}).get("grade"), "supply_code": None, "parts": rows, "yen_per_piece": round(total) if ok else None, "stock_kg": round(kg, 4),
+    return {"used": sorted(used), "grade": (rec.get("material") or {}).get("grade"), "supply_code": None, "parts": rows, "yen_per_piece": round(total) if ok else None, "stock_kg": round(kg, 4),
             "source": srcs[0] if len(srcs) == 1 and srcs[0] != "計算" else "解析", "source_label": f"材料{len(rows)}つの合計(" + "・".join(f"{x['name']} {x['source']}" for x in rows) + ")"}
 
 

@@ -38,7 +38,8 @@ def test_cost_is_the_sum():
     multi.put(r, "shinx", c["key"], {"ok": True, "unit_price": 1500, "total": 1500, "qty": 1, "web_no": "10000000001", "at": "x"})
     o = material_quote_options(r)[0]
     assert (o["yen"], o["got"], o["of"], o["complete"]) == (1500, 1, 3, False)
-    assert Estimator().estimate(r)["material"]["yen_per_piece"] == m["yen_per_piece"]                     # シンクスは、人が選んだ時だけ材料費に使う
+    x = Estimator().estimate(r)["material"]
+    assert x["parts"][0]["yen"] == 1500 and x["used"] == ["shinx"] and x["picked"] == "自動"               # 白銅がまだ無い材料は、シンクスを使う
     r["adjust"] = {"material_supplier": "shinx", "material_source": "quote"}
     assert Estimator().estimate(r)["material"]["parts"][0]["yen"] == 1500
 
@@ -165,3 +166,14 @@ def test_number_found_later_shows_in_the_list_even_if_one_part_only():
     r["material_quote_web"]["shinx"]["items"][k]["web_no"] = "10000000001"                      # 10分ごとの見回りで、後から番号が入った
     s = store.summary(r, Path("【2】見積もり中/x/T_p001.json"))["sup"]["shinx"]
     assert (s["web_no"], s["got"], s["of"]) == ("10000000001", 1, 3)
+
+
+def test_auto_supplier_for_many_materials():
+    """全部そろった材料屋のうち合計の安い方"""
+    r = _rec()
+    pr = lambda h, s: [{"part": p, "sup": {"hakudo": {"yen": a} if a else {}, "shinx": {"yen": b} if b else {}}} for p, a, b in zip(r["materials"], h, s)]   # noqa: E731
+    one = lambda q, adj=None: [multi._order({"adjust": adj or {}}, q, x)[:1] for x in q]   # noqa: E731
+    assert one(pr([10, 10, 10], [5, 5, 5])) == [["shinx"]] * 3 and one(pr([10, 10, 10], [1, 1, None])) == [["hakudo"]] * 3
+    assert one(pr([10, None, None], [5, 7, None])) == [["shinx"], ["shinx"], []] and one(pr([5, 5, 5], [5, 5, 5])) == [["hakudo"]] * 3
+    assert one(pr([10, 10, 10], [5, 5, 5]), {"material_supplier": "hakudo", "material_source": "quote"}) == [["hakudo"]] * 3
+    assert one(pr([10, 10, 10], [5, 5, 5]), {"material_source": "calc"}) == [[]] * 3

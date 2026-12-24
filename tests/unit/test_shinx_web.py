@@ -112,7 +112,8 @@ def test_cond_and_state():
     assert sa._state(rec, st)[0] == "done"
     from quote.estimate import material_quote_options, material_quote_price
     assert [o["supplier"] for o in material_quote_options(rec)] == ["shinx"]
-    assert material_quote_price(rec) is None and material_quote_price(rec, "shinx")["yen"] == 500      # 自動では材料費に使わない
+    assert material_quote_price(rec)["yen"] == material_quote_price(rec, "shinx")["yen"] == 500      # 白銅が無ければシンクス(2026-12-24)
+    assert material_quote_price({**rec, "dimensions": {"finished_sizes": [90, 12, 36]}}) is None        # 寸法を直した後の、前の寸法の値段は使わない
     sa.put(rec, {**c, "key": "x"}, {"ok": False, "error": "無い"})
     assert "confirmed" not in rec["material_quote_web"]["shinx"]
     d = {**st, "qty_mode": "drawing"}
@@ -202,3 +203,32 @@ def test_requote_only_when_number_changed(tmp_path, monkeypatch):
     r3 = store.load(p)
     assert sent[-1] == ["AB02", "R2"] and r3["material_quote_web"]["shinx"]["items"][c["key"]]["unit_price"] == 510 and sa._state(r3, st)[0] == "done"
     assert sa.run_one(E, threading.Lock()) is None
+
+
+def test_cheaper_supplier_is_picked_and_colored(tmp_path, monkeypatch):
+    """白銅とシンクスの安い方を自動で。人が変えた時だけ「人」、自動と同じ物に戻したら「自動」(2026-12-24 ユーザー指示)"""
+    import json
+    from quote import estimate, shinx_auto as sa, store
+    from quote.estimate import Estimator
+    rec = {"id": "T_p001", "page_kind": "drawing", "header": {"drawing_no": "AA-1", "quantity": 1}, "extraction": {"status": "DONE", "at": "2999-01-01"}, "process_main": "mill", "precision_class": "general",
+           "material": {"grade": "A5052"}, "dimensions": {"finished_sizes": [12, 36, 85]}, "features": {"setups_estimated": 1}}
+    sa.put(rec, sa.cond(rec), {"ok": True, "unit_price": 897, "total": 897, "qty": 1, "at": "x"})
+    hk = {"yen": 900}
+    real = estimate.material_quote_options
+    monkeypatch.setattr(estimate, "material_quote_options", lambda r: [{"supplier": "hakudo", "supplier_label": "白銅", "label": "白銅単品", "yen": hk["yen"], "source": "Web", "delivery_note": ""}] + real(r))
+    f = tmp_path / "T_p001.json"
+    f.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(store, "find", lambda i: f)
+    monkeypatch.setattr(store, "save", lambda p, r: f.write_text(json.dumps(r, ensure_ascii=False, default=str), encoding="utf-8"))
+    e = Estimator()
+    m = e.estimate(rec)["material"]
+    assert (m["used"], m["picked"], m["yen_per_piece"]) == (["shinx"], "自動", 897)
+    r = store.set_material_source("T_p001", "quote", e, supplier="hakudo")
+    assert (r["mat_used"], r["mat_picked"], r["material_yen"]) == (["hakudo"], "人", 900)
+    r = store.set_material_source("T_p001", "quote", e, supplier="shinx")
+    assert (r["mat_used"], r["mat_picked"]) == (["shinx"], "自動") and "material_source" not in json.loads(f.read_text(encoding="utf-8"))["adjust"]
+    hk["yen"] = 800                                                                                   # 自動に戻したので、値段が変われば安い方へ
+    assert e.estimate(json.loads(f.read_text(encoding="utf-8")))["material"]["used"] == ["hakudo"]
+    hk["yen"] = 897
+    assert e.estimate(rec)["material"]["used"] == ["hakudo"]                                          # 同じ値段なら白銅
+    assert e.estimate({**rec, "adjust": {"material_yen": 5}})["material"]["used"] == []                # 人が入れた材料費が最優先のまま

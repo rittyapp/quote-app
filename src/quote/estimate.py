@@ -148,7 +148,7 @@ def blank_equiv(v) -> Optional[list]:
 _THICK = (re.compile(r"(?:板厚|厚[みさ](?:指示)?)[^0-9]{0,4}(\d+(?:\.\d+)?)"), re.compile(r"(?<![A-Za-z0-9])t\s?=?\s?(\d+(?:\.\d+)?)"))
 
 
-CALC_REV = "2026-12-22a"      # 計算の式(この py)を変えて、全部の図面を計算し直したい時に上げる(アプリが見つけて裏で少しずつ計算し直す)
+CALC_REV = "2026-12-24a"      # 計算の式(この py)を変えて、全部の図面を計算し直したい時に上げる(アプリが見つけて裏で少しずつ計算し直す)
 
 
 def guess_blank(rec: dict) -> Optional[tuple]:
@@ -872,7 +872,11 @@ class Estimator:
         mat["source_label"] = ("ユーザー入力" if mat.get("override") else (mat["quoted"].get("label") or mat["source"]) if mat.get("quoted") else "解析結果")
         if mm and not mat.get("override"):
             mat.update(source=mm["source"], source_label=mm["source_label"])
-        mat["quote_options"] = material_quote_options(rec)
+        mat["quote_options"] = opts_all = material_quote_options(rec)
+        auto = multi.auto(rec) if mm else auto_quote(rec, opts_all)
+        used = [] if mat.get("override") else mm["used"] if mm else [mat["quoted"]["supplier"]] if mat.get("quoted") else []
+        mat["used"] = used                                # 材料費に使っている材料屋と、それが人の選びか(一覧の色。自動と同じ物を選んだ時は自動の色。2026-12-24 ユーザー指示)
+        mat["picked"] = "人" if used and src == "quote" and (mat.get("human_yen") is not None or used != ((auto or []) if mm else [auto["supplier"]] if auto else [])) else "自動"
         mach = self.machining(rec, qty, reasons)
         mins = _g(rec, "adjust", "minutes") or {}
         extra = [x for x in (_g(rec, "adjust", "extra_items") or []) if x.get("minutes") not in (None, "")]
@@ -1308,19 +1312,32 @@ def material_quote_options(rec: dict) -> list:
 
 
 def material_quote_price(rec: dict, supplier: Optional[str] = None) -> Optional[dict]:
-    """材料費に使う材料屋の見積。決めた材料屋(adjust.material_supplier)があればそれ、無ければ一番安い材料屋"""
+    """材料費に使う材料屋の見積。決めた材料屋(adjust.material_supplier)があればそれ、無ければ自動(auto_quote)"""
     opts = material_quote_options(rec)
     if not opts:
         return None
     want = supplier or ((rec.get("adjust") or {}).get("material_supplier"))
     hit = next((o for o in opts if o["supplier"] == want), None) if want else None
-    if not hit:                                    # シンクスは6面・4面の加工込みの値段なので、人が選んだ時だけ材料費に使う(自動では選ばない。2026-12-22)
-        opts = [o for o in opts if o["supplier"] != "shinx"]
-        if not opts:
-            return None
-    if not hit:                                    # 購入品(ミスミ・モノタロウ)の価格があれば、白銅が取れていてもそちらが初期値(2026-11-11)
-        hit = next((o for o in opts if o["supplier"] in ("misumi", "monotaro")), None)
-    return hit or min(opts, key=lambda o: o["yen"])
+    return hit or auto_quote(rec, opts)
+
+
+def auto_quote(rec: dict, opts: Optional[list] = None) -> Optional[dict]:
+    """自動で選ぶ材料屋: 購入品(ミスミ・モノタロウ)の価格があればそれ(2026-11-11)、無ければ一番安い材料屋(同じ値段なら白銅)。
+    シンクスも比べる(2026-12-24 ユーザー指示。前は人が選んだ時だけだった)。寸法・材質を直した後で まだ取り直していないシンクスの値段は、自動では選ばない"""
+    opts = material_quote_options(rec) if opts is None else opts
+    hit = next((o for o in opts if o["supplier"] in ("misumi", "monotaro")), None)
+    if hit:
+        return hit
+    opts = [o for o in opts if o["supplier"] != "shinx" or _shinx_current(rec)]
+    return min(opts, key=lambda o: (o["yen"], o["supplier"] != "hakudo")) if opts else None
+
+
+def _shinx_current(rec: dict) -> bool:
+    """シンクスの値段が、今の材質・寸法(か、人が決めた条件)で取れた物か"""
+    from .shinx_auto import cond
+    k = str(((rec.get("material_quote_web") or {}).get("shinx") or {}).get("confirmed") or "")
+    c = cond(rec, {"qty": 1})
+    return bool(c.get("ok")) and (k == c["key"] if c.get("pick") else k.split("|")[:2] == c["key"].split("|")[:2])
 
 
 def _sup_label(sup: str) -> str:

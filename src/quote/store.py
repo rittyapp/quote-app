@@ -506,6 +506,7 @@ def summary(rec: dict, path: Path) -> dict:
                            for o in ((e.get("material") or {}).get("quote_options") or [])],   # 取れている材料屋・購入品の価格(一覧のアイコン。2026-11-11)   # 材料屋の回答がある(使っていなくても)
         "sup": _sup_prices(rec),                                              # 白銅・シンクス・ミスミの価格の列(2026-12-22)
         "dimq": _dimcheck_view(rec),                                          # 図面の数字に見つからない外形寸法(2026-12-22)
+        "mat_used": (e.get("material") or {}).get("used"), "mat_picked": (e.get("material") or {}).get("picked"),      # 材料費に使っている材料屋・自動か人か(一覧の色。2026-12-24)
         "mat_calc": (e.get("material") or {}).get("calc_yen_per_piece"),       # 解析結果(計算)の材料費
         "mat_source": _mat_source(e.get("material") or {}),                   # 今の材料費の元: 人 / 白銅 / 解析
         "mat_detail": {k: (e.get("material") or {}).get(k) for k in ("grade", "supply_code", "stock_dims_mm", "stock_kg", "base_yen_per_kg", "mill_fee", "cut_fee")},
@@ -1423,6 +1424,11 @@ def set_material_source(rec_id: str, source: Optional[str], est=None, by: str = 
                                                     "fields": ["material_source"], "old": old, "new": adj.get("material_source")})
     est = est or Estimator()
     rec = est.apply(rec)
+    if source == "quote" and ((rec.get("estimate") or {}).get("material") or {}).get("picked") == "自動":      # 自動と同じ材料屋に戻した = 自動に戻す(後で値段が変われば、また安い方を選ぶ。2026-12-24 ユーザー指示)
+        adj = rec["adjust"]
+        adj.pop("material_source", None)
+        adj.pop("material_supplier", None)
+        rec = est.apply(rec)
     save(p, rec)
     return summary(rec, p)
 
