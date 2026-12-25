@@ -23,7 +23,7 @@
 
 | 項目 | 値 | 決め方 |
 |---|---|---|
-| `materials` | 材料が2つ以上の図面だけ(溶接品など)。素材ごとに `{no(図面の丸数字・部品欄の番号), name, shape: plate/round/pipe, grade, grade_raw, sizes か dia・len か od・wall・len, qty, spec}`。1つの図面には書かない |
+| `materials` | 材料が2つ以上の図面だけ(溶接品など)。素材ごとに `{no(図面の丸数字・部品欄の番号), process_main・features(その部品1個の加工), name, shape: plate/round/pipe, grade, grade_raw, sizes か dia・len か od・wall・len, qty, spec}`。1つの図面には書かない |
 | `page_kind` | `drawing` 部品図 / `assembly_drawing` 組立図 / `quote_doc` 自社の見積書 / `order_doc` 客先の注文書 / `supplier_quote` 仕入先・外注先の見積 / `spec` 仕様書 / `other` | PDFには図面以外も混ざる(サンプルの 20210325110714234 は 見積書→注文書→仕入見積→熱処理FAX→図面2枚) |
 | `quote_target` | true / false | 部品図・組立図で、こちらで作る物なら true。ばね・購入品・書類は false |
 | `skip_reason` | 文 | false の理由(例: コイルばね=機械加工対象外) |
@@ -34,7 +34,7 @@
 
 | 項目 | 決め方 | 注意 |
 |---|---|---|
-| `customer` | 見積の宛先。**同じPDF内の見積書/注文書 > 出図スタンプ・FAXヘッダ > 表題欄の社名** の順 | 表題欄の社名は「図面の持ち主」で宛先と違うことがある(図面の持ち主会社Y図面 → 宛先は客先A)。`db/customers.yaml` の正式名に寄せる |
+| `customer` | 見積の宛先。**同じPDF内の見積書/注文書 > FAXの端の送り元の会社名 > 出図スタンプ > 表題欄の社名** の順。FAXの送り元が自社か、見積を回答した仕入先の時は使わず、表題欄の社名にする(送り元は `fax_from`) | 表題欄の社名は「図面の持ち主」で宛先と違うことがある(図面の持ち主会社Y図面 → 宛先は客先A)。`db/customers.yaml` の正式名に寄せる |
 | `drawing_owner` | 表題欄・図枠の社名 | |
 | `customer_dept` / `contact` | 書類にある課名・担当(例: 生産課 / 石田様) | |
 | `drawing_no` | 表題欄の図番(DWG No.・図面番号・パート番号) | 手書きの社内番号(例 SE2100239, OK21/00201)は notes へ |

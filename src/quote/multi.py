@@ -79,6 +79,8 @@ def clean(items, strict: bool = False) -> tuple:
             need = [k for k in ("od", "wall", "len") if not p[k]]
         else:
             need = ["shape(plate / round / pipe)"]
+        if x.get("process_main") and isinstance(x.get("features"), dict):      # この部品だけの加工(2026-12-25。partial.py が部品ごとに計算する)
+            p.update(process_main=str(x["process_main"]).strip(), features=x["features"])
         if x.get("spec"):
             p["spec"] = str(x["spec"]).strip()[:40]
         try:
@@ -351,11 +353,18 @@ def view(rec: dict) -> dict:
 
 def save(rec: dict, items) -> list:
     """人が画面で直した一覧を入れる。1つ以下なら、普通の(材料1つの)図面に戻す"""
+    old = parts(rec)
     ps, bad = clean(items)
+    for p in ps:                                      # 画面は加工の内訳を送って来ないので、同じ部品なら残す
+        o = next((x for x in old if x.get("name") == p.get("name") and x.get("shape") == p.get("shape")), None)
+        if o and o.get("features") and "features" not in p:
+            p.update(process_main=o.get("process_main"), features=o["features"])
     if bad and len(ps) >= 2:
         raise ValueError(" / ".join(bad))
     if len(ps) >= 2:
         rec["materials"], rec["materials_by"] = ps, "人"
     else:
         rec["materials"], rec["materials_by"] = [], "人"          # 空 = 人が「分けない」と決めた(AI の値で戻さない)
+    from . import partial
+    partial.after_materials(rec, old)
     return ps

@@ -202,6 +202,11 @@ def row_for(rec: dict, cfg: Optional[dict] = None) -> tuple[dict, list[str]]:
     warn: list[str] = []
     dn = h.get("drawing_no") or ""
     name = h.get("part_name") or ""
+    from . import partial
+    mark = partial.suffix(rec)                # 部分見積もりの印は、品名が長くても必ず残す(2026-12-25)
+    if mark and _width(name + mark) > NAME_MAX * 2:
+        name = _cut(name, max(1, NAME_MAX - (_width(mark) + 1) // 2))
+    name += mark
     if _width(name) > NAME_MAX * 2:
         warn.append(f"{dn} 品名が全角{NAME_MAX}字を超えるので切りました: {name}")
         name = _cut(name, NAME_MAX)
@@ -209,7 +214,7 @@ def row_for(rec: dict, cfg: Optional[dict] = None) -> tuple[dict, list[str]]:
     grade, note = resolve_grade(grade0, cfg)
     if note:
         warn.append(f"{dn} 材質: {note}")
-    dec = adj.get("decided") or {}
+    dec = {} if mark else adj.get("decided") or {}
     qty = int(e.get("qty") or h.get("quantity") or 1)
     tol = (rec.get("dimensions") or {}).get("tolerance") or cfg.get("tolerance") or cfg.get("tolerance_default") or ""
     row: dict = {"品番": dn, "品名": name, "材質": grade or "", "公差": str(tol), "数量": qty, "単位": cfg.get("unit") or ""}

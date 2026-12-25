@@ -280,8 +280,10 @@ def _merge(rec: dict, facts: dict) -> list:
             if rec.get("materials_by") == "人":
                 skipped.append("materials(人が決めた値を使います)")
             else:
-                from . import multi
+                from . import multi, partial
+                before = multi.parts(rec)
                 rec["materials"] = multi.clean(v)[0]
+                partial.after_materials(rec, before)
             continue
         if isinstance(v, dict) and k not in ("document", "ai_estimate", "purchased"):
             cur = rec.get(k) if isinstance(rec.get(k), dict) else {}

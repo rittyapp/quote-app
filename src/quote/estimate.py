@@ -532,6 +532,10 @@ class Estimator:
         add("part", "検査", pp.get("sheet_inspection", pp["inspection"]), "INSPECTION", sf, rule="sheet_inspection")
 
     def machining(self, rec: dict, qty: int, reasons: list[str]) -> dict:
+        from . import partial
+        by_part = partial.machining_parts(self, rec, qty, reasons)          # 部品ごとに加工が書いてある溶接品など(2026-12-25)
+        if by_part:
+            return by_part
         T = self.rules["time"]
         base_ov = {k: float(v) for k, v in ((self.ptimes.get("base") or {}).items()) if v not in (None, "")}
         pl = {**T["per_lot"], **{k: v for k, v in base_ov.items() if k in T["per_lot"]}}
@@ -844,7 +848,12 @@ class Estimator:
             "drawing": float(_g(rec, "adjust", "drawing_factor", default=1.0)),
         }
 
-    def unit_price(self, rec: dict, qty: int) -> dict:
+    def unit_price(self, rec: dict, qty: int, main: bool = True) -> dict:
+        """1個の原価・売価。分類ごとの値・部分見積もり・社内/外注・売価からの割り振りがある図面は partial.py(2026-12-25)"""
+        from . import partial
+        return partial.compute(self, rec, qty, main) if partial.active(self, rec) else self._unit_full(rec, qty)
+
+    def _unit_full(self, rec: dict, qty: int, buy: bool = True) -> dict:
         reasons: list[str] = []
         from . import multi                              # 材料が2つ以上の図面(2026-12-24): 材料費は全部の材料の合計
         mm = multi.cost(self, rec, reasons)
@@ -926,7 +935,7 @@ class Estimator:
         # 仕入れ見積もり(2026-12-11 ユーザー指示「見積もり原価=仕入れ見積もり」): 同じ図番の見積があれば、
         #   原価 = 仕入れ値(外注費) + 見積に含まれない分(材料・加工・熱処理・表面処理のうち、その仕入先が含まない物はアプリの計算)
         #   一番安くなる見積を自動で選ぶ。人が選んだ見積があればそれ。外注費を人が入れた時・「使わない」にした時は使わない
-        bq = self._buy_quote(rec, qty, mat, mach, outs, sub_v)
+        bq = self._buy_quote(rec, qty, mat, mach, outs, sub_v) if buy else {"applied": False, "candidates": [], "why": "分類ごとの値・部分見積もりを使っているので、仕入れ見積は使っていません"}
         if bq.get("applied"):
             sel, inc = bq["selected"], bq["selected"]["scope"]
             if inc.get("material") and mat.get("yen_per_piece") is not None:
@@ -997,16 +1006,20 @@ class Estimator:
     # adjust.minutes        = {"part:外形・面": 12}                                  → 工程の分数をその図面だけ変える
     # adjust.material_yen   = 1200                                                   → 材料費(円/個)をその図面だけ決める
     # adjust.decided        = {"cost": 800, "unit_price": 1100, "qty": 2, ...}       → 人が決めた原価・売価(計算値とは別に持つ)
-    RULE_OVERRIDE_KEYS = ("charge_rates", "sell_factor", "margin_rate")
+    RULE_OVERRIDE_KEYS = ("charge_rates", "sell_factor", "margin_rate", "margin_rate_out")
 
     def for_record(self, rec: dict) -> "Estimator":
-        ov = _g(rec, "adjust", "rule_overrides") or {}
+        from . import partial
+        ov = partial.overrides(rec)
         if not ov:
             return self
         e = copy.copy(self)
+        e._base = getattr(self, "_base", self)      # 図面ごとのルールを入れる前の計算(部分見積もりの「全体の値段」用)
         e.rules = copy.deepcopy(self.rules)
         for k, v in ov.items():
             if k not in self.RULE_OVERRIDE_KEYS or v in (None, "", {}):
+                continue
+            if k == "margin_rate_out":             # 外注だけの粗利率は partial.py が見る(2026-12-25)
                 continue
             if k == "margin_rate":                 # この図面だけの粗利率
                 e.corr = {**(self.corr or {}), "margin_rate": float(v)}
@@ -1100,18 +1113,23 @@ class Estimator:
             return {"status": "SKIP", "reasons": [rec.get("skip_reason") or f"page_kind={rec.get('page_kind')}"],
                     "rule_version": self.rules["rule_version"], "computed_at": now}
         q = int(qty or _g(rec, "header", "quantity", default=1) or 1)
+        from . import partial
+        prod = q
+        if not qty:
+            q = partial.pieces(rec, q)             # 部分見積もり: 台数 × 1台に使う数
         main = self.unit_price(rec, q)
         if not qty and not _g(rec, "header", "quantity"):   # 数量が分からない時に黙って1個で計算しない(ユーザー 2026-10-23)
             main["reasons"] = main["reasons"] + ["数量が図面・部品リストに無いので1個で計算しています(一覧で数量を入れてください)"]
         tiers = {}
         for t in sorted(set(self.rules.get("quantity_tiers", [1]) + [q])):
-            u = self.unit_price(rec, t)
+            u = self.unit_price(rec, t, main=t == q)
             tiers[str(t)] = {"unit_price": u["unit_price"], "cost_per_piece": u["cost_per_piece"]}
         reasons = list(dict.fromkeys(_flat_reasons(main["reasons"]) + _flat_reasons(_g(rec, "quality", "review_reasons", default=[]))))
         status = "NEEDS_INPUT" if main["material_missing"] else ("NEEDS_REVIEW" if reasons else "OK")
         if status == "NEEDS_REVIEW" and _g(rec, "quality", "user_ok"):
             status = "OK"                  # 人が「OK」にした(一括修正)。理由の一覧は残す
-        return {**main, "tiers": tiers, "status": status, "reasons": reasons, "calc_rev": CALC_REV,
+        pi = partial.info(self, rec, main, prod)
+        return {**main, **({"partial": pi} if pi else {}), "tiers": tiers, "status": status, "reasons": reasons, "calc_rev": CALC_REV,
                 "process_label": _process_label(rec),
                 "rule_version": self.rules["rule_version"], "computed_at": now}
 

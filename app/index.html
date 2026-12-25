@@ -179,7 +179,8 @@ dialog.wide{max-width:1100px}
 #dCorr h2{position:sticky;top:0;z-index:20;background:var(--panel);margin:-16px -18px 10px;padding:12px 18px 10px;border-bottom:1px solid var(--line)}   /* 設定: タブと 保存・閉じる をいつも上に(2026-12-21) */
 #dFacts.wide{max-width:min(1500px,96vw)}
 .fxTop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;align-items:start}
-.fxTop>div:first-child{position:sticky;top:0}
+#dFacts h2{position:sticky;top:0;z-index:20;background:var(--panel);margin:-16px -18px 10px;padding:12px 18px 10px;border-bottom:1px solid var(--line)}   /* 上へ・下へ・閉じる をいつも上に(2026-12-25) */
+.fxTop>div:first-child{position:sticky;top:64px}
 @media (max-width:900px){.fxTop{grid-template-columns:1fr}.fxTop>div:first-child{position:static}}
 .fxR .grid2{grid-template-columns:1fr}
 .fxTabs{display:flex;border-bottom:1px solid var(--line);margin-bottom:8px}
@@ -194,6 +195,9 @@ dialog.wide{max-width:1100px}
 .fxBar{cursor:col-resize;background:var(--line);border-radius:4px;align-self:stretch;min-height:200px}
 .fxBar:hover{background:var(--accent)}
 .costtbl td{padding:3px 6px} .costtbl input.uin{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-color:color-mix(in srgb,var(--accent) 55%,var(--line))} .reAna{padding:1px 8px;font-size:12px;margin-left:4px} .srcTag{display:inline-block;font-size:11px;padding:0 6px;border-radius:8px;background:color-mix(in srgb,var(--accent) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));white-space:nowrap} .reAna:disabled{opacity:.35} .costtbl td.muted{white-space:normal} .costtbl input{width:110px;text-align:right} .costtbl .muted{font-size:11.5px}
+.costtbl tr.ptSub td{padding-top:1px;padding-bottom:1px;border-top:none} .costtbl tr.ptSub td:first-child{padding-left:20px;font-size:13px} .costtbl tr.ptOff td:first-child,.costtbl tr.ptOff .ptYen{text-decoration:line-through;color:var(--sub)} .costtbl tr.ptOff input{opacity:.4}
+.pcin{padding:3px 6px;text-align:right} .costtbl tr.ptSub input.pcin{width:84px} .ptYen{display:inline-block;min-width:84px;text-align:right;padding-right:7px} .ptIO{display:inline-flex;margin-left:6px} .ptIO button{padding:1px 8px;font-size:12px;border-radius:0} .ptIO button:first-child{border-radius:6px 0 0 6px} .ptIO button:last-child{border-radius:0 6px 6px 0;border-left:none} .ptIO button.on,.ptMode button.on{background:var(--accent);color:var(--accent-ink)}
+.ptBar{margin:4px 0 8px;padding:8px 10px;border-radius:6px;background:#fef3c7;color:#78350f} .ptMode{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:4px 0 8px} .ptMode label{font-size:13px} .ptLoss{margin:4px 0 8px;padding:7px 10px;border:2px solid #b42318;border-radius:6px;background:#fef2f2;color:#b42318;font-weight:700}
 .costtbl tr.sum td{border-top:2px solid var(--line);font-weight:700}
 .pr input{width:90px;text-align:right} .pr input::placeholder{color:#b8bfca} .pr #fpNote,.pr [data-dec=note]{width:100%;text-align:left} .pr select{font-size:12px} .pr td,.pr th{padding:3px 5px;white-space:nowrap}
 .pr .ov{background:color-mix(in srgb,var(--accent) 12%,transparent)} .pr .glob{background:color-mix(in srgb,#d98a00 18%,transparent)}
@@ -707,7 +711,7 @@ function render(){
       <td class="name" data-col="customer" title="${esc(r.customer)}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
       <td data-col="contact">${doc ? "" : `<input type="text" class="ed" data-f="contact" value="${esc(r.contact||"")}" placeholder="${esc(r.contact_auto||"")}" style="width:7em${!r.contact && r.contact_auto ? ";background:#f3f6ff" : ""}" title="${r.contact ? "客先の担当者(見積書の宛先に入ります。例 石田様)" : r.contact_auto ? "空欄 = この客先で最後に使った担当「"+esc(r.contact_auto)+"」が見積書に入ります。違う人なら入れてください(次からその人になります)" : "客先の担当者(見積書の宛先に入ります。例 石田様)"}">`}</td>
       <td class="name" data-col="category" title="${esc(r.category||"")}${sortKey==="category"?"(ダブルクリックでこの分類を全部チェック)":""}\n※見積書反映可能(見積書出力の「タイトル」に分類を使えます)">${esc(r.category||"")}</td>
-      <td>${preDno(r)}${buySrc(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この印を消せます(図面は消えません)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
+      <td>${preDno(r)}${buySrc(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この印を消せます(図面は消えません)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${ptMark(r)}${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
       <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}${splitMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
       ${listCells(r)}</tr>`}).join("");
   if(COLS.some((c,i)=>c !== COLS_BASE[i])) $("#tbl tbody").querySelectorAll("tr").forEach(colArrange);     // PC ごとの列の順にする
@@ -731,7 +735,7 @@ function listCells(r){
     + edCell(r, "machining_yen", r.machining_yen, "加工(円/個)。入れると上書き(解析ページの値は変えない)。空にすると解析ページの値に戻る", {uin: u.machining_yen, chg: !u.machining_yen})
     + edCell(r, "outsourcing_yen", r.outsourcing_yen, "処理(熱処理・表面処理+送料 円/個)。この図面だけの値にします", {uin: u.outsourcing_yen})
     + edCell(r, "cost", r.decided_cost ?? r.cost, "見積原価(1個)。入れると加工を上書きして合わせます(解析ページの値は変えない。図面詳細の「解析反映」で戻す)", {uin: u.machining_yen, chg: !u.machining_yen, mark: dec(r.decided_cost)})
-    + edCell(r, "unit_price", r.decided_price ?? r.unit_price, "見積売価(1個)。入れるとこの図面の粗利率を合わせます" + (r.amount ? ` ・ 金額 ${yen(r.amount)}` : ""), {uin: u.margin, chg: true, mark: dec(r.decided_price) + (r.override?" *":"")})
+    + edCell(r, "unit_price", r.decided_price ?? r.unit_price, "見積売価(1個)。入れるとこの図面の粗利率を合わせます" + (r.amount ? ` ・ 金額 ${yen(r.amount)}` : ""), {uin: u.margin, chg: true, mark: dec(r.decided_price) + (r.override?" *":"") + (r.loss ? `<b style="color:#b42318" title="原価 ${yen(r.cost)} > 売価 ${yen(r.unit_price)}"> 原価割れ</b>` : "")})
     + edCell(r, "actual_cost", r.actual_cost, "実績原価(1個)" + (r.acc_cost ? " ・ 見積÷実績 " + r.acc_cost : ""))
     + edCell(r, "actual_sell", r.actual_sell, "実績売価(1個)" + (r.acc_sell ? " ・ 見積÷実績 " + r.acc_sell : ""))
     + `<td class="num act" title="実績原価と実績売価から計算">${pct(r.actual_margin)}</td>`
@@ -821,11 +825,11 @@ function renderTiles(v){
       <span class="badge tbadge ${s}">${esc(s)}</span>
       <div class="tbody">
         <div class="tno" title="${esc(r.drawing_no||"")}">${r.drawing_no || !(r.pre||{}).dno ? esc(r.drawing_no || (doc ? r.page_kind : "(図番なし)")) : preDno(r)}${buySrc(r)}${r.priority&&r.extraction==="TODO"?'<span class="pr">優先</span>':""}${r.quoted?'<span class="qd">見積済</span>':""}${matIcons(r)}${pencil(r)}</div>
-        <div class="tname" title="${esc(r.part_name||"")}">${esc(r.part_name||"")}</div>
+        <div class="tname" title="${esc(r.part_name||"")}">${idFilter && idFilter.score && idFilter.score.get(r.id) != null ? `<span class="qd" title="元の図面との似ている度合い">類似 ${idFilter.score.get(r.id)}%</span>` : ""}${ptMark(r)}${esc(r.part_name||"")}</div>
         <div class="tcust" title="${esc(r.customer||"")}">${esc(r.customer||"")}</div>
         <div class="trow"><span class="small">${r.grade || !(r.pre||{}).mat ? esc([r.grade, r.size].filter(Boolean).join(" ・ ")) : preMat(r)}${dimMark(r)}</span></div>
         <div class="trow"><span class="small" title="入力日時">${fmtDate(r.input_at||r.processed_at).slice(0,10)}${r.qty?" ・ "+r.qty+"個":""}</span>${r.decided_price!=null
-          ? `<span class="tprice tdec" title="人が決めた見積売価(計算 ${yen(r.unit_price)})">見積 ${yen(r.decided_price)}</span>` : `<span class="tprice" title="見積売価(計算)">見積 ${yen(r.unit_price)}</span>`}</div>
+          ? `<span class="tprice tdec" title="人が決めた見積売価(計算 ${yen(r.unit_price)})">見積 ${yen(r.decided_price)}</span>` : `<span class="tprice" ${r.loss?'style="color:#b42318" title="原価割れ '+yen(r.loss)+'"':'title="見積売価(計算)"'}>見積 ${yen(r.unit_price)}</span>`}</div>
         <div class="tsub"><span>見積原価 ${r.decided_cost!=null?`<b class="tdec">${yen(r.decided_cost)}</b>`:yen(r.cost)}${r.has_adjust?" ✎":""}</span>${r.ai_buy_price&&!r.actual_cost?`<span style="color:#7a4ec2">AI想定 ${yen(r.ai_buy_price)}</span>`:""}</div>
         ${r.actual_cost||r.actual_sell?`<div class="tsub" style="color:#1e7a46"><span>実績 原価 ${yen(r.actual_cost)} / 売価 ${yen(r.actual_sell)}</span><span>${r.actual_margin!=null?"粗利 "+pct(r.actual_margin):""}</span></div>`:""}
         ${r.supplier_candidate||r.buy_supplier?`<div class="tsub"><span title="仕入れ先">${esc(r.buy_supplier?("実績 "+r.buy_supplier):"")}${r.supplier_candidate&&r.supplier_candidate!==r.buy_supplier?(r.buy_supplier?" ・ ":"")+(r.supplier_by_ai?'<span style="color:#7a4ec2">候補(AI) ':"候補 ")+esc(r.supplier_candidate)+(r.supplier_by_ai?"</span>":""):""}</span></div>`:""}
@@ -1647,7 +1651,7 @@ async function showDetail(id){
   $("#detail").innerHTML = `
     <h2>${esc(h.part_name||rec.page_kind||"")} <span class="badge ${statusOf(r)}">${statusOf(r)}</span></h2>
     <div class="small">${esc(rec.id)} ・ 更新 ${fmtDate(r.updated_at||r.processed_at)}(${esc(r.updated_by||"")}) ・ 取り込み ${fmtDate(r.processed_at)}${r.computed_at?" ・ 計算 "+fmtDate(r.computed_at):""}${r.n_edits?` ・ <span class="edited">✎ 訂正 ${r.n_edits}件</span>`:""}</div>
-    <div style="margin:6px 0"><button id="dFactsBtn">図面詳細</button></div>
+    <div style="margin:6px 0"><button id="dFactsBtn">図面詳細</button> <button id="simTop" hidden title="同じ図番と似た図面だけを一覧に出す(似ている順。「全て」で元の一覧に戻る)">類似図面表示</button></div>
     <a href="${base}${encodeURI(r.pdf)}" target="_blank"><img src="${base}${encodeURI(r.png)}" alt="図面" loading="lazy"></a>
     <div class="kv">
       <div>客先</div><div>${esc(h.customer||"")} ${esc(h.customer_dept||"")} ${esc(h.contact||"")}</div>
@@ -2221,10 +2225,11 @@ async function loadSimilar(id, refresh){
     ${j.same_no.length?`<div class="small" style="margin-top:6px"><b>同じ図番(リピート)</b></div><div class="scroll"><table class="sim">${head}${j.same_no.map(tr).join("")}</table></div>`:""}
     ${j.similar.length?`<div class="small" style="margin-top:6px"><b>似た図面</b></div><div class="scroll"><table class="sim">${head}${j.similar.map(tr).join("")}</table></div>`:`<div class="small">似た図面はまだありません(図面が増えると出てきます)</div>`}`;
   const rb = box.querySelector(".simRefresh"); if(rb) rb.onclick = () => { rb.disabled = true; loadSimilar(id, true); };
-  const sb = box.querySelector("#simList"); if(sb) sb.onclick = ()=>{            // 類似図面だけの一覧(2026-11-11)
+  const sb = box.querySelector("#simList"), st = $("#simTop"); if(st){ st.hidden = !allIds.length; st.textContent = `類似図面表示(${allIds.length}件)`; st.onclick = ()=>sb && sb.click(); }
+  if(sb) sb.onclick = ()=>{            // 類似図面だけの一覧(2026-11-11)
     const me = rows.find(r=>r.id===id) || {};
     const order = new Map([id, ...allIds].map((x,i)=>[x,i]));
-    idFilter = {k: "sim", ids: new Set([id, ...allIds]), order, label: `類似図面: ${me.drawing_no || id}`};
+    idFilter = {k: "sim", ids: new Set([id, ...allIds]), order, score: new Map([...j.same_no, ...j.similar].map(x=>[x.id, x.score])), label: `類似図面: ${me.drawing_no || id}`};
     sortKey = null; pageNo = 1; active = id; $("#fText").value = ""; $("#fCust").value = "";   // 検索・客先で隠れないように
     const missing = allIds.filter(x=>!rows.some(r=>r.id===x)).length;
     if(viewMode !== "tile") setView("tile"); else render();
@@ -2404,6 +2409,37 @@ document.addEventListener("click", async e => { const a = e.target.closest && e.
     const k = rows.findIndex(r=>r.id===fCur.id); if(k>=0){ rows[k] = j.row; render(); } toast("全体の値に戻しました"); }catch(err){ warnToast(err.message); } });
 document.addEventListener("click", e => { const a = e.target.closest && e.target.closest(".ptUreset"); if(!a) return; e.preventDefault();
   ptUnitSave({variants:{[a.dataset.vk]: null}}, `「${a.dataset.vk.replace("|"," ")}」を基本に戻す`); });
+// ---- 原価の分類・部分見積もり・社内/外注・売価から(2026-12-25 ユーザー指示)。計算は src/quote/partial.py
+const ptBtn = (x, extra="") => `<button class="reAna ptEx" data-pop="${x.excluded ? "include" : "exclude"}" data-key="${esc(x.key)}" title="${x.excluded ? "見積もりに含める" : "この行を見積もりから外して、残りだけの部分見積もりにする"}">${x.excluded ? "含める" : "含まない"}</button>${extra}`;
+const ptTr = (x, name, val, note) => `<tr class="ptSub${x.excluded ? " ptOff" : ""}"><td>${name}</td><td>${val}</td><td class="muted">${note}</td></tr>`;
+function ptHead(p, e){
+  const w = e.partial, mode = (k, on, t, tip) => `<button data-pop="mode" data-value="${k}" class="${on ? "on" : ""}" title="${tip}">${t}</button>`, m = x => x == null ? "" : Math.round(x*1000)/10;
+  return `${p.on ? `<div class="ptBar"><b>部分見積もり</b> <input class="pcin" data-pop="name" value="${esc(p.name)}" placeholder="${esc(p.auto_name)}" title="見積書・テックスの品名の後ろに「(部分: …)」と付きます" style="width:150px;text-align:left">
+      1台に <input class="pcin" data-pop="per" value="${p.per}" style="width:44px"> つ使う <button class="reAna" data-pop="off">全体の見積もりに戻す</button>
+      <div class="small">含まない物: <b>${esc(((w||{}).excluded||[]).join("・") || "なし")}</b>${w ? ` ・ 全体の見積もりは 原価 ${yen(w.full_cost)} / 売価 ${yen(w.full_price)}` : ""}</div></div>` : ""}
+    <div class="ptMode"><span class="viewsw">${mode("cost", p.from_price == null, "原価から", "材料・加工・外注・処理を足して、粗利率から売価を出す")}${mode("price", p.from_price != null, "売価から", "売価を決めて、人が入れた値と材料屋の見積はそのままに、残りを社内の加工に割り振る")}</span>
+      <label title="売価 = 原価 ÷ (1 − 粗利率)。材料と社内の加工に掛かります">社内の粗利率 <input class="pcin" data-pop="margin" value="${m(p.margin)}" style="width:52px">%</label>
+      <label title="外注・処理だけ別の粗利率にする時に入れます。空 = 社内と同じ">外注の粗利率 <input class="pcin" data-pop="margin_out" value="${m(p.margin_out)}" placeholder="${m(p.margin)}" style="width:52px">%</label>
+      ${p.from_price != null && p.real_margin != null ? `<span class="small muted">実際の粗利率 ${m(p.real_margin)}%</span>` : ""}</div>
+    ${p.loss ? `<div class="ptLoss">⚠ 原価割れ ${yen(p.loss)}/個(原価 ${yen(p.cost)} > 売価 ${yen(p.price)})</div>` : ""}`; }
+function ptMats(p){ return p.mats.length < 2 && !p.on ? "" : p.mats.map((m,i)=>ptTr(m, `${esc(m.label)}${m.qty > 1 ? ` <span class="muted">×${m.qty}</span>` : ""}<div class="small muted">${esc([m.grade, m.size].filter(Boolean).join(" "))}</div>`,
+    `<span class="ptYen">${m.yen == null ? "—" : yen(m.yen)}</span> ${ptBtn(m, p.mats.length > 1 ? `<button class="reAna" data-pop="only" data-key="${i+1}" title="ほかの部品・溶接・板金・処理を外して、この部品1個の見積もりにする">この部品だけ</button>` : "")}`, m.excluded ? "見積もりに含まない" : esc(m.source || ""))).join(""); }
+function ptRows(p){
+  return p.rows.map(r=>ptTr(r, esc(r.label), `<input class="pcin${r.user ? " uin" : ""}" data-pop="yen" data-key="${esc(r.key)}" value="${r.user || r.alloc ? r.yen : ""}" placeholder="${r.calc}" ${r.excluded ? "disabled" : ""} title="${r.user ? "人が入れた値(空にすると計算に戻る)" : "計算 "+yen(r.calc)+"。入れるとこの分類だけ上書き"}">
+      <span class="ptIO"><button data-pop="inout" data-value="in" data-key="${esc(r.key)}" class="${r.out ? "" : "on"}" ${r.excluded ? "disabled" : ""}>社内</button><button data-pop="inout" data-value="out" data-key="${esc(r.key)}" class="${r.out ? "on" : ""}" ${r.excluded ? "disabled" : ""}>外注</button></span>${ptBtn(r)}`,
+    r.excluded ? "見積もりに含まない" : [r.alloc ? "売価から割り振り" : r.user ? `人の値(計算 ${yen(r.calc)})` : r.added ? "計算に無い加工。値を入れてください" : "計算", r.out ? "外注費に入る" : "", p.total_user && !r.out ? "合計の値を優先中" : ""].filter(Boolean).join(" ・ ") + (r.added ? ` <button class="reAna" data-pop="remove" data-key="${esc(r.key)}">行を消す</button>` : ""))).join("")
+    + `<tr class="ptSub"><td></td><td colspan="2"><select class="pcin" data-pop="add" style="width:auto"><option value="">＋加工の分類を足す</option>${p.add.map(a=>`<option value="${a.key}">${esc(a.label)}</option>`).join("")}</select></td></tr>`; }
+function ptOuts(p){ return p.outs.map(o=>ptTr(o, `${o.label}<div class="small muted">${esc(o.detail)}</div>`, `<span class="ptYen">${yen(o.yen)}</span> ${ptBtn(o)}`, o.excluded ? "見積もりに含まない" : "")).join(""); }
+async function ptSend(op, key, value){
+  if(!fCur) return; const id = fCur.id;
+  try{ if(pDirty) await savePricing(); const j = await api("/api/partial", {id, op, key, value}), i = rows.findIndex(r=>r.id===id); if(i>=0){ rows[i] = j.row; render(); }
+    if(j.message) toast(j.message); if(fCur && fCur.id === id){ pv = j.view; renderPricing(); } }
+  catch(e){ warnToast("保存できませんでした: " + e.message); if(fCur && fCur.id === id) loadPricing(id); } }
+function ptBind(box){
+  box.querySelectorAll("button[data-pop]").forEach(b=>b.onclick = ()=>ptSend(b.dataset.pop, b.dataset.key || "", b.dataset.value ?? null));
+  box.querySelectorAll("input[data-pop]").forEach(i=>i.addEventListener("change", ()=>ptSend(i.dataset.pop, i.dataset.key || "", i.value)));
+  box.querySelectorAll("select[data-pop]").forEach(i=>i.addEventListener("change", ()=>{ if(i.value) ptSend("add", i.value, null); })); }
+const ptMark = r => r.partial ? `<span class="qd" style="background:#fef3c7;color:#92400e" title="部分見積もり。含まない物: ${esc((r.partial.excluded||[]).join("・"))} ・ 全体の売価 ${yen(r.partial.full_price)}">部分: ${esc(r.partial.name)}</span>` : "";
 function renderPricing(){
   const v = pv, e = v.estimate, a = v.adjust || {}, ro = a.rule_overrides || {}, mins = a.minutes || {}, c = v.corrections, k = c.keys || {};
   const dec = a.decided || {};
@@ -2426,7 +2462,7 @@ function renderPricing(){
   const act = v.actual || {}, ab = act.buy || {}, as = act.sell || {};
   const qn = Number(e.qty) || 1, sub = (e.subcontract||{}).yen_per_piece || 0;
   const cin = (f, val, ph, note, ro) => `<tr><td>${note[0]}</td><td><input class="cin" data-cin="${f}" value="${val??""}" placeholder="${ph??""}" ${ro?"readonly":""}></td><td class="muted">${note[1]||""}</td></tr>`;
-  const mo = !!e.machining.override, anaY = e.machining.analysis_yen_per_piece;
+  const mo = !!(e.machining.override || e.machining.by_group), anaY = e.machining.analysis_yen_per_piece;
   const cinRe = (f, val, label, note, sum) => `<tr class="${sum?"sum":""}"><td>${label}</td><td><input class="cin${mo?" uin":""}" data-cin="${f}" value="${val??""}">
       <button class="reAna" data-reana ${mo?"":"disabled"} title="${mo?`手入力の上書きを消して、解析ページの値(加工 ${yen(anaY)})に戻す`:"手入力の上書きはありません(解析ページの値を使っています)"}">解析反映</button></td><td class="muted">${note}${mo?` <b style="color:#1d4ed8">手入力中(解析ページ: 加工 ${yen(anaY)})</b>`:""}</td></tr>`;
   // 仕入れ見積もり(2026-12-11): 外注費単価の欄。価格(資料へのリンク)の下に小さく 会社名・日付・範囲。押すとほかの見積から選べる
@@ -2444,15 +2480,16 @@ function renderPricing(){
     return `<tr><td>材料単価</td><td><input class="cin${m.override?" uin":""}" data-cin="material_yen" value="${m.yen_per_piece??""}"> <span class="srcTag" title="この材料単価をどこから反映させたか">${esc(lab)}</span></td>
       <td class="muted">${opts.map(o=>`<button class="reAna" data-msup="${esc(o.supplier)}" ${useSup===o.supplier?"disabled":""} title="${esc(o.label)}(${o.source==="CSV"?"見積もり確定":"材料候補のWeb見積"})の ${yen(o.yen)} を使う">${esc(o.supplier_label)} ${yen(o.yen)}</button>`).join("")}<button class="reAna" data-mcalc ${lab==="解析結果"?"disabled":""} title="ユーザー入力を消して、解析結果(${yen(m.calc_yen_per_piece)})を使う">解析反映</button>
         → テックス 材料費単価</td></tr>`; };
-  const costBox = `<div class="box"><h3>原価(1個あたり。テックスの見積入力に入る値)</h3>
+  const pt = v.partial || {mats: [], rows: [], outs: [], add: []}, un = pt.on ? pt.name || pt.auto_name : "";
+  const costBox = `<div class="box"><h3>原価(1個あたり。テックスの見積入力に入る値)</h3>${ptHead(pt, e)}
     <table class="costtbl">
-      ${matRow(e)}
-      ${cinRe("machining_yen", e.machining.yen_per_piece, "加工単価", "→ 加工費単価。入れると上書き(解析ページの値は変えない)")}
+      ${matRow(e)}${ptMats(pt)}
+      ${cinRe("machining_yen", e.machining.yen_per_piece, "加工単価", "→ 加工費単価(社内の合計)。入れると合計を上書き(解析ページの値は変えない)")}${ptRows(pt)}
       ${buyRow(e)}
-      ${cin("outsourcing_yen", e.outsourcing.yen_per_piece, "", ["処理費単価", "→ 処理費単価(メッキ・焼入れなど合計+送料)"])}
+      ${cin("outsourcing_yen", e.outsourcing.yen_per_piece, "", ["処理費単価", "→ 処理費単価(メッキ・焼入れなど合計+送料)"])}${ptOuts(pt)}
       ${cinRe("cost", e.cost_per_piece, "原価単価", "材料+加工+外注費+処理費。入れると加工を上書きして合わせます", true)}
-      ${cin("unit_price", e.unit_price, "", ["単価(売価)", "→ テックス 単価。入れるとこの図面の粗利率を合わせます"])}
-      ${cin("qty", e.qty, "", ["数量", ""])}
+      ${cin("unit_price", e.unit_price, "", ["単価(売価)", pt.from_price != null ? "→ テックス 単価。入れるとこの売価から、残りを社内の加工に割り振ります" : "→ テックス 単価。入れるとこの図面の粗利率を合わせます"])}
+      ${cin("qty", e.qty, "", [pt.on ? `数量<div class="small muted">${esc(un)} の個数</div>` : "数量", pt.on ? `${pt.products}台 × 1台に ${pt.per} つ。入れると部分の個数だけ変わります(空 = 台数から)` : ""])}
       <tr class="sum"><td>金額</td><td><input class="cin" data-cin="amount" value="${e.unit_price!=null ? e.unit_price*qn : ""}"></td><td class="muted">単価×数量。入れると単価(金額÷数量)を合わせます</td></tr>
     </table><p class="small muted">入れた値はすぐ保存して計算し直します(一覧の直接入力と同じ。一覧の「戻す」で消せます)。</p></div>`;
   $("#fpBody").innerHTML = `
@@ -2523,7 +2560,8 @@ function renderPricing(){
   </div><!-- /fpCost -->`;
   showResult(e);
   const box = $("#fpBody");
-  box.querySelectorAll("input:not(.cin),select").forEach(el=>{ el.addEventListener("input", schedulePreview); el.addEventListener("change", schedulePreview); });
+  ptBind(box);
+  box.querySelectorAll("input:not(.cin):not(.pcin),select").forEach(el=>{ el.addEventListener("input", schedulePreview); el.addEventListener("change", schedulePreview); });
   box.querySelectorAll("input.cin").forEach(el=>el.addEventListener("change", ()=>costEdit(el.dataset.cin, el.value)));
   box.querySelectorAll("[data-reana]").forEach(b=>b.onclick = ()=>costEdit("machining_yen", ""));     // 加工の上書きを消す = 解析ページの値
   const msrc = async (body, msg)=>{ try{ if(pDirty) await savePricing(); const j = await api("/api/material_source", {id: fCur.id, ...body});
@@ -2611,6 +2649,7 @@ function belowWhy(e){          // 何のせいで原価を割っているか(202
   const a = (pv||{}).adjust || {}, u = a.override_unit_price;
   if(u != null && u !== "") return /流用/.test(a.note||"") ? `前の見積の単価 ${yen(u)} を使っているためです(今の計算では ${yen(e.price_raw)})。数量や材料が前と違わないか確かめて、計算の値に戻す時は「単価を手入力」を空にしてください`
     : `手入力の単価 ${yen(u)} が原価より安いためです(計算では ${yen(e.price_raw)})`;
+  if(e.from_price != null) return "人が決めた売価が、動かさない金額(材料・外注・処理・人の値)の合計より安いためです";
   return "売価の係数・値引き・客先補正のどれかが低いためです"; }
 function showResult(e, preview){
   minSum(e);
@@ -2618,7 +2657,7 @@ function showResult(e, preview){
   $("#fpResult").innerHTML = `<div style="display:flex;gap:18px;align-items:baseline;flex-wrap:wrap">
     <div><span class="lblE">見積原価</span> <span class="big">${yen(e.cost_per_piece)}</span><span class="small">/個</span></div>
     <div><span class="lblE">見積売価</span> <span class="big">${yen(e.unit_price)}</span><span class="small">/個 ×${e.qty} = ${yen(e.amount)}</span></div>
-    <div class="small muted">原価 = 材料 ${yen(e.material.yen_per_piece)} + 加工 ${yen(e.machining.yen_per_piece)}${e.machining.override?`(手入力の上書き。解析ページ ${yen(e.machining.analysis_yen_per_piece)})`:""}${!e.machining.override&&(e.cost_corrections||{}).machining!=null&&e.cost_corrections.machining!==1?`(計算 ${yen(e.machining.calc_yen_per_piece)} × 補正 ${e.cost_corrections.machining})`:""}${((e.subcontract||{}).yen_per_piece||0) ? ` + 外注 ${yen(e.subcontract.yen_per_piece)}` : ""} + 処理 ${yen(e.outsourcing.yen_per_piece)} ・ 見積売価 = 見積原価 ${e.margin_rate!=null?`÷ ${(1-e.margin_rate).toFixed(2)}(粗利率 ${(e.margin_rate*100).toFixed(1)}%)`:`× ${e.sell_factor}`}${((e.sell_corrections||{}).customer??1)!==1?` × 客先 ${e.sell_corrections.customer}`:""}</div></div>
+    <div class="small muted">原価 = 材料 ${yen(e.material.yen_per_piece)} + 加工 ${yen(e.machining.yen_per_piece)}${e.machining.override?`(手入力の上書き。解析ページ ${yen(e.machining.analysis_yen_per_piece)})`:""}${!e.machining.override&&(e.cost_corrections||{}).machining!=null&&e.cost_corrections.machining!==1?`(計算 ${yen(e.machining.calc_yen_per_piece)} × 補正 ${e.cost_corrections.machining})`:""}${((e.subcontract||{}).yen_per_piece||0) ? ` + 外注 ${yen(e.subcontract.yen_per_piece)}` : ""} + 処理 ${yen(e.outsourcing.yen_per_piece)} ・ 見積売価 ${e.from_price!=null?`${yen(e.from_price)} を決めて、残りを社内の加工に割り振り(下の数量別は、ほかの数量を今までの計算で出した目安)`:`= 見積原価 ${e.margin_rate!=null?`÷ ${(1-e.margin_rate).toFixed(2)}(粗利率 ${(e.margin_rate*100).toFixed(1)}%)`:`× ${e.sell_factor}`}${((e.sell_corrections||{}).customer??1)!==1?` × 客先 ${e.sell_corrections.customer}`:""}`}</div></div>
     ${actLine(e)}
     ${e.below_cost?`<div style="color:#b42318;font-weight:700">⚠ 売価が原価を下回っています。${belowWhy(e)}</div>`:""}
     <div class="small">${preview?"<b>(変えた値で計算中。まだ保存していません)</b> ":""}数量別(見積): ${Object.entries(e.tiers||{}).map(([q,t])=>`${q}個 原価${yen(t.cost_per_piece)}/売価${yen(t.unit_price)}`).join(" ・ ")}

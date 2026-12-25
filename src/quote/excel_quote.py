@@ -49,7 +49,7 @@ def build_lines(records: list[dict]) -> list[dict]:
             heat = (r.get("heat_treatment") or {})
             if heat.get("code") not in (None, "NONE"):
                 remark = " ".join(x for x in [heat.get("hardness") or "", (e.get("outsourcing", {}).get("lines") or [{}])[0].get("label", "")] if x)
-        lines.append({"id": r["id"], "drawing_no": h.get("drawing_no") or "", "part_name": h.get("part_name") or "",
+        lines.append({"id": r["id"], "drawing_no": h.get("drawing_no") or "", "part_name": (h.get("part_name") or "") + __import__("quote.partial", fromlist=["x"]).suffix(r),
                       "qty": e.get("qty") or h.get("quantity") or 1, "unit_price": e.get("unit_price"),
                       "amount": e.get("amount"), "remark": remark, "rec": r})
     return lines

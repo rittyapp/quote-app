@@ -507,6 +507,7 @@ def summary(rec: dict, path: Path) -> dict:
         "surface": _label("surface", (rec.get("surface") or {}).get("code")),
         "heat": _label("heat", (rec.get("heat_treatment") or {}).get("code")),
         "materials": [{"name": p.get("name"), "grade": p.get("grade"), "size": __import__("quote.multi", fromlist=["x"]).size_text(p), "qty": p.get("qty") or 1} for p in __import__("quote.multi", fromlist=["x"]).parts(rec)] or None,   # 材料が2つ以上(2026-12-24)
+        "partial": e.get("partial") if ((rec.get("adjust") or {}).get("partial") or {}).get("on") else None, "loss": e.get("loss") or (max(0, (e.get("cost_per_piece") or 0) - e["unit_price"]) if e.get("unit_price") else 0),      # 部分見積もり・原価割れ(2026-12-25)
         "size": size, "process": e.get("process_label") or rec.get("process_main"), "precision": rec.get("precision_class"),
         "qty": e.get("qty") or h.get("quantity"),
         "material_yen": (e.get("material") or {}).get("yen_per_piece"),
@@ -549,7 +550,7 @@ def summary(rec: dict, path: Path) -> dict:
 def _decided_and_buy(rec: dict) -> dict:
     """タイル・一覧用: 人が決めた原価・売価と、実績(過去の買値)・仕入れ先候補。"""
     adj = rec.get("adjust") or {}
-    dec = adj.get("decided") or {}
+    dec = {} if (adj.get("partial") or {}).get("on") else adj.get("decided") or {}      # 部分見積もり中は、全体に決めた値を出さない(2026-12-25)
     a = rec.get("actual") or {}
     buy = a.get("buy") or {}
     lines = buy.get("lines") or []
@@ -975,6 +976,19 @@ def write_analyzed_index() -> int:
     recs = [(p, rec) for p, rec in load_many(iter_json("all"), cached=True) if (rec.get("extraction") or {}).get("status") not in (None, "TODO")]
     try:                                    # 客先マスタに無い客先は、ここでアプリが登録する(AIのトークンを使わない。2026-10-23)
         from . import customers
+        ctx, n_fix, n_ask = customers.context([((r.get("header") or {}).get("drawing_no"), (r.get("header") or {}).get("customer")) for _, r in recs]), 0, 0
+        for i, (p, old) in enumerate(recs):                  # 客先が自社・仕入先になっている図面(FAXの送り元の読み違い)を直す(2026-12-25)
+            if not customers.repair({**old, "header": dict(old.get("header") or {}), "quality": {}}, ctx, _user_customer(old)):
+                continue
+            st, now_rec = p.stat(), load(p)
+            fx = customers.repair(now_rec, ctx, _user_customer(now_rec))
+            if fx:
+                save(p, now_rec)
+                keep_mtime(p, st)
+                recs[i] = (p, now_rec)
+                n_fix, n_ask = n_fix + bool(fx["to"]), n_ask + (not fx["to"])
+        if n_fix or n_ask:
+            print(f"客先を直しました: {n_fix} 枚(FAXの送り元が自社・仕入先だった図面)" + (f" / 表題欄を見て人が入れる図面 {n_ask} 枚" if n_ask else ""))
         cr = customers.scan_and_register(recs)
         for p, _old in cr["fixed"]:
             st = p.stat()

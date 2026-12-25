@@ -1307,7 +1307,7 @@ def _honor(name: str, default: str) -> str:
 
 
 def _line(rec: dict) -> dict:
-    return {"id": rec["id"], "drawing_no": rec.get("drawing_no") or "", "part_name": rec.get("part_name") or "", "qty": rec.get("qty") or 1,
+    return {"id": rec["id"], "drawing_no": rec.get("drawing_no") or "", "part_name": (rec.get("part_name") or "") + (f"(部分: {rec['partial']['name']})" if rec.get("partial") else ""), "qty": rec.get("qty") or 1,
             "unit_price": rec.get("unit_price"), "amount": rec.get("amount"), "remark": rec.get("remark") or ""}
 
 

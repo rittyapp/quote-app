@@ -46,13 +46,17 @@ def _num(v) -> Optional[float]:
 def flags(rec: dict) -> dict:
     """一覧の色付け用: どの欄に人の入力が効いているか"""
     a = rec.get("adjust") or {}
-    ro = a.get("rule_overrides") or {}
+    from . import partial
+    P = partial.on(rec)
+    if P:                                    # 部分見積もり中は、部分に入れた値で色を付ける
+        a = {**{k: v for k, v in a.items() if k not in partial.OWN and k != "machining_override"}, **{k: P[k] for k in partial.OWN if k in P}, "machining_override": P.get("machining_yen")}
+    ro = partial.overrides(rec)
     df = a.get("drawing_factor", 1.0)
     return {"drawing_factor": df not in (None, 1, 1.0),
             "material_yen": a.get("material_yen") not in (None, ""),
             "outsourcing_yen": a.get("outsourcing_yen") not in (None, ""),
             "subcontract_yen": a.get("subcontract_yen") not in (None, ""),
-            "machining_yen": a.get("machining_override") not in (None, ""),
+            "machining_yen": a.get("machining_override") not in (None, "") or bool((P or a).get("proc_yen")),
             "margin": ro.get("margin_rate") not in (None, ""),
             "qty": "qty" in (rec.get("list_edit_orig") or {}),
             "detail": bool(a.get("minutes") or a.get("extra_items") or ro.get("charge_rates") or a.get("decided")
@@ -89,6 +93,9 @@ def apply(est, rec: dict, field: str, value) -> str:
     mat = float((e.get("material") or {}).get("yen_per_piece") or 0)
     outs = float((e.get("outsourcing") or {}).get("yen_per_piece") or 0)
     sub = float((e.get("subcontract") or {}).get("yen_per_piece") or 0)
+    from . import partial
+    part = partial.on(rec)                  # 部分見積もり中は、部分だけの値として持つ(全体に入れた値は変えない。2026-12-25)
+    box, mkey = (adj["partial"], "machining_yen") if part else (adj, "machining_override")
 
     if field == "size":                      # サイズ(ユーザー 2026-10-24): 読み取りの訂正として fact_edits に残す
         from . import facts
@@ -104,7 +111,11 @@ def apply(est, rec: dict, field: str, value) -> str:
         store.record_human(rec.get("id") or "", ch)
         return "サイズを直しました" if ch else "変更がありません"
 
-    if field == "qty":
+    if field == "qty" and part:             # 部分の個数(部品の数)。空 = 台数 × 1台に使う数
+        if v is not None and v < 1:
+            raise ValueError("数量は1以上にしてください")
+        box.pop("qty", None) if v is None else box.__setitem__("qty", int(v))
+    elif field == "qty":
         h = rec.setdefault("header", {})
         orig = rec.setdefault("list_edit_orig", {})
         if "qty" not in orig:
@@ -116,15 +127,16 @@ def apply(est, rec: dict, field: str, value) -> str:
         # 上書きに統一(ユーザー 2026-10-25): 図面補正(解析ページの値)は変えず、加工の上書き値 adjust.machining_override を持つ。
         # 見積原価を入れた時は 加工 = 原価 − 材料 − 処理 − 外注 を上書き値にする。空欄・「解析反映」で上書きを消す
         if v is None:
-            adj.pop("machining_override", None)
+            if box.pop(mkey, None) is None:         # 合計の上書きが無ければ、分類ごとの値を消す
+                box.pop("proc_yen", None)
             msg = "加工を解析ページの値に戻しました"
         else:
             target = (v - mat - outs - sub) if field == "cost" else v
             if target < 0:
                 raise ValueError(f"見積原価 {v:,.0f} は 材料 {mat:,.0f} + 処理 {outs:,.0f} + 外注 {sub:,.0f} より小さいので合わせられません。"
                                  "材料・処理・外注を直してください")
-            adj["machining_override"] = round(target)
-            msg = f"加工を {adj['machining_override']:,} 円(上書き)にしました。「解析反映」で解析ページの値に戻せます"
+            box[mkey] = round(target)
+            msg = f"加工を {box[mkey]:,} 円(上書き)にしました。「解析反映」で解析ページの値に戻せます"
         if field == "cost":
             _drop_decided(adj, "cost")
     elif field == "drawing_factor":
@@ -133,22 +145,35 @@ def apply(est, rec: dict, field: str, value) -> str:
         adj["drawing_factor"] = float(v) if v is not None else 1.0
     elif field == "material_yen":
         if v is None:
-            adj.pop("material_yen", None)
+            box.pop("material_yen", None)
+        elif part:
+            box["material_yen"] = v
         else:
             k_mat = float(corr.get("material", 1.0)) or 1.0
             adj["material_yen"] = round(v / k_mat, 2) if k_mat != 1 else v
     elif field == "subcontract_yen":
         if v is None or v == 0:
-            adj.pop("subcontract_yen", None)
+            box.pop("subcontract_yen", None)
         else:
-            adj["subcontract_yen"] = v
+            box["subcontract_yen"] = v
     elif field == "outsourcing_yen":
         if v is None:
-            adj.pop("outsourcing_yen", None)
+            box.pop("outsourcing_yen", None)
         else:
-            adj["outsourcing_yen"] = v
+            box["outsourcing_yen"] = v
+    elif field == "unit_price" and box.get("from_price") not in (None, ""):      # 「売価から」: 売価を決めて、残りを社内の加工へ(原価割れでも保存し、赤で知らせる)
+        if v is None:
+            box.pop("from_price", None)
+            msg = "原価から売価を出す計算に戻しました"
+        elif v <= 0:
+            raise ValueError("見積売価は0より大きい数にしてください")
+        else:
+            box["from_price"] = v
+            got = est.estimate(rec)
+            msg = f"売価 {v:,} 円から割り振りました" + (f"。原価割れ {got['loss']:,} 円" if got.get("loss") else "")
+        _drop_decided(adj, "unit_price")
     elif field == "unit_price":
-        ro = adj.setdefault("rule_overrides", {})
+        ro = box if part else adj.setdefault("rule_overrides", {})      # 部分見積もり中は、部分だけの粗利率
         if v is None:
             ro.pop("margin_rate", None)
         else:
@@ -156,14 +181,19 @@ def apply(est, rec: dict, field: str, value) -> str:
             cust = float(corr.get("customer", 1.0)) or 1.0
             if v <= 0 or cost <= 0:
                 raise ValueError("見積売価は0より大きい数にしてください")
-            m = 1 - cost * cust / v
+            sp = e.get("cost_split") or {}
+            if e.get("margin_rate_out") is not None and sp.get("in"):      # 外注に別の率がある図面: 社内の率だけで合わせる
+                left = v / cust - sp["out"] * sp["fo"]
+                m = 1 - sp["in"] / left if left > 0 else -1
+            else:
+                m = 1 - cost * cust / v
             if not (0 <= m < 0.95):
                 raise ValueError(f"見積売価 {v:,.0f} だと粗利率が {m*100:.1f}% になります(0〜95%の範囲で入れてください。原価 {cost:,.0f})")
             ro["margin_rate"] = math.floor(m * 10000) / 10000   # 切り下げ: 端数の切り上げ表で入力より上がらないように
             e2 = est.estimate({**rec, "adjust": adj})
             got = e2.get("unit_price")
             msg = f"この図面の粗利率を {m*100:.1f}% にしました" + (f"(端数の切り上げで {got:,} 円)" if got and got != v else "")
-        if not ro:
+        if not part and not ro:
             adj.pop("rule_overrides", None)
         adj.pop("override_unit_price", None)
         _drop_decided(adj, "unit_price")
@@ -175,6 +205,8 @@ def apply(est, rec: dict, field: str, value) -> str:
             a["sell"] = {**(a.get("sell") or {}), "unit_price": v}
         a["edited_in_list"] = _now()
 
+    if part and not box.get("proc_yen", True):
+        box.pop("proc_yen", None)
     if adj.get("drawing_factor") in (None, 0):
         adj["drawing_factor"] = 1.0
     changed = sorted(k for k in set(old) | set(adj) if old.get(k) != adj.get(k))

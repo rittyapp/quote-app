@@ -281,7 +281,7 @@ def _progress(with_agent: bool = True) -> dict:
 ONCE_PATHS = {"/api/ai_adopt", "/api/bulk", "/api/reanalyze", "/api/techs/export", "/api/agent/run", "/api/agent/restart", "/api/agent/stop", "/api/ingest",
               "/api/move_done", "/api/priority", "/api/recalc", "/api/corrections", "/api/material_fit", "/api/pricing/save", "/api/techs/pick", "/api/techs/run", "/api/process_times"}
 # テックス入力済みの図面で、人の訂正として数える操作(実績の入力は数えない)。2026-10-29
-TECHS_WATCH = {"/api/material_source", "/api/record", "/api/list_edit", "/api/list_reset", "/api/pricing/save", "/api/facts", "/api/material_pick", "/api/bulk"}
+TECHS_WATCH = {"/api/partial", "/api/material_source", "/api/record", "/api/list_edit", "/api/list_reset", "/api/pricing/save", "/api/facts", "/api/material_pick", "/api/bulk"}
 
 
 def _techs_changed(path: str, b: dict, body: dict) -> bool:
@@ -1890,6 +1890,17 @@ class H(BaseHTTPRequestHandler):
                         return self._send(400, {"error": str(ex)})
                     store.save(p, est().apply(rec))
                     return self._send(200, {"row": store.summary(store.load(p), p), "message": msg})
+                if u.path == "/api/partial":              # 図面詳細の「原価」: 含む/含まない・社内/外注・分類ごとの値・売価から(2026-12-25)
+                    from quote import partial, price_lock, pricing_edit
+                    p = store.find(b["id"])
+                    rec = store.load(p)
+                    try:
+                        msg = partial.edit(price_lock.estimator(est(), rec), rec, str(b.get("op") or ""), str(b.get("key") or ""), b.get("value"))
+                    except ValueError as ex:
+                        return self._send(400, {"error": str(ex) if not str(ex).startswith("could not convert") else "数字を入れてください"})
+                    store.save(p, est().apply(rec))
+                    rec = store.load(p)
+                    return self._send(200, {"row": store.summary(rec, p), "view": pricing_edit.view(est(), rec), "message": msg})
                 if u.path == "/api/pricing/preview":     # 保存せずに、変えた値で計算だけする
                     from quote import pricing_edit
                     e = est()

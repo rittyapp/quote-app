@@ -50,10 +50,17 @@ def _num(v) -> Optional[float]:
     return int(f) if f.is_integer() else f
 
 
+def _keep_out(rec: dict, adjust: dict) -> dict:
+    """外注だけの粗利率は「原価」の欄で決める。解析結果の画面はこの値を送って来ないので、今の値を残す(2026-12-25)"""
+    mo = ((rec.get("adjust") or {}).get("rule_overrides") or {}).get("margin_rate_out")
+    return adjust if mo in (None, "") else {**adjust, "rule_overrides": {"margin_rate_out": mo, **(adjust.get("rule_overrides") or {})}}
+
+
 def view(est: Estimator, rec: dict, adjust: Optional[dict] = None) -> dict:
     """画面に出す内訳。adjust を渡すと、保存せずにその調整で計算した結果(プレビュー)。"""
     r = dict(rec)
     if adjust is not None:                     # 画面で直していない調整(この図面の1か所の分・ロックなど)は残す(2026-12-21)
+        adjust = _keep_out(rec, adjust)
         r["adjust"] = {**{k: v for k, v in (rec.get("adjust") or {}).items() if k not in ADJ_KEYS}, **adjust}
     e = est.estimate(r)
     if e.get("status") == "SKIP":
@@ -81,7 +88,7 @@ def view(est: Estimator, rec: dict, adjust: Optional[dict] = None) -> dict:
         "rate_codes": [{"code": c, "label": RATE_LABEL.get(c, c), "yen": est.rules["charge_rates"][c]} for c in est.rules["charge_rates"]],
         "result": {k: res[k] for k in ("actual_cost", "actual_sell", "actual_margin", "acc_cost", "acc_sell")},
         "margin_rate": e.get("margin_rate"),
-        "estimate": e, "adjust": r.get("adjust") or {}, "rates": rates, "suggest": sug,
+        "estimate": e, "partial": __import__("quote.partial", fromlist=["x"]).view(est, r), "adjust": r.get("adjust") or {}, "rates": rates, "suggest": sug,
         "sell_factor": {"global": est.rules["sell_factor"], "drawing": ov.get("sell_factor")},
         "margin": {"global": (est.corr or {}).get("margin_rate"), "drawing": ov.get("margin_rate")},
         "corrections": {**corr, "keys": keys}, "rule_version": est.rules["rule_version"],
@@ -99,7 +106,7 @@ def clean_adjust(a: dict) -> dict:
     ro = a.get("rule_overrides") or {}
     cr = {k: _num(v) for k, v in (ro.get("charge_rates") or {}).items() if _num(v) is not None}
     ro2 = {**({"charge_rates": cr} if cr else {}), **({"sell_factor": _num(ro["sell_factor"])} if _num(ro.get("sell_factor")) else {}),
-           **({"margin_rate": _num(ro["margin_rate"])} if _num(ro.get("margin_rate")) is not None else {})}
+           **({k: _num(ro[k]) for k in ("margin_rate", "margin_rate_out") if _num(ro.get(k)) is not None})}
     if ro2:
         out["rule_overrides"] = ro2
     mins = {k: _num(v) for k, v in (a.get("minutes") or {}).items() if _num(v) is not None}
@@ -126,7 +133,7 @@ def clean_adjust(a: dict) -> dict:
 def save_drawing(rec: dict, adjust: dict, sourcing: Optional[dict], note: Optional[str], by: str = "user") -> list[str]:
     """この図面だけの調整・決定値・仕入れ先候補を保存。変わった項目名を返す(履歴に残す)。"""
     old = rec.get("adjust") or {}
-    new = {**{k: v for k, v in old.items() if k not in ADJ_KEYS}, **clean_adjust(adjust)}
+    new = {**{k: v for k, v in old.items() if k not in ADJ_KEYS}, **_keep_out(rec, clean_adjust(adjust))}
     changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k) and k in ADJ_KEYS)
     if sourcing is not None:
         cands = [{**c, "at": c.get("at") or _now(), "quote_yen": _num(c.get("quote_yen"))}

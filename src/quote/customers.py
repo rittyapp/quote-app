@@ -106,6 +106,89 @@ def own_names() -> set:
     return {norm(x) for x in (full, full.split()[0] if full.split() else "") if norm(x)}
 
 
+# ---------------------------------------------------------------- 客先の決まり(2026-12-25 ユーザー指示)
+# FAXの端の会社名(送った会社)を客先として最優先にする。ただし 自社 は使わない。取引先一覧で仕入先の印がある会社 は「仕入先」として控え、客先は図面の表題欄から取る
+SINCE = "2026-12-24"             # この日から後に取り込んだ図面だけ(前の図面の客先は変えない)
+_OWNER = re.compile(r"[(（]\s*(?:図面元?|図面の持ち主|表題欄)\s*[:：]\s*(.+?)\s*[)）]\s*$")
+
+
+def _human_names() -> set:
+    """人が客先マスタに書いた客先(自動登録の行は除く)。仕入先でもある会社は、こちらが優先"""
+    try:
+        d = yaml.safe_load(FILE.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return set()
+    return {norm(n) for c in d.get("customers") or [] if not c.get("auto") for n in [c.get("name"), *(c.get("aliases") or [])] if n}
+
+
+def _supplier_names() -> set:
+    """取引先一覧で、仕入先の印(材料・加工・熱処理・表面処理・溶接・組立・購入品・電機・設計・商社)がある会社。「お客様」の印がある会社と、印の無い会社は入れない"""
+    from . import buy_quotes as bq
+    out = set()
+    for v in bq._scope_edits().values():
+        fl = v.get("flags") or {}
+        if fl.get("customer") or not (any((v.get("scope") or {}).values()) or any(fl.values())):
+            continue
+        out |= {norm(n) for n in [v.get("name"), *(v.get("aliases") or [])] if len(norm(n)) >= 2}
+    return out
+
+
+def context(rows=()) -> dict:
+    """rows = (図番, 客先) の並び。図番の頭10文字が同じ図面の客先が1社だけなら、その客先を手がかりにする(3枚以上ある時だけ)"""
+    c = {"own": own_names(), "sup": _supplier_names() - _human_names(), "by_no": {}}
+    seen: dict = {}
+    for no, cust in rows:
+        k = _head(no)
+        if k and cust and not role(cust, c) and not _OWNER.search(str(cust)):
+            seen.setdefault(k, {}).setdefault(norm(cust), []).append(cust)
+    c["by_no"] = {k: next(iter(v.values()))[0] for k, v in seen.items() if len(v) == 1 and len(next(iter(v.values()))) >= 3}
+    return c
+
+
+def _head(no) -> str:
+    s = re.sub(r"[^0-9A-Z]", "", str(no or "").upper())
+    return s[:10] if len(s) >= 12 and sum(ch.isdigit() for ch in s[:10]) >= 8 else ""
+
+
+def role(name, ctx: dict) -> Optional[str]:
+    """own = 自社 / supplier = 仕入先 / None = 客先としてよい"""
+    n = norm(_OWNER.sub("", str(name or "")))
+    if not n:
+        return None
+    if any(o and (o == n or n.startswith(o) or (len(n) >= 3 and o.startswith(n))) for o in ctx["own"]):
+        return "own"
+    return "supplier" if n in ctx["sup"] else None
+
+
+def repair(rec: dict, ctx: dict, user: bool = False) -> Optional[dict]:
+    """客先が 自社・仕入先 になっている図面を直す。直した時は {"from", "to", "why"}。人が入れた客先・前からある図面は変えない"""
+    h = rec.get("header") or {}
+    c = str(h.get("customer") or "").strip()
+    if not c or user or str((rec.get("provenance") or {}).get("input_at") or "")[:10] < SINCE or rec.get("page_kind") not in (None, "drawing", "assembly_drawing"):
+        return None
+    kind, m = role(c, ctx), _OWNER.search(c)
+    if not kind:
+        return None
+    new, why = None, ""
+    for v, w in ((m.group(1) if m else None, "図面の表題欄"), (h.get("drawing_owner"), "図面の表題欄"), (ctx["by_no"].get(_head(h.get("drawing_no"))), "同じ並びの図番の図面")):
+        if v and role(v, ctx) != "own":
+            new, why = canonical(str(v).strip()), w
+            break
+    who = _OWNER.sub("", c).strip()
+    h["customer"], h["fax_from"] = new, who
+    if kind == "supplier":
+        h["supplier"] = who
+    now = datetime.now().isoformat(timespec="seconds")
+    rec["customer_fix"] = {"from": c, "to": new, "why": why or "表題欄の社名が読めていない", "at": now}
+    if not new:
+        q = rec.setdefault("quality", {})
+        rs = q.setdefault("review_reasons", [])
+        t = f"客先が分からない(FAXの送り元は{'仕入先' if kind == 'supplier' else '自社'}「{who}」)。図面の表題欄を見て客先を入れてください"
+        if t not in rs:
+            rs.append(t)
+    return rec["customer_fix"]
+
+
 def scan_and_register(records) -> dict:
     """records = (path, rec) の並び(解析済みの図面)。マスタに無い客先を登録し、AIが書いた「マスタに無い」の要確認を片付ける。
     戻り値: {"added": [...], "fixed": [(path, rec), …](保存が要る図面)}"""
