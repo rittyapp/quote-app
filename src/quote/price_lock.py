@@ -103,7 +103,8 @@ def estimator(est, rec: dict):
     lk = of(rec)
     s = _load(lk["basis"]) if lk and lk.get("basis") else None
     if not s:
-        return est
+        from . import corr_book
+        return corr_book.estimator(est, rec)        # 「今後の見積もりに反映」より前に解析した図面は、前の補正値(2026-12-25)
     e = copy.copy(est)
     e.rules, e.corr, e.ptimes = (copy.deepcopy(s.get(k) or {}) for k in ("rules", "corr", "ptimes"))
     return e
@@ -114,7 +115,7 @@ def lock(est, rec: dict, by: str = "人", quote_no: Optional[str] = None, sid: O
     lk = of(rec)
     if (lk and lk.get("basis")) or (rec.get("estimate") or {}).get("unit_price") is None:
         return False
-    new = {**(lk or {}), "at": (lk or {}).get("at") or datetime.now().isoformat(timespec="seconds"), "by": by, "basis": sid or snapshot(est)}
+    new = {**(lk or {}), "at": (lk or {}).get("at") or datetime.now().isoformat(timespec="seconds"), "by": by, "basis": sid or snapshot(estimator(est, rec))}
     if quote_no:
         new["quote_no"] = quote_no
     rec.setdefault("adjust", {})["unit_lock"] = new
@@ -139,7 +140,7 @@ def unlock(rec: dict) -> bool:
 def lock_quoted(est, files: list) -> list:
     """見積書に出した図面をロックする。戻り値: ロックできなかった図面の番号(見積書はもうできているので止めない)"""
     from concurrent.futures import ThreadPoolExecutor
-    from . import store
+    from . import corr_book, store
     try:
         sid = snapshot(est)
     except OSError as ex:
@@ -152,7 +153,7 @@ def lock_quoted(est, files: list) -> list:
             p = store.find(rid)
             rec = store.load(p)
             st = p.stat()
-            if lock(est, rec, "見積書の出力", no, sid):
+            if lock(est, rec, "見積書の出力", no, None if corr_book.era_id(rec) else sid):
                 store.save(p, rec)
                 store.keep_mtime(p, st)          # 中身のデータは変わっていないので、一覧の更新日は変えない
             return None

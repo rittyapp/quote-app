@@ -420,6 +420,17 @@ def edit(est, rec: dict, op: str, key: str = "", value=None) -> str:
         else:
             box.pop("from_price", None)
             msg = "原価から売価を出します"
+    elif op == "shop":                                  # 加工屋の参考値を外注費に使う(材料・加工込みの値段なので、材料と社内の加工は 0 にする)。処理はそのまま
+        from . import corr_book
+        if P.get("on"):
+            raise ValueError("部分見積もり中は使えません(全体の見積もりに戻してから押してください)")
+        s = next((x for x in corr_book.shop_quotes(est.corr or {}, est.estimate(rec)) if x["name"] == key), None)
+        if not s:
+            raise ValueError("その加工屋の計算式がありません")
+        a.update(material_yen=0, machining_override=0, subcontract_yen=s["yen"])
+        a.pop("proc_yen", None)
+        a.pop("proc_out", None)
+        msg = f"外注費を {s['yen']:,} 円にしました({key} の参考値。材料と社内の加工は 0)。やめる時は一覧の「戻す」"
     elif op in ("margin", "margin_out"):
         ro = P if P.get("on") else dict(a.get("rule_overrides") or {})
         k = "margin_rate" if op == "margin" else "margin_rate_out"

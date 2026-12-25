@@ -88,7 +88,7 @@ def view(est: Estimator, rec: dict, adjust: Optional[dict] = None) -> dict:
         "rate_codes": [{"code": c, "label": RATE_LABEL.get(c, c), "yen": est.rules["charge_rates"][c]} for c in est.rules["charge_rates"]],
         "result": {k: res[k] for k in ("actual_cost", "actual_sell", "actual_margin", "acc_cost", "acc_sell")},
         "margin_rate": e.get("margin_rate"),
-        "estimate": e, "partial": __import__("quote.partial", fromlist=["x"]).view(est, r), "adjust": r.get("adjust") or {}, "rates": rates, "suggest": sug,
+        "estimate": e, "partial": __import__("quote.partial", fromlist=["x"]).view(est, r), "shops": [] if (e.get("partial") or {}) else __import__("quote.corr_book", fromlist=["x"]).shop_quotes(est.corr or {}, e), "adjust": r.get("adjust") or {}, "rates": rates, "suggest": sug,
         "sell_factor": {"global": est.rules["sell_factor"], "drawing": ov.get("sell_factor")},
         "margin": {"global": (est.corr or {}).get("margin_rate"), "drawing": ov.get("margin_rate")},
         "corrections": {**corr, "keys": keys}, "rule_version": est.rules["rule_version"],

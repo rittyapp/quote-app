@@ -1222,6 +1222,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"rows": rows})
             if u.path == "/api/corrections":
                 return self._send(200, yaml.safe_load((CONFIG / "corrections.yaml").read_text(encoding="utf-8")))
+            if u.path.startswith("/api/corr/"):           # 補正値の履歴・Excel(2026-12-25)
+                return self._corr_get(u.path, q)
             if u.path.startswith(("/api/qform", "/api/quote/", "/api/customers", "/api/listx")):   # 見積書出力・見積書フォーマット・客先設定(2026-12-20)
                 return self._qsheet("GET", u, q, {})
             if u.path == "/api/process_times":            # 加工工程の時間(設定 → 補正値。2026-12-20)
@@ -1365,6 +1367,86 @@ class H(BaseHTTPRequestHandler):
         if sp == "/api/auth/ip":
             return self._send(200, ac.set_ip(str(b.get("ip") or ""), bool(b.get("allowed")), by))
         return self._send(404, {"ok": False, "error": "not found"})
+
+    def _who(self) -> str:
+        from quote import access_log as al
+        return al.who(self._ip())
+
+    @staticmethod
+    def _curves_reset() -> None:
+        try:
+            from quote import material_curves
+            material_curves.invalidate()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _corr_get(self, sp: str, q: dict):
+        """補正値の履歴の一覧・Excel の書き出し"""
+        from quote import corr_book as cb
+        if sp == "/api/corr/list":
+            cb.ensure()
+            return self._send(200, cb.rows())
+        if sp == "/api/corr/xlsx":
+            names = q.get("names") != "0"
+            if q.get("id"):
+                data = cb.data_of(q["id"])
+                nm = f"補正値_{q['id']}.xlsx"
+            else:
+                data, nm = cb.current(), f"補正値_{datetime.now():%Y%m%d_%H%M}.xlsx"
+            rs = _rows_cached("all")
+            from collections import Counter
+            grades = [g for g, _ in Counter(r.get("grade") for r in rs if r.get("grade")).most_common(60)]
+            from quote import process_times
+            blob = cb.to_xlsx(data, names, est(), grades, [v["vkey"] for v in process_times.overview(est())["variants"]])
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(nm))
+            self.send_header("Content-Length", str(len(blob)))
+            self.end_headers()
+            self.wfile.write(blob)
+            return
+        return self._send(404, {"error": "not found"})
+
+    def _corr_post(self, sp: str, b: dict):
+        """補正値: 画面の値・Excel・履歴 → 変わる所の確認と試算 → 保存(全案件 / 今後だけ)。試算は LOCK の外でする"""
+        import base64
+        from quote import corr_book as cb
+        by = self._who()
+        try:
+            if sp == "/api/corr/backup":
+                return self._send(200, {"ok": True, "entry": cb.note("バックアップ", by, str(b.get("name") or "").strip()[:40], force=True)})
+            if sp == "/api/corr/hide":
+                return self._send(200, cb.hide(list(b.get("ids") or []), b.get("on") is not False))
+            if sp == "/api/corr/take":
+                return self._send(200, cb.take(by))
+            if sp not in ("/api/corr/check", "/api/corr/save"):
+                return self._send(404, {"error": "not found"})
+            src, bad, name = str(b.get("src") or "form"), [], str(b.get("name") or "")[:60]
+            cur = cb.current()
+            if src == "excel":
+                r = cb.parse(base64.b64decode(b.get("data") or ""), b.get("weight") is not False)
+                new, bad, kind, ch = r["data"], r["bad"], "Excelで入力", r["changes"]
+            else:
+                if src == "history":
+                    new, kind = cb.data_of(str(b.get("id") or "")), "戻す"
+                elif src == "first":
+                    new, kind = cb.first(), "初期値に戻す"
+                else:
+                    pt, kind = b.get("ptimes") or {}, "保存"
+                    new = cb.with_values({"corr": {**cur["corr"], **(b.get("corr") or {})}, "ptimes": cur["ptimes"]},
+                                         {f"{g}|{k}": v for g, s in (("base", "base"), ("var", "variants"), ("sc", "setup_count")) for k, v in (pt.get(s) or {}).items()})
+                ch = cb.changes(cur, new)
+            if sp == "/api/corr/check":
+                recs = [r for _p, r in store.load_many(store.iter_json("all"), cached=True)]
+                return self._send(200, {"changes": ch, "bad": bad, "trial": cb.trial(est(), new, recs)})
+            mode = "future" if b.get("mode") == "future" else "all"
+            with LOCK:
+                r = cb.apply(new, kind, by, name, mode)
+                self._curves_reset()
+                n = store.recalc_all(est()) if mode == "all" else 0
+            return self._send(200, {"ok": True, "changes": len(ch), "recalculated": n, "bad": bad})
+        except ValueError as ex:
+            return self._send(400, {"error": str(ex)})
 
     def _maint_post(self, sp: str):
         from quote import access_log as al, maint
@@ -1826,6 +1908,10 @@ class H(BaseHTTPRequestHandler):
             b = self._body()
             if u.path.startswith(("/api/qform", "/api/quote/", "/api/customers", "/api/listx")):
                 return self._qsheet("POST", u, {}, b)
+            if u.path.startswith("/api/corr/"):
+                return self._corr_post(u.path, b)
+            from quote import corr_book
+            kind0 = ""
             with LOCK:
                 key = (u.path, json.dumps(b, sort_keys=True, ensure_ascii=False))
                 if u.path in ONCE_PATHS:              # 二度押し: 同じ操作が3秒以内にもう一度来たら、実行せず前の結果を返す(2026-10-23)
@@ -1979,7 +2065,9 @@ class H(BaseHTTPRequestHandler):
                     store.save(p, est().apply(rec))
                     done, n = [], 0
                     if b.get("global"):
+                        corr_book.ensure()
                         done = pricing_edit.save_global(b["global"], note)
+                        corr_book.note("図面詳細から", self._who())
                         if done:
                             n = store.recalc_all(est())
                     rec = store.load(p)
@@ -2007,34 +2095,21 @@ class H(BaseHTTPRequestHandler):
                         else:
                             d[g] = round(float(v), 3) if k == "k" else int(round(float(v)))
                         c[key] = d
-                    b = c
+                    b, kind0 = c, f"材料タブ({g})"
                     u = u._replace(path="/api/corrections")
                 if u.path == "/api/process_times":        # 加工工程の時間・段取りの数え方を保存して全件を計算し直す(2026-12-20)
                     from quote import process_times
+                    corr_book.ensure()
                     done = process_times.save(b)
+                    corr_book.note("加工の時間", self._who())
                     n = store.recalc_all(est()) if b.get("recalc", True) else 0   # ここは LOCK の中(補正値の保存と一緒の時は、あとの補正値の保存で計算し直す)
                     print(f"加工工程の時間を変えました({len(done)}件): " + " / ".join(done[:8]) + (" …" if len(done) > 8 else ""))
                     return self._send(200, {"ok": True, "changes": done, "recalculated": n})
-                if u.path == "/api/corrections":
-                    c = b
-                    try:                                     # 補正の画面に無い項目(材料の定額・最低額)は消さずに残す
-                        old_c = yaml.safe_load((CONFIG / "corrections.yaml").read_text(encoding="utf-8")) or {}
-                        for k in ("by_material_fixed", "by_material_min", "margin_rate_out"):
-                            if k not in c and old_c.get(k):
-                                c[k] = old_c[k]
-                    except Exception:  # noqa: BLE001
-                        pass
-                    try:
-                        from quote import material_curves
-                        material_curves.invalidate()
-                    except Exception:  # noqa: BLE001
-                        pass
-                    c["updated"] = __import__("datetime").date.today().isoformat()
-                    text = ("# 補正値(ユーザーが決める値)。アプリから保存。売価 = 原価×販売係数×global×by_customer×by_process×by_material×図面補正\n"
-                            + yaml.safe_dump(c, allow_unicode=True, sort_keys=False))
-                    (CONFIG / "corrections.yaml").write_text(text, encoding="utf-8")
-                    n = store.recalc_all(est())
-                    return self._send(200, {"ok": True, "recalculated": n})
+                if u.path == "/api/corrections":           # 補正値の保存(前の画面・材料タブから)。履歴に残す(2026-12-25)
+                    cur = corr_book.current()
+                    corr_book.apply({"corr": {**cur["corr"], **{k: v for k, v in b.items() if k != "updated"}}, "ptimes": cur["ptimes"]}, kind0 or "保存", self._who())
+                    self._curves_reset()
+                    return self._send(200, {"ok": True, "recalculated": store.recalc_all(est())})
                 if u.path == "/api/actual":
                     from quote import actuals
                     p = store.find(b["id"])

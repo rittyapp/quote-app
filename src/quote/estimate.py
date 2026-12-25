@@ -1078,7 +1078,7 @@ class Estimator:
             if not qty and price_lock.frozen(rec):
                 return price_lock.kept(rec)
             return price_lock.estimator(self, rec)._estimate_now(rec, qty)
-        return self._estimate_now(rec, qty)
+        return price_lock.estimator(self, rec)._estimate_now(rec, qty)
 
     def _estimate_now(self, rec: dict, qty: Optional[int] = None) -> dict:
         rec, fixed = _clean_features(rec)          # AIが数・文字で書いた一覧の項目を、計算できる形にそろえる(2026-10-29)
