@@ -695,7 +695,7 @@ function render(){
     const s = statusOf(r), doc = !["drawing","assembly_drawing"].includes(r.page_kind) && r.page_kind;
     return `<tr data-id="${esc(r.id)}" class="${r.id===active?'active':''} ${doc?'doc':''}">
       <td><input type="checkbox" class="sel" ${sel.has(r.id)?"checked":""} ${canSel(r)?"":"disabled"}></td>
-      <td class="date" title="入力日時(アプリが見つけた時刻) ・ 最後の更新 ${esc(fmtDate(r.updated_at))} ${esc(r.updated_by||"")}${r.computed_at?" / 計算 "+esc(r.computed_at):""}">${fmtDate(r.input_at||r.processed_at)}${r.techs_at?"":(r.updated_by&&r.updated_by!=="取り込み"&&r.updated_by!=="AIの読み取り"?' <span class="edited" title="'+esc(r.updated_by)+'">✎</span>':"")}</td>
+      <td class="date" data-inat title="ダブルクリックで、入力日時が同じ分の図面を全部チェック(もう一度で外す) ・ 入力日時(アプリが見つけた時刻) ・ 最後の更新 ${esc(fmtDate(r.updated_at))} ${esc(r.updated_by||"")}${r.computed_at?" / 計算 "+esc(r.computed_at):""}">${fmtDate(r.input_at||r.processed_at)}${r.techs_at?"":(r.updated_by&&r.updated_by!=="取り込み"&&r.updated_by!=="AIの読み取り"?' <span class="edited" title="'+esc(r.updated_by)+'">✎</span>':"")}</td>
       <td data-col="status"><span class="badge ${s}">${esc(s)}</span></td>
       <td class="name" data-col="customer" title="${esc(r.customer)}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
       <td data-col="contact">${doc ? "" : `<input type="text" class="ed" data-f="contact" value="${esc(r.contact||"")}" placeholder="${esc(r.contact_auto||"")}" style="width:7em${!r.contact && r.contact_auto ? ";background:#f3f6ff" : ""}" title="${r.contact ? "客先の担当者(見積書の宛先に入ります。例 石田様)" : r.contact_auto ? "空欄 = この客先で最後に使った担当「"+esc(r.contact_auto)+"」が見積書に入ります。違う人なら入れてください(次からその人になります)" : "客先の担当者(見積書の宛先に入ります。例 石田様)"}">`}</td>
@@ -1470,6 +1470,12 @@ $("#tiles").addEventListener("dblclick", ev => { const t = ev.target.closest(".t
 $("#tbl tbody").addEventListener("dblclick", ev => { const tr = ev.target.closest("tr[data-id]"); if(!tr || ev.target.closest("input")) return;
   const sc = ev.target.closest("td[data-supc]");       // 白銅・シンクス・ミスミの価格 → 材料候補のそのタブ(2026-12-22 ユーザー指示)
   if(sc){ matSup = sc.dataset.supc === "misumi" ? "purchase" : sc.dataset.supc; return openFacts(tr.dataset.id, "mat"); }
+  if(ev.target.closest("td[data-inat]")){       // 入力日時 → 同じ分に入った図面を全部チェック(ページをまたいで。並べ替え不要。2026-12-25 ユーザー指示)
+    const at = r => fmtDate(r.input_at||r.processed_at), me = rows.find(x=>x.id===tr.dataset.id), all = visible().filter(r => at(r) === at(me)), same = all.filter(canSel), ng = all.length - same.length;
+    getSelection().removeAllRanges();
+    if(!same.length) return toast(`${at(me)} の図面に、チェックできる物がありません`);
+    const allOn = same.every(r=>sel.has(r.id)); same.forEach(r => allOn ? sel.delete(r.id) : sel.add(r.id));
+    render(); return toast(`${allOn?"チェックを外しました":"チェックしました"}: ${at(me)} の ${same.length}件${ng ? `(ほかに、まだ選べない物 ${ng}件)` : ""}`); }
   const td = ev.target.closest("td[data-col]");
   if(td && sortKey === td.dataset.col){      // 並べ替えている列(客先・分類・状態)をダブルクリック → 同じ値の図面を全部チェック
     const col = td.dataset.col, me = rows.find(x=>x.id===tr.dataset.id), val = col==="status" ? statusOf(me) : (me[col]||"");
