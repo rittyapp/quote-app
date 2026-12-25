@@ -31,6 +31,7 @@ h1{font-size:16px;margin:0 12px 0 0;font-weight:700;letter-spacing:.02em}
 button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;cursor:pointer}
 button:hover{border-color:var(--accent)}
 button:active:not(:disabled){transform:translateY(1px);filter:brightness(.92)}
+#tbl td.pcc,#tbl th[data-pccol]{position:sticky;right:0;z-index:2;background:var(--panel);box-shadow:-1px 0 0 var(--line),12px 0 0 var(--panel)} #tbl th[data-pccol]{z-index:5;cursor:pointer;box-shadow:-1px 0 0 var(--line),12px 0 0 var(--panel),inset 0 -1px 0 var(--line)}
 #bigView[hidden],#matOv[hidden],#bigSharp[hidden],#bigRect[hidden]{display:none!important}
 #bigView{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;cursor:zoom-out}
 #bigView.boxing{cursor:crosshair}
@@ -312,7 +313,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <select id="fScope" hidden><option value="all">全て(【2】+【3】)</option><option value="work">【2】解析待ち</option><option value="done">【3】解析済み</option><option value="archive">【7】参考(対象外)</option></select>
   <select id="fStatus" hidden><option value="">状態: すべて</option><option>OK</option><option>NEEDS_REVIEW</option><option>NEEDS_INPUT</option><option>TODO</option><option>SKIP</option><option value="DONE">解析済</option></select>
   <select id="fCust"><option value="">客先: すべて</option></select>
-  <label><input type="checkbox" id="fTarget" checked> 見積対象の図面だけ</label>
+  <label title="この PC と、同じ「使っている人」の PC から入れた図面だけ。入れた PC の記録が無い図面(前からある物・フォルダに直接置いた物)も出ます。外すと全員の図面と「入力PC」の列が出ます"><input type="checkbox" id="fMine" checked> 自分の図面のみ</label>
   <input type="text" id="fText" placeholder="図番・品名・材質・客先・分類で検索" style="width:220px">
   <span class="viewsw" title="一覧の表示切り替え"><button id="vList" class="on">リスト</button><button id="vTile">タイル</button></span>
   <span class="small" id="count"></span>
@@ -641,7 +642,7 @@ function colMove(k, to, after){        // 列 k を、列 to の左(after なら
 function colArrange(tr){ const c = [...tr.children]; if(c.length === COLS_BASE.length) tr.append(...COLS.map(x=>c[COLS_BASE.indexOf(x)])); }
 colOrderLoad();
 const COL_LABEL = k => { const c = COLS_BASE.find(x=>x[1]===k); const h = c ? c[0] : k;
-  return k==="process" ? "加工(種類)" : k==="hakudo_no" ? "白銅 見積番号" : k==="shinx_no" ? "シンクス 見積番号" : k==="machining_yen" ? "加工(円/個)" : k==="reset" ? "戻す(入れた調整を消す)" : h; };
+  return k==="input_pc" ? "入力PC" : k==="process" ? "加工(種類)" : k==="hakudo_no" ? "白銅 見積番号" : k==="shinx_no" ? "シンクス 見積番号" : k==="machining_yen" ? "加工(円/個)" : k==="reset" ? "戻す(入れた調整を消す)" : h; };
 // 表示する列は PC(ブラウザ)ごとに覚える(ほかの PC に影響しない)
 function colHidden(){ const v = cvData().hidden; return new Set(Array.isArray(v) ? v : COL_OPT); }
 function colHiddenSave(set){ cvSave({...cvData(), hidden: [...set]}); applyColHide(); }
@@ -682,21 +683,30 @@ function searchHit(r, tx){
   });
 }
 // 同じ名前・同じ中身の PDF が重なった時(別のサーバーのフォルダをまとめた等)は、入力日時の新しい方だけ出す(2026-12-23 ユーザー指示)
+// どの PC から入れたか(2026-12-25 ユーザー指示)。残っているのは PC名。名前は常駐モニターの「使っている人」を今の値で引く
+let ipc = {me: "", names: {}, map: {}}, othersN = 0;
+const pcsOf = r => [...new Set([...(ipc.map[String(r.id).replace(/_p\d+$/, "")] || []), ...(r.input_pc ? [r.input_pc] : [])])];
+const pcUser = k => ipc.names[k] || k;
+const pcName = r => { const a = [...new Set(pcsOf(r).map(pcUser))]; return a.length ? a.join("・") : "記録なし"; };
+const isMine = r => { const a = pcsOf(r); return !a.length || !ipc.me || a.some(k=>k === ipc.me || pcUser(k) === pcUser(ipc.me)); };
+let ipcSig = "";
+async function ipcLoad(){ try{ const j = await api("/api/input_pc"), s = JSON.stringify(j); if(s === ipcSig) return; ipcSig = s; ipc = j; if(rows.length) render(); }catch(e){} }
 let sameOf = new Map();                // 出す行の id → 重なっている全部の id
-function sameHide(){
+function sameHide(list){
   const g = new Map(), hide = new Set(); sameOf = new Map();
-  for(const r of rows) if(r.same){ const a = g.get(r.same); a ? a.push(r) : g.set(r.same, [r]); }
+  for(const r of list) if(r.same){ const a = g.get(r.same); a ? a.push(r) : g.set(r.same, [r]); }
   for(const a of g.values()) if(a.length > 1){ a.sort((x,y)=> String(y.input_at||"").localeCompare(String(x.input_at||"")) || String(y.id).localeCompare(String(x.id)));
     sameOf.set(a[0].id, a.map(r=>r.id)); a.slice(1).forEach(r=>hide.add(r.id)); }
   return hide; }
 function visible(){
-  const same = sameHide();
-  const st=$("#fStatus").value, cu=$("#fCust").value, tx=$("#fText").value.trim().toLowerCase(), tg=$("#fTarget").checked;
-  let v = rows.filter(r => (!tg || st === "SKIP" || r.quote_target !== false && ["drawing","assembly_drawing",null].includes(r.page_kind))   // SKIP を選んだ時は「見積もり対象の図面だけ」でも出す
-    && (!st || (st === "DONE" ? !["TODO","SKIP"].includes(statusOf(r)) : statusOf(r)===st)) && (!cu || r.customer===cu)   // 解析済 = 解析待ち・解析不可以外(2026-11-20)
+  const mine = $("#fMine").checked && !idFilter, own = mine ? rows.filter(isMine) : rows, same = sameHide(own); othersN = rows.length - own.length;      // 類似図面・取れず などの絞り込みは、全員の図面から
+  const st=$("#fStatus").value, cu=$("#fCust").value, tx=$("#fText").value.trim().toLowerCase();
+  const nonT = r => r.quote_target === false || !["drawing","assembly_drawing",null,undefined].includes(r.page_kind);      // 見積の対象ではないページ(書類など)は「解析不可」にだけ出す(2026-12-25)
+  let v = own.filter(r => (st === "SKIP" || idFilter || r.scope === "archive" || !nonT(r))
+    && (!st || (st === "DONE" ? !["TODO","SKIP"].includes(statusOf(r)) : statusOf(r)===st || st === "SKIP" && nonT(r))) && (!cu || r.customer===cu)   // 解析済 = 解析待ち・解析不可以外(2026-11-20)
     && (idFilter ? idFilter.ids.has(r.id) : !same.has(r.id))
     && searchHit(r, tx));
-  const sk = (r,k)=> k==="processed_at" ? doneAt(r) : k==="updated_at" ? chgAt(r) : /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : /^(hakudo|shinx)_no$/.test(k) ? ((r.sup||{})[k.slice(0,-3)]||{}).web_no : r[k];
+  const sk = (r,k)=> k==="input_pc" ? pcName(r) : k==="processed_at" ? doneAt(r) : k==="updated_at" ? chgAt(r) : /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : /^(hakudo|shinx)_no$/.test(k) ? ((r.sup||{})[k.slice(0,-3)]||{}).web_no : r[k];
   if(sortKey) v.sort((a,b)=>{const x=sk(a,sortKey)??"", y=sk(b,sortKey)??""; return (x>y?1:x<y?-1:0)*sortDir});
   else if(idFilter && idFilter.order) v.sort((a,b)=>(idFilter.order.get(a.id) ?? 1e9) - (idFilter.order.get(b.id) ?? 1e9));   // 類似図面は似ている順
   const chip = $("#filterChip"); if(chip) chip.textContent = idFilter && idFilter.label ? `${idFilter.label}(${v.length}件)「全て」で戻る` : "";
@@ -707,14 +717,14 @@ function render(){
   const all = visible();                       // 表示は新しい方から100件ずつ(ユーザー 2026-10-23「最新100件、そのあとはページで」)
   { const can = all.filter(canSel), n = can.filter(r=>sel.has(r.id)).length, sa = $("#selAll");   // 見出しのチェックを今の選択に合わせる(2026-10-30: 外せなかった)
     if(sa){ sa.checked = can.length > 0 && n === can.length; sa.indeterminate = n > 0 && n < can.length; } }
-  const key = [$("#fStatus").value, $("#fCust").value, $("#fText").value, $("#fTarget").checked, sortKey, sortDir].join("|");
+  const key = [$("#fStatus").value, $("#fCust").value, $("#fText").value, $("#fMine").checked, sortKey, sortDir].join("|");
   listStateSave();
   if(key !== pageKey){ pageKey = key; pageNo = 1; }
   const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE)); pageNo = Math.min(Math.max(pageNo, 1), pages);
   const v = all.slice((pageNo-1)*PAGE_SIZE, pageNo*PAGE_SIZE);
   $("#count").textContent = (!fullLoaded && $("#fScope").value === "all")      // 全件がまだ届いていない間(2026-11-20 ユーザー指示)
     ? (listNote ? listNote + (all.length ? `(先に ${all.length} 件を表示)` : "") : all.length ? `最新か確認中…(${all.length} 件)` : "データ取得中…")
-    : `${all.length} 件 / 全 ${rows.length} ページ` + (pages > 1 ? `(${(pageNo-1)*PAGE_SIZE+1}〜${(pageNo-1)*PAGE_SIZE+v.length} 件目を表示)` : "") + (listNote && $("#fScope").value === "all" ? " ⚠ " + listNote : "");
+    : `${all.length} 件 / 全 ${rows.length} ページ` + (othersN ? `(ほかの人の ${othersN} 件は隠しています)` : "") + (pages > 1 ? `(${(pageNo-1)*PAGE_SIZE+1}〜${(pageNo-1)*PAGE_SIZE+v.length} 件目を表示)` : "") + (listNote && $("#fScope").value === "all" ? " ⚠ " + listNote : "");
   $("#pager").innerHTML = pages > 1 ? `<button data-pg="1" ${pageNo===1?"disabled":""}>« 最新</button><button data-pg="${pageNo-1}" ${pageNo===1?"disabled":""}>‹ 前</button>
     ${Array.from({length:pages},(_,k)=>k+1).filter(n=>n===1||n===pages||Math.abs(n-pageNo)<=2).map((n,ix,arr)=>(ix&&n-arr[ix-1]>1?"…":"")+`<button data-pg="${n}" class="${n===pageNo?"on":""}">${n}</button>`).join("")}
     <button data-pg="${pageNo+1}" ${pageNo===pages?"disabled":""}>次 ›</button>` : "";
@@ -735,6 +745,10 @@ function render(){
       <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}${splitMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
       ${listCells(r)}</tr>`}).join("");
   if(COLS.some((c,i)=>c !== COLS_BASE[i])) $("#tbl tbody").querySelectorAll("tr").forEach(colArrange);     // PC ごとの列の順にする
+  if(!$("#fMine").checked){              // 「自分の図面のみ」を外した時だけ、一番右に「入力PC」(列の設定に関係なく出す)
+    $("#tbl thead tr").insertAdjacentHTML("beforeend", `<th data-pccol title="入れた PC の「使っている人」。クリックで並べ替え">入力PC${sortKey==="input_pc" ? (sortDir>0?" ▲":" ▼") : ""}</th>`);
+    $("#tbl tbody").querySelectorAll("tr[data-id]").forEach((tr,i)=>tr.insertAdjacentHTML("beforeend", `<td class="name pcc" title="${esc(pcsOf(v[i]).join(" / ") || "入れた PC の記録がありません")}">${esc(pcName(v[i]))}</td>`));
+    $("#tbl [data-pccol]").onclick = ()=>{ if(sortKey==="input_pc") sortDir = -sortDir; else { sortKey = "input_pc"; sortDir = 1; } render(); }; }
   renderTiles(v);
   const custs = [...new Set(rows.map(r=>r.customer).filter(Boolean))].sort();
   const cur = $("#fCust").value || (custs.includes(window._restCust) ? window._restCust : "");
@@ -848,7 +862,7 @@ function renderTiles(v){
         <div class="tname" title="${esc(r.part_name||"")}">${idFilter && idFilter.score && idFilter.score.get(r.id) != null ? `<span class="qd" title="元の図面との似ている度合い">類似 ${idFilter.score.get(r.id)}%</span>` : ""}${ptMark(r)}${esc(r.part_name||"")}</div>
         <div class="tcust" title="${esc(r.customer||"")}">${esc(r.customer||"")}</div>
         <div class="trow"><span class="small">${r.grade || !(r.pre||{}).mat ? esc([r.grade, r.size].filter(Boolean).join(" ・ ")) : preMat(r)}${dimMark(r)}</span></div>
-        <div class="trow"><span class="small" title="入力日時">${fmtDate(r.input_at||r.processed_at).slice(0,10)}${r.qty?" ・ "+r.qty+"個":""}</span>${r.decided_price!=null
+        <div class="trow"><span class="small" title="入力日時">${fmtDate(r.input_at||r.processed_at).slice(0,10)}${r.qty?" ・ "+r.qty+"個":""}${$("#fMine").checked?"":` ・ <span title="入力PC">${esc(pcName(r))}</span>`}</span>${r.decided_price!=null
           ? `<span class="tprice tdec" title="人が決めた見積売価(計算 ${yen(r.unit_price)})">見積 ${yen(r.decided_price)}</span>` : `<span class="tprice" ${r.loss?'style="color:#b42318" title="原価割れ '+yen(r.loss)+'"':'title="見積売価(計算)"'}>見積 ${yen(r.unit_price)}</span>`}</div>
         <div class="tsub"><span>見積原価 ${r.decided_cost!=null?`<b class="tdec">${yen(r.decided_cost)}</b>`:yen(r.cost)}${r.has_adjust?" ✎":""}</span>${r.ai_buy_price&&!r.actual_cost?`<span style="color:#7a4ec2">AI想定 ${yen(r.ai_buy_price)}</span>`:""}</div>
         ${r.actual_cost||r.actual_sell?`<div class="tsub" style="color:#1e7a46"><span>実績 原価 ${yen(r.actual_cost)} / 売価 ${yen(r.actual_sell)}</span><span>${r.actual_margin!=null?"粗利 "+pct(r.actual_margin):""}</span></div>`:""}
@@ -858,13 +872,12 @@ function renderTiles(v){
 // 一覧の絞り込み・並べ替えを PC ごとに覚える(2026-12-21 ユーザー指示)。前の絞り込みが残っているのに気づけるよう、絞り込み中は上に出す
 function listStateSave(){
   const st = {view: $("#fView").value === "archive" ? "" : $("#fView").value, cust: $("#fCust").value || window._restCust || "", text: $("#fText").value,
-              target: $("#fTarget").checked, sortKey, sortDir};
+              mine: $("#fMine").checked, sortKey, sortDir};
   try{ localStorage.setItem("listState", JSON.stringify(st)); }catch(e){}
   const parts = [];
   const vl = {DONE:"解析済", TODO:"解析待ち", SKIP:"解析不可"}[st.view]; if(vl) parts.push(vl);
   if(st.cust) parts.push("客先 " + st.cust);
   if(st.text.trim()) parts.push(`検索「${st.text.trim()}」`);
-  if(!st.target) parts.push("見積対象の図面以外も表示");
   if(st.sortKey) parts.push(`並べ替え ${COL_LABEL(st.sortKey)}${st.sortDir > 0 ? "▲" : "▼"}`);
   const c = $("#keepChip"); if(!c) return;
   c.style.display = parts.length ? "" : "none";
@@ -878,7 +891,7 @@ function listStateRestore(){
     document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("on", b.dataset.view === st.view)); }
   if(st.cust) window._restCust = st.cust;
   if(st.text) $("#fText").value = st.text;
-  if(st.target === false) $("#fTarget").checked = false;
+  if(st.mine === false) $("#fMine").checked = false;
   if(st.sortKey){ sortKey = st.sortKey; sortDir = st.sortDir || 1; }
 }
 function setView(m){ viewMode = m; try{ localStorage.setItem("quote.view", m); }catch(e){} render(); }
@@ -1515,7 +1528,7 @@ window.addEventListener("resize", fitTable);
 setInterval(fitTable, 2000);
 // 一覧の左端のボタン(2026-11-11): 全て / 解析待ち / 解析不可 / 過去ログ。「全て」は絞り込み・並べ替え・検索をすべて外す(タイル/リストはそのまま)
 function setViewBtn(v, reset){
-  if(reset){ sortKey = null; sortDir = 1; $("#fText").value = ""; $("#fCust").value = ""; $("#fTarget").checked = true; pageNo = 1; }
+  if(reset){ sortKey = null; sortDir = 1; $("#fText").value = ""; $("#fCust").value = ""; pageNo = 1; }
   if(idFilter){ idFilter = null; pageNo = 1; }   // どのボタンでも白銅の「残り」「取れず」・類似の絞り込みは外す(2026-11-20 ユーザー指示)
   document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("on", b.dataset.view === v));
   $("#fView").value = v; $("#fStatus").value = v === "archive" ? "" : v;
@@ -1793,7 +1806,8 @@ $("#tbl").addEventListener("click", ev => {
 });
 $("#tbl").addEventListener("change", ev => { if(ev.target.classList.contains("ed")){ const tr=ev.target.closest("tr"); const f=ev.target.dataset.f;
   if(LIST_EDIT.includes(f)) listEdit(tr.dataset.id, f, ev.target.value); else patch(tr.dataset.id, {[f]: ev.target.value}); }});
-for(const id of ["#fStatus","#fCust","#fTarget"]) $(id).addEventListener("change", render);
+for(const id of ["#fStatus","#fCust","#fMine"]) $(id).addEventListener("change", ()=>{ if(id === "#fMine" && $(id).checked && sortKey === "input_pc") sortKey = null; render(); });
+ipcLoad(); setInterval(()=>{ if(!document.hidden) ipcLoad(); }, 30000); window.addEventListener("focus", ipcLoad);
 $("#fText").addEventListener("input", render);
 $("#fScope").addEventListener("change", ()=>{ sel.clear(); active=null; load(); });
 $("#bBuyq").onclick = ()=>window.open("/buyq", "_blank");

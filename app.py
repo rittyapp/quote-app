@@ -1222,6 +1222,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"rows": rows})
             if u.path == "/api/corrections":
                 return self._send(200, yaml.safe_load((CONFIG / "corrections.yaml").read_text(encoding="utf-8")))
+            if u.path == "/api/input_pc":                 # 「自分の図面のみ」と「入力PC」の列(2026-12-25)
+                from quote import input_pc
+                return self._send(200, input_pc.view(self._pc()))
             if u.path.startswith("/api/corr/"):           # 補正値の履歴・Excel(2026-12-25)
                 return self._corr_get(u.path, q)
             if u.path.startswith(("/api/qform", "/api/quote/", "/api/customers", "/api/listx")):   # 見積書出力・見積書フォーマット・客先設定(2026-12-20)
@@ -1367,6 +1370,10 @@ class H(BaseHTTPRequestHandler):
         if sp == "/api/auth/ip":
             return self._send(200, ac.set_ip(str(b.get("ip") or ""), bool(b.get("allowed")), by))
         return self._send(404, {"ok": False, "error": "not found"})
+
+    def _pc(self) -> str:
+        from quote import input_pc
+        return input_pc.key(self._ip(), self._local())
 
     def _who(self) -> str:
         from quote import access_log as al
@@ -1760,7 +1767,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"name": nm, "data": base64.b64encode(data).decode("ascii")})
             if u.path == "/api/buyq/to_quote":         # 仕入先の資料の図面のページを、自動見積もりに入れる(2026-12-24 ユーザー指示)
                 from quote import access_log as _al6
-                return self._send(200, _buyq_to_quote([(x["file"], x["page"]) for x in self._body().get("items") or []], _al6.who(self._ip())))
+                return self._send(200, _buyq_to_quote([(x["file"], x["page"]) for x in self._body().get("items") or []], _al6.who(self._ip()), self._pc()))
             if u.path in ("/api/buyq/suppliers_xlsx", "/api/buyq/suppliers_undo"):   # 仕入先の Excel入力(2026-12-23)。X-Apply が無い時は、変わる所を返すだけ
                 from quote import buy_quotes as bq, supplier_excel as sx_
                 self._last_body = {}
@@ -2496,6 +2503,8 @@ def _save_upload(h) -> dict:
     while dest.exists():
         dest = folder / f"{Path(name).stem}_{i}{Path(name).suffix}"
         i += 1
+    from quote import input_pc
+    input_pc.waiting(dest, input_pc.key(h._ip(), h._local()))      # どの PC から入れたか(2026-12-25)
     tmp = dest.with_name(dest.name + ".part")          # 書き終わるまで .part(取り込みが途中のファイルを拾わない)
     tmp.write_bytes(data)
     tmp.replace(dest)
@@ -2514,9 +2523,9 @@ def _start_new(reason: str, made: list, start: bool = True) -> tuple:
     return len(todo), agent
 
 
-def _buyq_to_quote(items: list, who: str) -> dict:
+def _buyq_to_quote(items: list, who: str, pc=None) -> dict:
     from quote import buy_draw
-    r = buy_draw.to_quote(items, who, LOCK)
+    r = buy_draw.to_quote(items, who, LOCK, pc)
     with LOCK:
         todo, agent = _start_new("仕入図", r["made"])
     if r["new"]:
@@ -2777,8 +2786,12 @@ def _corr_ensure() -> None:
         from quote import corr_book
         est()                                      # 補正値のファイルが無ければ、ここで作られる
         corr_book.ensure()
+        from quote import input_pc
+        n = input_pc.fill_from_log({str(r["id"]).rsplit("_p", 1)[0]: r.get("input_at") for r in _rows_cached("all")}, lambda ip: ip in ("127.0.0.1", "::1") or ip in (_RUN.get("self_ips") or ()))
+        if n:
+            print(f"入力PC の記録を、残っている操作の記録から {n} 件埋めました")
     except Exception as ex:  # noqa: BLE001
-        print(f"補正値の履歴を残せませんでした: {type(ex).__name__}: {ex}")
+        print(f"補正値の履歴・入力PC の記録を残せませんでした: {type(ex).__name__}: {ex}")
 
 
 def main(open_browser: bool = True) -> None:

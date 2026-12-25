@@ -182,7 +182,7 @@ def _name(k: str, p: int, n: int) -> str:
     return s + (f"-{p}" if n > 1 else "") + ".pdf"
 
 
-def to_quote(items: list, by: str, lock=None) -> dict:
+def to_quote(items: list, by: str, lock=None, pc=None) -> dict:
     """[(資料, ページ)] を1枚ずつの PDF にして取り込む(【1】は通さない)。lock = 図面の保存の LOCK(1枚ごとに取る。間にほかの人の操作を通す)。もう入れた物は飛ばす"""
     import fitz
     from . import ingest, page_index
@@ -212,7 +212,7 @@ def to_quote(items: list, by: str, lock=None) -> dict:
                 f = tmp / _name(k, p, n)
                 f.write_bytes(data)
                 with lock or contextlib.nullcontext():
-                    js = ingest.ingest_pdf(f)
+                    js = ingest.ingest_pdf(f, pc=pc)
                     for j in js:
                         rec = json.loads(j.read_text(encoding="utf-8"))
                         rec.setdefault("provenance", {})["buy_src"] = {"file": k, "page": p}      # 一覧の「仕入図」の印

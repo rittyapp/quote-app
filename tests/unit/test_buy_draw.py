@@ -41,7 +41,7 @@ def env(tmp_path, monkeypatch):
     b5._RUN["loaded"] = False
     b5._SCAN.update(at=0.0, full=0.0, v=None)
     real = ingest.ingest_pdf
-    monkeypatch.setattr(ingest, "ingest_pdf", lambda f: real(f, work))
+    monkeypatch.setattr(ingest, "ingest_pdf", lambda f, pc=None: real(f, work))
     yield buy, work
     bq._CACHE["sig"] = None
     b5._SCAN.update(at=0.0, full=0.0, v=None)

@@ -143,16 +143,19 @@ def _stem_for(base: str, name: str, digest: str, work: Path) -> str:
 
 
 def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, stem: Optional[str] = None,
-               case: Optional[str] = None) -> list[Path]:
+               case: Optional[str] = None, pc: Optional[str] = None) -> list[Path]:
     """case = 【1】の中のサブフォルダ名(案件。例 案件001)。ページの名前の頭に付け、provenance.case_folder に残す。"""
     import fitz  # PyMuPDF
 
+    from . import input_pc
     from .server_id import sid
+    pc = pc or input_pc.who(src)                 # どの PC から入れたか(2026-12-25)
     digest = sha256(src)
     base = stem or src.stem
     have = _already(base, src.name, digest, work) if move else None
     if have:
         SAME.append(src.name)
+        input_pc.put(have, pc, src)              # 同じ図面を別の人も入れた → その人の「自分の図面のみ」にも出す
         print(f"同じ図面がもう入っているので、登録しませんでした: {src.name}(入っている図面 {have})。読み直す時は「再解析」を押してください")
         _keep_original(src)
         return []
@@ -198,7 +201,7 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
         jp = dest / f"{pid}.json"
         if not jp.exists():
             sk = skeleton(stem, i, src.name, digest, tags, nchar)
-            sk["provenance"].update(base_name=base, server_id=sid())      # 番号を付ける前の名前(同じ図面が重なったかを見る)
+            sk["provenance"].update(base_name=base, server_id=sid(), **({"input_pc": pc} if pc else {}))      # 番号を付ける前の名前(同じ図面が重なったかを見る)
             if case:
                 sk.setdefault("provenance", {})["case_folder"] = case
                 sk["category"] = case             # 一覧の「分類」(人が変えてよい。2026-10-23)
@@ -206,6 +209,7 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
         out.append(jp)
     with PDF:
         doc.close()
+    input_pc.put(stem, pc, src)
     from . import page_index
     page_index.touch(dest)
     return out
@@ -293,6 +297,7 @@ def expand_inbox(inbox: Path, skip=frozenset()) -> list[str]:
     ZIP: 中の PDF・画像だけを取り出し、「PDF が入っていた一番内側のフォルダ名」(フォルダが無ければ ZIP 名)のフォルダに置く → 一覧の分類になる。CAD・Excel などは無視。
     画像: PDF に変えられた物だけ(変えられない物は【1】に残す)。元の ZIP・画像は 【6】DATA/取り込み済みの元ファイル に移す"""
     import zipfile
+    from . import input_pc
     msgs = []
     for z in sorted(x for x in inbox.rglob("*") if x.is_file() and x.suffix.lower() == ".zip" and x not in skip):
         try:
@@ -319,6 +324,7 @@ def expand_inbox(inbox: Path, skip=frozenset()) -> list[str]:
                     with zf.open(info) as src, open(tmp, "wb") as out:
                         shutil.copyfileobj(src, out)
                     tmp.replace(d)
+                    input_pc.carry(z, d)
                     n += 1
             _keep_original(z)
             msgs.append(f"ZIP を解凍: {z.name} … {n} ファイル")
@@ -334,6 +340,7 @@ def expand_inbox(inbox: Path, skip=frozenset()) -> list[str]:
                 d = im.with_name(f"{im.stem}_{i}.pdf")
                 i += 1
             d.write_bytes(pdf)
+            input_pc.carry(im, d)
             _keep_original(im)
             msgs.append(f"画像を PDF に: {im.name}")
         except Exception as ex:  # noqa: BLE001 — PDF に変えられない画像は【1】に残す

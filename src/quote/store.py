@@ -535,6 +535,7 @@ def summary(rec: dict, path: Path) -> dict:
         "png": f"{path.parent.name}/{path.stem}.png", "pdf": f"{path.parent.name}/{path.stem}.pdf",
         "scope": "done" if DONE in path.parents else "work", "quotes": rec.get("quotes", []), "quoted": bool(rec.get("quotes")), "priority": (rec.get("extraction") or {}).get("priority"), "can_undo_todo": _can_undo_todo(rec),
         "processed_at": processed_at(rec, path), "computed_at": e.get("computed_at"),
+        "input_pc": (rec.get("provenance") or {}).get("input_pc"),
         "input_at": (rec.get("provenance") or {}).get("input_at") or processed_at(rec, path),   # 一覧の入力日時(2026-11-02。古いデータは取り込み日時)
         **tab_times(rec, path),
         "edited_at": ((rec.get("fact_edits") or [{}])[-1]).get("at"), "n_edits": len(rec.get("fact_edits") or []),
