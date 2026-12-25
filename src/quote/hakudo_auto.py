@@ -24,7 +24,8 @@ _STATE = {"hold": None, "same_err": "", "same_n": 0, "running": False, "last": N
 def config() -> dict:
     from .material_quote import config as mcfg
     c = (mcfg().get(SUP) or {}).get("auto_quote") or {}
-    return {"enabled": c.get("enabled", True), "interval_sec": float(c.get("interval_sec", 20)), "retry_min": float(c.get("retry_min", 15))}
+    from .stock import no_suppliers            # 「白銅・シンクスを使わない」会社では、取りに行かない(2026-12-25)
+    return {"enabled": c.get("enabled", True) and not no_suppliers(), "interval_sec": float(c.get("interval_sec", 20)), "retry_min": float(c.get("retry_min", 15))}
 
 
 def _state_of(rec: dict) -> tuple:

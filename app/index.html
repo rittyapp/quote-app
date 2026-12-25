@@ -6,6 +6,7 @@
 <title>自動見積もり</title>
 <script>if(window.top !== window.self) try{ window.top.location.replace(location.href); }catch(e){}   // 枠の中で開かれたら、窓全体で開き直す(窓の中に窓を作らない。2026-12-23)</script>
 <style>
+#stTbl thead td,#stTbl thead th{background:#f4f6fa;height:34px;box-shadow:0 1px 0 #f4f6fa,0 -1px 0 #f4f6fa}
 :root{
   --bg:#f6f7f9; --panel:#ffffff; --ink:#1d2330; --sub:#5b6474; --line:#dfe3ea; --accent:#1f5fbf; --accent-ink:#fff;
   --ok:#1e7a46; --ok-bg:#e6f4ec; --warn:#9a5b00; --warn-bg:#fff3dd; --bad:#b42318; --bad-bg:#fde8e7; --skip:#6b7280; --skip-bg:#eef0f3;
@@ -328,7 +329,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <footer><span id="agentState" class="small" style="flex:1 1 calc(50% - 16px);order:9;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span><span id="hkAuto" class="small" style="flex:1 1 calc(50% - 16px);order:9;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="白銅とシンクスの見積を、アプリが裏で1件ずつ自動で取っています"></span><span>選択 <b id="selN">0</b> 件</span><span class="sum">合計 <span id="selSum">¥0</span></span><span class="small">金額 = 見積売価 × 数量(税抜)。原価・売価・材料・加工・外注は1個あたり。実績の列は入力した実際の値</span></footer>
 
 <dialog id="dCorr" class="wide"><div class="in">
-  <h2 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">設定 <span class="viewsw"><button data-tab="corr" class="on">補正値</button><button data-tab="actuals">実績集計</button><button data-tab="agent">解析</button><button data-tab="techs">テックス見積入力</button><button data-tab="market">仕入れ見積もり</button><button data-tab="bulk">一括修正</button><button data-tab="qform">見積書</button><button data-tab="listx">一覧Excel</button><button data-tab="shinx">シンクス</button><button data-tab="cust">客先</button><button data-tab="setup">初期設定</button></span><span style="margin-left:auto;display:flex;gap:6px"><button id="cNewTop" hidden title="今ある図面は前の補正値のまま。これから解析する図面だけ、新しい補正値で計算します">保存して今後の見積もりに反映</button><button class="primary" id="cSaveTop" hidden>保存</button><button id="cCloseTop" title="閉じる(裏の画面をクリックしても閉じます)">✕ 閉じる</button></span><span id="cAsk" hidden style="flex-basis:100%;display:flex;gap:8px;align-items:center;background:#fef3c7;color:#78350f;border-radius:6px;padding:8px 10px;font-size:14px">変更を保存せずに閉じますか？ <button id="cAskYes">保存せずに閉じる</button><button class="primary" id="cAskNo">戻る</button></span></h2>
+  <h2 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">設定 <span class="viewsw"><button data-tab="corr" class="on">補正値</button><button data-tab="actuals">実績集計</button><button data-tab="agent">解析</button><button data-tab="techs">テックス見積入力</button><button data-tab="market">仕入れ見積もり</button><button data-tab="bulk">一括修正</button><button data-tab="qform">見積書</button><button data-tab="listx">一覧Excel</button><button data-tab="stock">旋盤・材料在庫</button><button data-tab="shinx">シンクス</button><button data-tab="cust">客先</button><button data-tab="setup">初期設定</button></span><span style="margin-left:auto;display:flex;gap:6px"><button id="cNewTop" hidden title="今ある図面は前の補正値のまま。これから解析する図面だけ、新しい補正値で計算します">保存して今後の見積もりに反映</button><button class="primary" id="cSaveTop" hidden>保存</button><button id="cCloseTop" title="閉じる(裏の画面をクリックしても閉じます)">✕ 閉じる</button></span><span id="cAsk" hidden style="flex-basis:100%;display:flex;gap:8px;align-items:center;background:#fef3c7;color:#78350f;border-radius:6px;padding:8px 10px;font-size:14px">変更を保存せずに閉じますか？ <button id="cAskYes">保存せずに閉じる</button><button class="primary" id="cAskNo">戻る</button></span></h2>
   <div data-pane="agent" hidden><iframe id="progFrame" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:6px;background:var(--bg)"></iframe></div>
   <div data-pane="actuals" hidden><p class="small" style="margin:0 0 10px">入力した実績(売値・買値)と見積の計算のずれを集計し、補正値の提案を出します(ユーザー 2026-10-23: 一覧の上から設定の中へ移動)。</p>
     <button id="bActuals" class="primary">実績集計と補正値の提案を開く</button></div>
@@ -396,6 +397,29 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
       <div class="row" style="gap:6px;justify-content:flex-start"><input type="text" id="qfStaffIn" placeholder="名前(例 山田)" style="width:200px"><button id="qfStaffAdd">追加</button></div>
       <div class="small muted" style="margin:4px 0">見積番号は自動で付けます: <b>見積書のひな形のファイル名_年月日-その日の通し番号</b>(例 <span id="qfNoEx">御見積書_20261221-01</span>)。出力するファイル名も見積番号で始まります。</div></div>
     <details class="box" style="margin-top:8px"><summary><b>出力した見積書の履歴</b></summary><div id="qfHist" class="small"></div></details>
+  </div>
+  <div data-pane="stock" hidden>
+    <h3 style="margin-top:0">材料は在庫の丸棒を使う</h3>
+    <label style="display:block"><input type="checkbox" id="stOn"> <b>下の「材料価格表」の丸棒を材料費に使う</b>(仕上がりの直径 + 取り代 以上で、価格が入っている一番細い棒)</label>
+    <label style="display:block;margin-top:4px"><input type="checkbox" id="stNoSup"> 白銅・シンクスの値段を使わない(自動でも取りに行かない)。在庫で作れない図面と板物は、重さの計算になります</label>
+    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center;justify-content:flex-start;margin-top:8px">
+      <label>直径の取り代 <input type="number" step="any" min="0" id="stDia" style="width:70px"> mm</label><label>長さの取り代(つかみ・切断) <input type="number" step="any" min="0" id="stLen" style="width:70px"> mm</label>
+      <label>切断代 <input type="number" step="any" min="0" id="stCut" style="width:80px"> 円/個</label><label>材料費の最低 <input type="number" step="any" min="0" id="stMin" style="width:80px"> 円/個</label>
+      <label title="空欄 = 上限なし。材質ごとの上限は表の中で決めます">在庫を持つのは φ<input type="number" step="any" min="0" id="stMax" style="width:70px" placeholder="なし"> まで</label></div>
+    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center;justify-content:flex-start;margin-top:8px"><span>使う図面:</span><label><input type="radio" name="stSince" value="all"> 全部</label><label><input type="radio" name="stSince" value="new"> これから入れる図面だけ<span class="small" id="stSinceAt"></span></label></div>
+    <h3>長い軸はみがき棒のまま使う</h3>
+    <label style="display:block"><input type="checkbox" id="stRaw"> <b>仕上がりの直径と同じみがき棒がある長い軸は、外径を削らない</b>(材料は同じ直径、外径加工の時間は端面だけ)</label>
+    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center;justify-content:flex-start;margin-top:4px"><label>長さが直径の <input type="number" step="any" min="0" id="stLd" style="width:60px"> 倍以上の時</label><label><input type="checkbox" id="stStep"> 段付きの軸でも使う(一番太い所を削らない)</label></div>
+    <p class="small" style="margin:4px 0 0">円筒研削がある軸と、精密・超精密の軸は、いつも外径を削ります。材料価格表を使わない時は、規格の直径(φ20・φ22・φ25 など)の軸が対象です。</p>
+    <h3>材料価格表</h3>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-start">
+      <input type="text" id="stGr" list="stGrL" placeholder="材質(例 S45C)" style="width:130px"><datalist id="stGrL"></datalist><button id="stGrAdd">材質を足す</button>
+      <span style="width:8px"></span>φ<input type="number" step="any" min="0" id="stSz" placeholder="例 12.7" style="width:80px"><button id="stSzAdd">中間の直径を足す</button>
+      <span style="width:8px"></span><button id="stOut" title="保存してある価格表を Excel にします">Excelで書き出す</button><button id="stIn">Excelで入力</button><input type="file" id="stFile" accept=".xlsx" hidden>
+      <span style="flex:1"></span><select id="stHist" title="前に保存した価格表と設定を呼び出します(保存するまで変わりません)" style="max-width:230px"></select></div>
+    <p class="small" style="margin:4px 0">空欄の直径は「在庫なし」です。Excel の表をコピーして、始めのマスに貼り付けることもできます。</p>
+    <div style="overflow:auto;max-height:46vh;border:1px solid var(--line);border-radius:6px"><table id="stTbl" style="width:auto;border-collapse:separate;border-spacing:0"></table></div>
+    <div class="row" style="gap:10px;align-items:center;justify-content:flex-start;margin-top:8px"><button class="primary" id="stSave">保存して全案件再計算</button><span class="small" id="stMsg"></span></div>
   </div>
   <div data-pane="cust" hidden>
     <p class="small" style="margin:0 0 6px">客先ごとの見積書の宛先・条件を決めます。一覧・図面詳細で客先と担当(客先の担当者)を決めて「見積書出力」を押すと、ここの内容が見積書に入ります。客先の名前の表記ゆれ(別名)は <code>db/customers.yaml</code> の別名と同じに扱います。</p>
@@ -1931,20 +1955,21 @@ function settingsTab(t){
   try{ localStorage.setItem("settingsTab", t); }catch(e){}
   document.querySelectorAll("#dCorr [data-tab]").forEach(b=>b.classList.toggle("on", b.dataset.tab===t));
   document.querySelectorAll("#dCorr [data-pane]").forEach(d=>d.hidden = d.dataset.pane!==t);
-  document.querySelectorAll("#dCorr [data-save]").forEach(d=>d.style.visibility = (t==="agent"||t==="market"||t==="bulk"||t==="actuals"||t==="setup"||t==="qform"||t==="cust"||t==="listx"||t==="shinx") ? "hidden" : "");
+  document.querySelectorAll("#dCorr [data-save]").forEach(d=>d.style.visibility = (t==="agent"||t==="market"||t==="bulk"||t==="actuals"||t==="setup"||t==="qform"||t==="cust"||t==="listx"||t==="shinx"||t==="stock") ? "hidden" : "");
   if(t==="bulk") loadUiBulk();
   if(t==="setup") setupStatus();
   if(t==="qform") qfLoad();
   if(t==="listx") lxLoad();
   if(t==="shinx") shLoad();
   if(t==="cust") cuLoad();
+  if(t==="stock") stLoad();
   const f = $("#progFrame"); if(t==="agent" && !f.src) f.src = "/progress?embed=1&part=summary";
   const m = $("#marketFrame"); if(t==="market" && !m.src) m.src = "/market";
   const sv = SET_SAVE[t] && $(SET_SAVE[t][0]); const top = $("#cSaveTop");   // 上の「保存」: そのタブの保存ボタンと同じ働き(2026-12-21 ユーザー指示)
   top.hidden = !sv; if(sv) top.textContent = SET_SAVE[t][1];
   $("#cNewTop").hidden = $("#cNew").hidden = t !== "corr"; $("#cSave").textContent = t === "techs" ? "保存" : "保存して全案件再計算";
 }
-const SET_SAVE = {corr:["#cSave","保存して全案件再計算"], techs:["#cSave","保存"], bulk:["#uSave","一括修正の項目を保存"]};
+const SET_SAVE = {corr:["#cSave","保存して全案件再計算"], techs:["#cSave","保存"], bulk:["#uSave","一括修正の項目を保存"], stock:["#stSave","保存して全案件再計算"]};
 $("#cSaveTop").onclick = ()=>{ const t = document.querySelector("#dCorr [data-tab].on"); const sv = t && SET_SAVE[t.dataset.tab] && $(SET_SAVE[t.dataset.tab][0]); if(sv) sv.click(); };
 $("#cCloseTop").onclick = ()=> cClose();
 { // 裏の画面(枠の外)をクリックしたら閉じる。どのタブでも(2026-12-21 ユーザー指示)。中で押して外で離した時(文字の選択など)は閉じない
@@ -2107,8 +2132,8 @@ const cForm = ()=>{
   const byp = Object.fromEntries([...document.querySelectorAll(".cp")].map(i=>[i.dataset.p, Number(i.value)]).filter(([k,v])=>v && v!==1)), mg = $("#cMargin").value, mo = $("#cMarginOut").value;
   const shop = {}; document.querySelectorAll("#cShop tr[data-shop]").forEach(tr=>{ const n = tr.querySelector(".sn").value.trim(), f = tr.querySelector(".sf").value, k = tr.querySelector(".sk").value; if(n && (f!=="" || k!=="")) shop[n] = {...(f!==""?{fixed:Number(f)}:{}), ...(k!==""?{k:Number(k)}:{})}; });
   return {note:$("#cNote").value, ...(mg!=="" ? {margin_rate: Number(mg)/100} : {}), margin_rate_out: mo!=="" ? Number(mo)/100 : null, global:Number($("#cGlobal").value)||1, by_customer:pick("#cCust"), by_process:byp, by_material:pick("#cMat"), by_shop:shop}; };
-const cDirty = ()=> !!cbPend || ptDirty || (cSig && cSig !== JSON.stringify(cForm()));
-function cClose(force){ if(!force && cDirty()){ $("#cAsk").hidden = false; $("#cAskNo").focus(); return; } $("#cAsk").hidden = true; cbPend = null; ptDirty = false; cSig = ""; $("#dCorr").close(); }
+const cDirty = ()=> (stD && JSON.stringify(stForm()) !== stSaved) || !!cbPend || ptDirty || (cSig && cSig !== JSON.stringify(cForm()));
+function cClose(force){ if(!force && cDirty()){ $("#cAsk").hidden = false; $("#cAskNo").focus(); return; } $("#cAsk").hidden = true; cbPend = null; ptDirty = false; cSig = ""; stD = null; $("#dCorr").close(); }
 $("#cAskYes").onclick = ()=> cClose(true); $("#cAskNo").onclick = ()=>{ $("#cAsk").hidden = true; };
 $("#dCorr").addEventListener("cancel", e=>{ e.preventDefault(); cClose(); });
 const shopRow = (n, s) => `<tr data-shop><td><input type="text" class="sn" value="${esc(n)}" placeholder="加工屋の名前" style="width:260px"></td><td><input type="number" class="sf" step="10" min="0" value="${s.fixed ?? ""}" style="width:90px"> 円 ＋ 1個の加工費 × <input type="number" class="sk" step="0.05" min="0" value="${s.k ?? ""}" style="width:80px"></td></tr>`;
@@ -2541,7 +2566,7 @@ function renderPricing(){
   const v = pv, e = v.estimate, a = v.adjust || {}, ro = a.rule_overrides || {}, mins = a.minutes || {}, c = v.corrections, k = c.keys || {};
   const dec = a.decided || {};
   const items = e.machining.items.map((it,ix)=>{ if(it.added) return ""; const key = it.key || `${it.kind}:${it.name}`; const calc = it.calc_minutes ?? it.minutes;
-    return `<tr><td>${esc(it.name)}${it.detail?` <span class="muted">${esc(it.detail)}</span>`:""}</td><td class="muted" style="white-space:nowrap">${ptCnt(it)}</td><td class="muted">${esc(it.rate)}</td>
+    return `<tr><td>${esc(it.name)}${it.detail?` <span class="muted">${esc(it.detail)}</span>`:""}${it.as_is?` <span class="muted">${esc(it.as_is)}</span>`:""}</td><td class="muted" style="white-space:nowrap">${ptCnt(it)}</td><td class="muted">${esc(it.rate)}</td>
       <td class="num"><input data-min="${esc(key)}" value="${mins[key]??""}" placeholder="${calc}" title="計算: ${calc}分"> ${String(mins[key]??"")==="0" ? `<button class="reAna" data-unzero="${esc(key)}" title="0分をやめて解析値(${calc}分)に戻して保存する">戻す</button>` : `<button class="reAna" data-zero="${esc(key)}" title="この工程を0分にして保存する">ゼロにする</button>`}</td><td class="num" data-yen="${ix}">${yen(it.yen)}</td></tr>`; }).join("");
   const rates = v.rates.map(r=>`<tr><td>${esc(r.label)} <span class="muted">${esc(r.code)}</span></td><td class="num muted">${num(r.global)}</td>
       <td class="num"><input data-rate="${esc(r.code)}" value="${r.drawing??""}" placeholder="${r.global}"></td><td>${SCOPE("rate:"+r.code)}</td></tr>`).join("");
@@ -3039,6 +3064,58 @@ function cuDraw(){
   $("#cuTbl tbody").innerHTML = cuData.customers.filter(c=>!w || (c.name+" "+(c.aliases||[]).join(" ")).toLowerCase().includes(w)).map(c=>`<tr data-n="${esc(c.name)}" style="cursor:pointer"><td class="name">${esc(c.name)}</td><td class="name">${esc((c.staffs||[]).join("、"))}</td><td>${esc(c.delivery||"")}</td><td>${esc(c.validity||"")}</td><td>${esc(fn(c.format))}</td><td class="num">${c.count||""}</td></tr>`).join("");
   $("#cuTbl tbody").querySelectorAll("tr").forEach(tr=>tr.onclick = ()=>cuEdit(tr.dataset.n));
 }
+// ---- 旋盤・材料在庫(2026-12-25 ユーザー指示)
+let stD = null, stSaved = "";
+const stMsg = (t, bad)=>{ const m = $("#stMsg"); m.textContent = t || ""; m.style.color = bad ? "#b42318" : ""; };
+const stKey = d => String(Number(d));
+async function stLoad(){
+  if(stD && JSON.stringify(stForm()) !== stSaved) return;             // 直している途中で別のタブを見ても消さない
+  try{ stShow(await api("/api/stock")); stSaved = JSON.stringify(stForm()); stMsg(""); }catch(e){ stMsg(e.message, true); } }
+function stShow(v){
+  const keep = stD || {}; stD = {...v, names: v.names || keep.names || [], history: v.history || keep.history || []};
+  $("#stOn").checked = v.on; $("#stNoSup").checked = v.no_suppliers; $("#stDia").value = v.dia_add ?? ""; $("#stLen").value = v.len_add ?? ""; $("#stCut").value = v.cut_yen || ""; $("#stMin").value = v.min_yen || ""; $("#stMax").value = v.max_dia || "";
+  $("#stRaw").checked = v.migaki.on; $("#stLd").value = v.migaki.ld; $("#stStep").checked = v.migaki.steps;
+  document.querySelector(`[name=stSince][value=${v.since ? "new" : "all"}]`).checked = true; $("#stSinceAt").textContent = v.since ? `(${fmtDate(v.since)} から)` : "";
+  $("#stGrL").innerHTML = stD.names.map(n=>`<option value="${esc(n)}">`).join("");
+  $("#stHist").innerHTML = `<option value="">前の状態に戻す…</option>` + stD.history.map(h=>`<option value="${esc(h.id)}">${esc(fmtDate(h.at))} ${esc(h.by||"")}(価格 ${h.n}件)</option>`).join("");
+  stDraw(); }
+function stDraw(){
+  const g = stD.grades, th = (l, f)=>`<tr><th style="position:sticky;left:0;background:var(--bg);z-index:1;white-space:nowrap">${l}</th>${g.map((x,i)=>`<td style="padding:2px 4px">${f(x,i)}</td>`).join("")}</tr>`, u = {m:"円/m", bar:"円/本", kg:"円/kg"};
+  $("#stTbl").innerHTML = !g.length ? `<tr><td class="small" style="padding:14px">まず「材質を足す」で材質を入れてください。Excel で入れる時は「Excelで書き出す」でひな形が出ます。</td></tr>` :
+    `<thead style="position:sticky;top:0;background:var(--bg);z-index:2">${th("材質", (x,i)=>`<b>${esc(x.grade)}</b> <button data-stdel="${i}" title="この材質を消す" style="padding:0 6px">×</button>`)}
+     ${th("価格の単位", (x,i)=>`<select data-stg="${i}|unit">${Object.entries(u).map(([k,l])=>`<option value="${k}" ${x.unit===k?"selected":""}>${l}</option>`).join("")}</select>`)}
+     ${g.some(x=>x.unit==="bar") ? th("1本の長さ(mm)", (x,i)=>x.unit==="bar"?`<input type="number" data-stg="${i}|bar_mm" value="${x.bar_mm||""}" style="width:90px">`:"") : ""}
+     ${th("在庫の上限 φ", (x,i)=>`<input type="number" step="any" data-stg="${i}|max_dia" value="${x.max_dia||""}" placeholder="なし" style="width:90px">`)}
+     ${th("みがき棒のまま", (x,i)=>`<input type="checkbox" data-stg="${i}|migaki" ${x.migaki!==false?"checked":""}>`)}</thead>
+     <tbody>${stD.sizes.map(d=>`<tr><th style="position:sticky;left:0;background:var(--bg);text-align:right;white-space:nowrap">φ${stKey(d)}</th>${g.map((x,i)=>`<td style="padding:1px 4px"><input type="number" step="any" min="0" data-stp="${i}|${stKey(d)}" value="${x.prices[stKey(d)]??""}" style="width:90px;text-align:right"></td>`).join("")}</tr>`).join("")}</tbody>`; }
+$("#stTbl").addEventListener("input", ev => { const t = ev.target;
+  if(t.dataset.stp){ const [i,d] = t.dataset.stp.split("|"); if(t.value === "") delete stD.grades[i].prices[d]; else stD.grades[i].prices[d] = Number(t.value); }
+  else if(t.dataset.stg){ const [i,k] = t.dataset.stg.split("|"); stD.grades[i][k] = t.type === "checkbox" ? t.checked : t.value; if(k === "unit") stDraw(); } });
+$("#stTbl").addEventListener("paste", ev => { const t = ev.target.closest("[data-stp]"); const tx = ev.clipboardData.getData("text"); if(!t || !/[\t\n]/.test(tx.trim())) return; ev.preventDefault();
+  const [i0,d0] = t.dataset.stp.split("|"), r0 = stD.sizes.findIndex(d=>stKey(d)===d0); let n = 0, bad = 0;
+  tx.replace(/\r/g,"").replace(/\n$/,"").split("\n").forEach((ln,r)=>ln.split("\t").forEach((c,k)=>{ const g = stD.grades[+i0+k], d = stD.sizes[r0+r]; if(!g || d === undefined) return;
+    const v = c.normalize("NFKC").replace(/[,円¥\s]/g,""); if(v === ""){ delete g.prices[stKey(d)]; return; } if(isNaN(v)){ bad++; return; } g.prices[stKey(d)] = Number(v); n++; }));
+  stDraw(); stMsg(`${n} 件を貼り付けました${bad?`(数字ではない ${bad} 件は飛ばしました)`:""}。まだ保存していません`); });
+$("#stTbl").addEventListener("keydown", ev => { const t = ev.target.closest("[data-stp]"); if(!t || ev.key !== "Enter") return; ev.preventDefault();      // Enter で下のマスへ
+  const [i,d] = t.dataset.stp.split("|"), n = stD.sizes[stD.sizes.findIndex(x=>stKey(x)===d)+1]; const e = n === undefined ? null : $(`#stTbl [data-stp="${i}|${stKey(n)}"]`); if(e){ e.focus(); e.select(); } });
+$("#stTbl").addEventListener("click", ev => { const b = ev.target.closest("[data-stdel]"); if(!b) return; const x = stD.grades.splice(+b.dataset.stdel, 1)[0]; stDraw(); stMsg(`${x.grade} を表から外しました。まだ保存していません(保存しなければ元のままです)`); });
+$("#stGrAdd").onclick = ()=>{ const v = $("#stGr").value.normalize("NFKC").trim().toUpperCase(), hit = stD.names.find(n=>n.toUpperCase()===v) || $("#stGr").value.trim(); if(!hit) return; if(stD.grades.some(g=>g.grade===hit)) return stMsg(`${hit} はもうあります`);
+  stD.grades.push({grade: hit, unit: (stD.grades[stD.grades.length-1]||{}).unit || "m", bar_mm: (stD.grades[stD.grades.length-1]||{}).bar_mm || null, max_dia: null, migaki: true, prices: {}}); $("#stGr").value = ""; stDraw(); stMsg(""); };
+$("#stGr").onkeydown = ev => { if(ev.key === "Enter"){ ev.preventDefault(); $("#stGrAdd").click(); } };
+$("#stSzAdd").onclick = ()=>{ const d = Number($("#stSz").value); if(!(d > 0) || d > 1000) return stMsg("直径を入れてください", true); if(!stD.sizes.some(x=>stKey(x)===stKey(d))){ stD.sizes.push(d); stD.sizes.sort((a,b)=>a-b); stDraw(); }
+  $("#stSz").value = ""; const e = $(`#stTbl [data-stp="0|${stKey(d)}"]`); if(e){ e.scrollIntoView({block:"center"}); e.focus(); } stMsg(""); };
+$("#stSz").onkeydown = ev => { if(ev.key === "Enter"){ ev.preventDefault(); $("#stSzAdd").click(); } };
+function stForm(){ const N = id => $(id).value; return {on: $("#stOn").checked, no_suppliers: $("#stNoSup").checked, dia_add: N("#stDia"), len_add: N("#stLen"), cut_yen: N("#stCut"), min_yen: N("#stMin"), max_dia: N("#stMax"),
+  since: document.querySelector("[name=stSince]:checked")?.value === "new" ? (stD.since || "new") : null, migaki: {on: $("#stRaw").checked, ld: N("#stLd"), steps: $("#stStep").checked}, sizes: stD.sizes, grades: stD.grades}; }
+$("#stSave").onclick = async()=>{ if(!stD) return; const b = $("#stSave"); b.disabled = true; stMsg("保存して、計算し直しています…");
+  try{ const j = await api("/api/stock/save", stForm()); stShow(j.view); stSaved = JSON.stringify(stForm()); stMsg(`保存しました(${j.recalculated} 件を計算し直しました)`); load(); }catch(e){ stMsg(e.message, true); } b.disabled = false; };
+$("#stOut").onclick = ()=>{ if(JSON.stringify(stForm()) !== stSaved) stMsg("保存してある価格表を書き出しました(まだ保存していない変更は入っていません)"); location.href = "/api/stock/xlsx"; };
+$("#stIn").onclick = ()=> $("#stFile").click();
+$("#stFile").onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ""; if(!f) return;
+  try{ const u = new Uint8Array(await f.arrayBuffer()); let s = ""; for(let i=0;i<u.length;i+=32768) s += String.fromCharCode(...u.subarray(i,i+32768));
+    const j = await api("/api/stock/read", {data: btoa(s), cur: stForm()}); stShow(j.value);
+    stMsg(`Excel の価格表を表に入れました: 増えた ${j.added} 件・変わった ${j.changed} 件・無くなった ${j.removed} 件。まだ保存していません。よければ「保存して全案件再計算」を押してください${j.bad.length ? "\n注意: " + j.bad.slice(0,5).join(" / ") : ""}`); }catch(e){ stMsg(e.message, true); } };
+$("#stHist").onchange = async ev => { const id = ev.target.value; if(!id) return; try{ stShow(await api("/api/stock?id=" + encodeURIComponent(id))); stMsg("前の状態を呼び出しました。まだ保存していません"); }catch(e){ stMsg(e.message, true); } };
 $("#cuQ").oninput = ()=>{ cuData && cuDraw(); crData && crDraw(); };
 function cuEdit(name){
   const c = cuData.customers.find(x=>x.name===name) || {name:"", staffs:[], aliases:[]}, box = $("#cuEdit"); box.hidden = false;

@@ -282,6 +282,7 @@ def auto(rec: dict) -> list:
 
 def cost(est, rec: dict, reasons: list) -> Optional[dict]:
     """材料費(製品1個あたり)。材料ごとに 材料屋の見積(_order の順)→ 無ければ計算"""
+    from . import stock
     pr = prices(rec)
     if not pr:
         return None
@@ -290,15 +291,18 @@ def cost(est, rec: dict, reasons: list) -> Optional[dict]:
     for i, r in enumerate(pr, 1):
         p, n = r["part"], int(r["part"].get("qty") or 1)
         c = _calc(est, rec, p, reasons)
-        sup = next((s for s in _order(rec, pr, r) if r["sup"][s].get("yen") is not None), None)
+        adj = rec.get("adjust") or {}
+        st = stock.material(est, {**sub(rec, p), "process_main": None}) if p.get("shape") == "round" and not adj.get("material_source") and not adj.get("material_supplier") else None
+        off = (getattr(est, "stock", None) or {}).get("no_suppliers") and adj.get("material_source") != "quote"
+        sup = None if st or off else next((s for s in _order(rec, pr, r) if r["sup"][s].get("yen") is not None), None)
         used |= {sup} - {None}
-        y = r["sup"][sup]["yen"] if sup else (c["yen_per_piece"] * k if c.get("yen_per_piece") is not None else None)
+        y = st["yen"] if st else r["sup"][sup]["yen"] if sup else (c["yen_per_piece"] * k if c.get("yen_per_piece") is not None else None)
         if y is None:
             ok = False
         total += (y or 0) * n
         kg += (c.get("stock_kg") or 0) * n
         from .estimate import _sup_label
-        rows.append({"no": i, "name": p.get("name"), "grade": p.get("grade"), "size": size_text(p), "qty": n, "yen": None if y is None else round(y), "source": _sup_label(sup) if sup else "計算", "by": sup,
+        rows.append({"no": i, "name": p.get("name"), "grade": p.get("grade"), "size": size_text(p), "qty": n, "yen": None if y is None else round(y), "source": st["label"] if st else _sup_label(sup) if sup else "計算", "by": sup,
                      "calc": c.get("yen_per_piece"), "sup": r["sup"]})
     srcs = list(dict.fromkeys(x["source"] for x in rows))
     return {"used": sorted(used), "grade": (rec.get("material") or {}).get("grade"), "supply_code": None, "parts": rows, "yen_per_piece": round(total) if ok else None, "stock_kg": round(kg, 4),

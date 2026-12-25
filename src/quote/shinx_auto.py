@@ -294,7 +294,8 @@ def status() -> dict:
 
 def merge(h: dict) -> dict:
     """一覧の下の「自動材料見積」: 白銅の進み具合にシンクスを合わせる(数は図面の枚数。両方に入る図面は1枚と数える。2026-12-22 ユーザー指示)"""
-    s = status() if settings()["enabled"] and sx.credential_status().get("found") else None
+    from .stock import no_suppliers
+    s = status() if settings()["enabled"] and not no_suppliers() and sx.credential_status().get("found") else None
     if not s:
         return h
     ids = {k: list(dict.fromkeys(list(h.get(k) or []) + s[k])) for k in ("todo_ids", "fail_ids")}
@@ -463,7 +464,8 @@ def loop(est_fn, lock) -> None:
         print(f"[!] シンクスの番号の控えを作れませんでした(アプリの修正が必要): {type(ex).__name__}: {ex}")
     while True:
         try:
-            if not settings()["enabled"] or not settings()["delivery"] or _ST["hold"] or _ST["pause"] > time.time() or not sx.credential_status().get("found"):
+            from .stock import no_suppliers
+            if no_suppliers() or not settings()["enabled"] or not settings()["delivery"] or _ST["hold"] or _ST["pause"] > time.time() or not sx.credential_status().get("found"):
                 time.sleep(30)
                 continue
             _WAKE.wait(300 if run_one(est_fn, lock) is None else 15)

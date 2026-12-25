@@ -76,7 +76,7 @@ def kept(rec: dict) -> dict:
 
 
 def snapshot(est) -> str:
-    text = yaml.safe_dump({"rules": est.rules, "corr": est.corr or {}, "ptimes": est.ptimes or {}}, allow_unicode=True, sort_keys=True)
+    text = yaml.safe_dump({"rules": est.rules, "corr": est.corr or {}, "ptimes": est.ptimes or {}, **({"stock": est.stock} if getattr(est, "stock", None) else {})}, allow_unicode=True, sort_keys=True)
     sid = hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
     p = DIR / f"{sid}.yaml"
     if not p.exists():
@@ -107,6 +107,7 @@ def estimator(est, rec: dict):
         return corr_book.estimator(est, rec)        # 「今後の見積もりに反映」より前に解析した図面は、前の補正値(2026-12-25)
     e = copy.copy(est)
     e.rules, e.corr, e.ptimes = (copy.deepcopy(s.get(k) or {}) for k in ("rules", "corr", "ptimes"))
+    e.stock = copy.deepcopy(s.get("stock") or {})
     return e
 
 

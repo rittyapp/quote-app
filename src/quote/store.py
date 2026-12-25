@@ -603,6 +603,9 @@ PRICE_CONFIGS = ("estimate_rules.yaml", "corrections.yaml", "materials.yaml", "p
 def _price_config_mtime() -> str:
     from .paths import CONFIG
     ts = [(CONFIG / n).stat().st_mtime for n in PRICE_CONFIGS if (CONFIG / n).exists()]
+    from . import stock
+    if stock.FILE.exists():
+        ts.append(stock.FILE.stat().st_mtime)
     return datetime.fromtimestamp(max(ts)).isoformat(timespec="seconds") if ts else ""
 
 

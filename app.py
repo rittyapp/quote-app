@@ -356,6 +356,8 @@ def est() -> Estimator:
         base = _EST["val"]
     e = copy.copy(base)
     e.rules, e.corr, e.ptimes = copy.deepcopy(base.rules), copy.deepcopy(base.corr), copy.deepcopy(base.ptimes)
+    from quote import stock
+    e.stock = stock.load()
     return e
 
 
@@ -1225,6 +1227,18 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/input_pc":                 # 「自分の図面のみ」と「入力PC」の列(2026-12-25)
                 from quote import input_pc
                 return self._send(200, input_pc.view(self._pc()))
+            if u.path in ("/api/stock", "/api/stock/xlsx"):      # 旋盤・材料在庫(2026-12-25)
+                from quote import stock
+                if u.path == "/api/stock":
+                    return self._send(200, stock.past(q["id"]) if q.get("id") else stock.view())
+                blob = stock.to_xlsx(stock.load())
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f"材料価格表_{datetime.now():%y%m%d}.xlsx"))
+                self.send_header("Content-Length", str(len(blob)))
+                self.end_headers()
+                self.wfile.write(blob)
+                return
             if u.path.startswith("/api/corr/"):           # 補正値の履歴・Excel(2026-12-25)
                 return self._corr_get(u.path, q)
             if u.path.startswith(("/api/qform", "/api/quote/", "/api/customers", "/api/listx")):   # 見積書出力・見積書フォーマット・客先設定(2026-12-20)
@@ -1919,6 +1933,19 @@ class H(BaseHTTPRequestHandler):
                 return self._qsheet("POST", u, {}, b)
             if u.path.startswith("/api/corr/"):
                 return self._corr_post(u.path, b)
+            if u.path in ("/api/stock/read", "/api/stock/save"):      # 旋盤・材料在庫: Excel を画面へ / 保存して計算し直す(2026-12-25)
+                import base64
+                from quote import stock
+                try:
+                    if u.path == "/api/stock/read":
+                        return self._send(200, stock.parse(base64.b64decode(b.get("data") or ""), b.get("cur") or {}))
+                    with LOCK:
+                        stock.save(b, self._who())
+                        self._curves_reset()
+                        n = store.recalc_all(est())
+                    return self._send(200, {"ok": True, "recalculated": n, "view": stock.view()})
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
             from quote import corr_book
             kind0 = ""
             with LOCK:

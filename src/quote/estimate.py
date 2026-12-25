@@ -303,6 +303,8 @@ class Estimator:
             corr_book.prepare()
         self.corr = _load(d, "corrections.yaml")
         self.ptimes = _load(d, "process_times.yaml") or {}   # 加工工程の時間(ユーザーが補正値の画面で決める。2026-12-20)
+        from . import stock
+        self.stock = stock.load() if d == CONFIG_DIR else {}      # 在庫の丸棒の価格表・旋盤の設定(サーバーごと。2026-12-25)
         self.surface_codes = {s["code"]: s for s in self.cat.processes.get("surface_treatments", [])}
         self.heat_codes = {s["code"]: s for s in self.cat.processes.get("heat_treatments", [])}
 
@@ -647,7 +649,10 @@ class Estimator:
                 if pm0 == "cut_weld":                # 組んだ後の外形ではなく、丸い素材それぞれの体積
                     from .multi import parts, round_volume_cm3
                     vol = round_volume_cm3(rec) if parts(rec) else vol
-                add("part", "外径・端面加工", pp["turn_base"] + vol * pp["turn_per_cm3"], "LATHE" if pm != "resin" else "RESIN", mf)
+                from . import stock
+                raw = pm0 != "cut_weld" and stock.as_is(self, rec)       # 長い軸: みがき棒の外径をそのまま使う → 端面だけ(2026-12-25 ユーザー指示)
+                add("part", "外径・端面加工", pp["turn_base"] + (0 if raw else vol * pp["turn_per_cm3"]), "LATHE" if pm != "resin" else "RESIN", mf,
+                    extra={"as_is": "外径はみがき棒のまま(端面だけ)"} if raw else None)
             else:
                 faces = f.get("faces_to_machine")
                 if faces is None:
@@ -865,6 +870,9 @@ class Estimator:
         mq_all = None if mm else material_quote_price(rec)
         src = _g(rec, "adjust", "material_source")      # "calc" = 解析結果を使う(一括修正で選ぶ)。無し = 材料屋の見積があればそれ(2026-10-29)
         calc_yen = mat.get("yen_per_piece")
+        from . import stock
+        st = None if mm or src or _g(rec, "adjust", "material_supplier") else stock.material(self, rec)
+        off = bool((getattr(self, "stock", None) or {}).get("no_suppliers"))
         if src == "quote" and mq_all:              # 一覧の「白」アイコンで白銅に切り替えた(人の値より優先。人の値は消さずに残す)
             mat = {**mat, "calc_yen_per_piece": calc_yen, "yen_per_piece": mq_all["yen"], "quoted": mq_all, "source": mq_all["supplier_label"],
                    "forced": True, "human_yen": round(float(mat_ov)) if mat_ov not in (None, "") else None}
@@ -872,7 +880,9 @@ class Estimator:
                 reasons.append(f"材料({mq_all['supplier_label']}): {mq_all['delivery_note']}")
         elif mat_ov not in (None, "") and not (mm and src == "quote"):                  # 人が入れた材料費が最優先
             mat = {**mat, "calc_yen_per_piece": calc_yen, "yen_per_piece": round(float(mat_ov)), "override": True, "source": "人"}
-        elif mq_all and src != "calc":             # 材料屋の見積(【4】見積もり確定 の回答)の単価をそのまま材料費に(補正なし)
+        elif st:                                   # 在庫の丸棒(設定 → 旋盤・材料在庫。補正なし。2026-12-25 ユーザー指示)
+            mat = {**mat, "calc_yen_per_piece": calc_yen, "yen_per_piece": st["yen"], "stock": st, "source": "在庫", "stock_dims_mm": [st["dia"], st["len"]], "stock_kg": st["kg"], "stock_shape": "round"}
+        elif mq_all and src != "calc" and not (off and mq_all["supplier"] in ("hakudo", "shinx")):             # 材料屋の見積(【4】見積もり確定 の回答)の単価をそのまま材料費に(補正なし)
             mat = {**mat, "calc_yen_per_piece": calc_yen, "yen_per_piece": mq_all["yen"], "quoted": mq_all, "source": mq_all["supplier_label"]}
             if mq_all.get("delivery_note"):
                 reasons.append(f"材料({mq_all['supplier_label']}): {mq_all['delivery_note']}")
@@ -881,7 +891,7 @@ class Estimator:
         if mq_all:
             mat["quote_available"] = mq_all
         # 原価タブの「どこから反映させたものか」(2026-10-30): 白銅一括(見積もり確定)/白銅単品(材料候補のWeb見積)/ユーザー入力/解析結果
-        mat["source_label"] = ("ユーザー入力" if mat.get("override") else (mat["quoted"].get("label") or mat["source"]) if mat.get("quoted") else "解析結果")
+        mat["source_label"] = ("ユーザー入力" if mat.get("override") else (mat["quoted"].get("label") or mat["source"]) if mat.get("quoted") else mat["stock"]["label"] if mat.get("stock") else "解析結果")
         if mm and not mat.get("override"):
             mat.update(source=mm["source"], source_label=mm["source_label"])
         mat["quote_options"] = opts_all = material_quote_options(rec)
@@ -918,8 +928,8 @@ class Estimator:
         # r10.1(ユーザー 2026-10-22「原価計算がキモ。補正は原価に掛けて。板金の補正は加工工程の円に」):
         #   原価 = 材料費×材質補正 + 加工費×工程補正×全体補正×図面補正 + 外注費 / 売価 = 原価×販売係数×客先補正
         k_mach = corr["process"] * corr["global"] * corr["drawing"]
-        k_mat = 1.0 if mat.get("quoted") or (mm and not mat.get("override")) else corr["material"]      # 材料屋の見積は補正を掛けない
-        use_corr = mat_yen is not None and not mm and not mat.get("quoted") and not mat.get("override")   # 定額・最低額は解析の計算値の時だけ(人の値・見積はそのまま)
+        k_mat = 1.0 if mat.get("quoted") or mat.get("stock") or (mm and not mat.get("override")) else corr["material"]      # 材料屋の見積は補正を掛けない
+        use_corr = mat_yen is not None and not mm and not mat.get("quoted") and not mat.get("stock") and not mat.get("override")   # 定額・最低額は解析の計算値の時だけ(人の値・見積はそのまま)
         f_mat = corr["material_fixed"] if use_corr else 0.0
         m_mat = corr["material_min"] if use_corr else 0.0
         mat_corr = max((mat_yen or 0) * k_mat + f_mat, m_mat) if mat_yen is not None else 0
