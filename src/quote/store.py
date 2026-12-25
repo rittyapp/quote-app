@@ -324,7 +324,7 @@ def updated_at(rec: dict, path: Path) -> tuple[str, str]:
     cands = [(processed_at(rec, path), "取り込み"),
              (_ai_time(rec, path), "AIの読み取り"),
              (((rec.get("fact_edits") or [{}])[-1]).get("at"), "人の訂正"),
-             (((rec.get("adjust_history") or [{}])[-1]).get("at"), "人の金額調整"),
+             (((rec.get("adjust_history") or [{}])[-1]).get("at"), "人の金額調整" if ((rec.get("adjust_history") or [{}])[-1]).get("by") in (None, "", "user") else "AIの金額入力"),
              ((adj.get("decided") or {}).get("at"), "原価・売価の決定"),
              ((rec.get("actual") or {}).get("entered_at"), "実績の入力"),
              ((rec.get("ai_estimate") or {}).get("at"), "AI推定"),
@@ -336,6 +336,13 @@ def updated_at(rec: dict, path: Path) -> tuple[str, str]:
     return max(cands) if cands else ("", "")
 
 
+def _web_ats(o) -> list:
+    """白銅・シンクス・ミスミなどの Web 見積の記録(取れた物も、取れなかった物も)の時刻を全部"""
+    if isinstance(o, dict):
+        return ([o["at"][:19]] if isinstance(o.get("at"), str) else []) + [t for k, v in o.items() if k != "at" for t in _web_ats(v)]
+    return [t for v in o for t in _web_ats(v)] if isinstance(o, list) else []
+
+
 def tab_times(rec: dict, path: Path) -> dict:
     """図面詳細のタブごとの日時(2026-11-02): 解析日時 / 原価の変更日時 / 材料候補の変更日時。無い物は空"""
     ext = rec.get("extraction") or {}
@@ -345,7 +352,10 @@ def tab_times(rec: dict, path: Path) -> dict:
     for w in (rec.get("material_quote_web") or {}).values():
         mat += [str((it or {}).get("at") or "")[:19] for it in ((w or {}).get("items") or {}).values()]
     mat += [str(h.get("at") or "")[:19] for h in rec.get("adjust_history") or [] if set(h.get("fields") or []) & {"material_source", "material_supplier"}]
-    return {"analyzed_at": ana or None, "cost_at": max(cost) if cost else None, "mat_at": max([m for m in mat if m] or [""]) or None}
+    # 解析日時 = 全部終わった時刻: 図面の読み取りと、その後の白銅・シンクスなどの自動入力のうち、一番後(2026-12-25 ユーザー指示)
+    now_s = datetime.now().isoformat(timespec="seconds")
+    done = max([ana, *[t for t in _web_ats(rec.get("material_quote_web")) if t[:2] == "20" and len(t) >= 16 and t <= now_s]]) if ana else None
+    return {"analyzed_at": ana or None, "done_at": done, "cost_at": max(cost) if cost else None, "mat_at": max([m for m in mat if m] or [""]) or None}
 
 
 def newest_first(rows: list[dict]) -> list[dict]:

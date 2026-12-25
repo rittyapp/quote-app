@@ -565,7 +565,7 @@ const COLS_BASE = [
   ["加工","process"], ["熱処理/表面","surface"], ["数量","qty",1], ["材料","material_yen",1], ["白銅","hakudo_yen",1], ["白銅No","hakudo_no"], ["シンクス","shinx_yen",1], ["シンクスNo","shinx_no"], ["ミスミ","misumi_yen",1], ["加工","machining_yen",1], ["処理","outsourcing_yen",1], ["見積原価","cost",1], ["見積売価","unit_price",1],
   ["実績原価","actual_cost",1], ["実績売価","actual_sell",1], ["実績粗利率","actual_margin",1], ["図面補正","drawing_factor",1],
   // ここから下は 最初は出さない列(見出しをクリック →「表示する列」で出せる。2026-12-21 ユーザー指示)
-  ["金額","amount",1], ["見積粗利率","est_margin",1], ["解析日時","processed_at"], ["最後の更新","updated_at"], ["解析したAI","ai_by"], ["備考","remark"], ["ページID","id"],
+  ["金額","amount",1], ["見積粗利率","est_margin",1], ["解析日時","processed_at"], ["変更日時","updated_at"], ["解析したAI","ai_by"], ["備考","remark"], ["ページID","id"],
   ["戻す", "reset"]];
 let COLS = [];
 function colDefault(){                 // 最初の順。解析日時は入力日時のすぐ右(出した時に並んで見える)
@@ -665,7 +665,7 @@ function visible(){
     && (!st || (st === "DONE" ? !["TODO","SKIP"].includes(statusOf(r)) : statusOf(r)===st)) && (!cu || r.customer===cu)   // 解析済 = 解析待ち・解析不可以外(2026-11-20)
     && (idFilter ? idFilter.ids.has(r.id) : !same.has(r.id))
     && searchHit(r, tx));
-  const sk = (r,k)=> /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : /^(hakudo|shinx)_no$/.test(k) ? ((r.sup||{})[k.slice(0,-3)]||{}).web_no : r[k];
+  const sk = (r,k)=> k==="processed_at" ? doneAt(r) : k==="updated_at" ? chgAt(r) : /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : /^(hakudo|shinx)_no$/.test(k) ? ((r.sup||{})[k.slice(0,-3)]||{}).web_no : r[k];
   if(sortKey) v.sort((a,b)=>{const x=sk(a,sortKey)??"", y=sk(b,sortKey)??""; return (x>y?1:x<y?-1:0)*sortDir});
   else if(idFilter && idFilter.order) v.sort((a,b)=>(idFilter.order.get(a.id) ?? 1e9) - (idFilter.order.get(b.id) ?? 1e9));   // 類似図面は似ている順
   const chip = $("#filterChip"); if(chip) chip.textContent = idFilter && idFilter.label ? `${idFilter.label}(${v.length}件)「全て」で戻る` : "";
@@ -770,10 +770,12 @@ document.addEventListener("dblclick", async ev=>{ const m = ev.target.closest &&
   try{ await dimOk(id, true); const t = $("#toast"); toast("寸法確認を消しました "); clearTimeout(t._tm); t._tm = setTimeout(()=>t.classList.remove("show"), 6000);
     const b = document.createElement("button"); b.textContent = "元に戻す"; b.style.cssText = "margin-left:8px;pointer-events:auto"; b.onclick = async()=>{ try{ await dimOk(id, false); toast("元に戻しました"); }catch(e){ toast("戻せませんでした: " + e.message); } }; t.appendChild(b); }
   catch(e){ m.style.opacity = ""; toast("消せませんでした: " + e.message); } }, true);
-function extraCells(r){            // 最初は隠してある列(金額・見積粗利率・解析日時・最後の更新・解析したAI・備考・ページID)
+// 解析日時 = 読み取りと、その後の白銅・シンクスなどの自動入力が全部終わった時刻 / 変更日時 = 人かAIが最後に変えた時刻(取り込んだだけなら空)。2026-12-25 ユーザー指示
+const doneAt = r => isTodo(r) ? null : (r.done_at || r.analyzed_at), chgAt = r => r.updated_by === "取り込み" ? null : r.updated_at;
+function extraCells(r){            // 最初は隠してある列(金額・見積粗利率・解析日時・変更日時・解析したAI・備考・ページID)
   const em = r.unit_price && r.cost != null ? (r.unit_price - (r.decided_cost ?? r.cost)) / (r.decided_price ?? r.unit_price) : null;
-  return `<td class="num">${r.amount != null ? yen(r.amount) : ""}</td><td class="num">${pct(em)}</td><td class="date">${fmtDate(r.processed_at)}</td>`
-    + `<td class="date" title="${esc(r.updated_by||"")}">${fmtDate(r.updated_at)}</td><td class="small">${esc(r.ai_by||"")}</td><td class="name" title="${esc(r.remark||"")}">${esc(r.remark||"")}</td><td class="small muted">${esc(r.id)}</td>`;
+  return `<td class="num">${r.amount != null ? yen(r.amount) : ""}</td><td class="num">${pct(em)}</td><td class="date" title="図面の読み取りと、白銅・シンクスなどの自動入力が終わった時刻${r.analyzed_at ? " ・ 図面の読み取りは "+fmtDate(r.analyzed_at) : ""}">${fmtDate(doneAt(r))}</td>`
+    + `<td class="date" title="人かAIが最後に変えた時刻${chgAt(r) ? ": "+esc(r.updated_by||"") : "(まだ変えていません)"}">${fmtDate(chgAt(r))}</td><td class="small">${esc(r.ai_by||"")}</td><td class="name" title="${esc(r.remark||"")}">${esc(r.remark||"")}</td><td class="small muted">${esc(r.id)}</td>`;
 }
 function resetCell(r){ const any = (r.user_inputs || {}).any;
   return `<td><button class="rst" data-reset="${esc(r.id)}" ${any?"":"disabled"} title="${any?"一覧・詳細で入れた見積の調整と数量を元に戻す(実績は消しません)":"戻す入力はありません"}">戻す</button></td>`; }
@@ -928,7 +930,7 @@ function fxTab(t){ if(t === "mat") setTimeout(()=>{ const sb = document.querySel
 function fxAtShow(t){              // タブごとの日時(2026-11-02): 原価=変更日時 / 解析結果=解析日時 / 材料候補=変更日時。読取内容は入力日時
   const el = $("#fxAt"); if(!el) return; t = t || (document.querySelector("#dFacts [data-fx].on")||{}).dataset?.fx;
   const r = (typeof fCur !== "undefined" && fCur && rows.find(x=>x.id===fCur.id)) || {};
-  const m = {cost: ["変更日時", r.cost_at], ana: ["解析日時", r.analyzed_at], mat: ["変更日時", r.mat_at], ocr: ["入力日時", r.input_at||r.processed_at]}[t] || ["", ""];
+  const m = {cost: ["変更日時", r.cost_at], ana: ["解析日時", doneAt(r)], mat: ["変更日時", r.mat_at], ocr: ["入力日時", r.input_at||r.processed_at]}[t] || ["", ""];
   el.textContent = m[0] ? `${m[0]}: ${m[1] ? fmtDate(m[1]) : "なし"}` : ""; }
 document.querySelectorAll("#dFacts [data-fx]").forEach(b=>b.onclick = ()=>fxTab(b.dataset.fx));
 $("#fxUp").onclick = ()=>fxMove(-1); $("#fxDown").onclick = ()=>fxMove(1);
