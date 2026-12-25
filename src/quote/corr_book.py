@@ -455,7 +455,7 @@ def parse(blob: bytes, weight: bool = True, k0: float = WEIGHT, base: Optional[d
             cells = [str(x or "").strip() for x in r]
             if col is None:
                 if "項目" in cells and "値" in cells:
-                    col = {h: cells.index(h) for h in ("種類", "項目", "値", "図面数", "キー(消さない)") if h in cells}
+                    col = {h: cells.index(h) for h in ("種類", "項目", "値", "図面数", "標準", "キー(消さない)") if h in cells}
                 continue
             g = lambda h: r[col[h]] if h in col and col[h] < len(r) else None   # noqa: E731
             v = g("値")
@@ -477,6 +477,10 @@ def parse(blob: bytes, weight: bool = True, k0: float = WEIGHT, base: Optional[d
             if label(key)[2] == "%":
                 x = x / 100 if not (isinstance(v, float) and 0 < v < 1 and "%" not in str(v)) else x     # 0.2 と書いても 20% と読む
             now = f.get(key, default(key))
+            if now is None and not n and isinstance(g("標準"), (int, float)) and round(float(str(v).replace("%", "")), 4) == round(float(g("標準")), 4):
+                continue                            # 今も標準のままの項目に標準の値が書いてある → 変わらない
+            if now is None and n and isinstance(g("標準"), (int, float)):
+                now = g("標準") / (100 if label(key)[2] == "%" else 1)      # 標準の値から、枚数の重みで動かす
             if n and n > 0:
                 if weight and now is not None and not (key.startswith("shop") and key not in f) and x != now:
                     w = float(counts.get(key) or k0)

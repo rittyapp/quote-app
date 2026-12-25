@@ -150,3 +150,17 @@ def test_cells_that_differ_from_standard_are_coloured():
     assert rule.formula == ['AND($C5<>"",$C5<>$G5)'] and rule.dxf.fill.bgColor.rgb.endswith("F8B26A")
     row = {r[8].value: r for r in ws.iter_rows(min_row=5)}
     assert row["margin_rate"][2].value == row["margin_rate"][6].value == 20 and row["proc|mill"][2].value != row["proc|mill"][6].value
+
+
+def test_standard_written_in_the_sheet_is_no_change():
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(cb.to_xlsx(cb.current(), est=Estimator())))
+    for ws in wb:
+        for r in ws.iter_rows(min_row=5):
+            if r[2].value is None:
+                r[2].value = r[6].value
+            if r[8].value == "base|setup_lathe":
+                std, r[2].value, r[4].value = r[6].value, 2, 20
+    b = io.BytesIO(); wb.save(b)
+    ch = cb.parse(b.getvalue())["changes"]
+    assert [(c["key"], c["new"]) for c in ch] == [("base|setup_lathe", (std + 2) / 2)]      # 標準のままの行は変わらず、変えた行は標準と半々
