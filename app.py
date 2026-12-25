@@ -1361,10 +1361,10 @@ class H(BaseHTTPRequestHandler):
     def _maint_post(self, sp: str):
         from quote import access_log as al, maint
         by = al.who(self._ip())
-        if sp in ("/api/maint/key", "/api/maint/key_clear") and not self._local():      # 鍵を決める・消すのはサーバーPCの画面からだけ
+        if sp in ("/api/maint/key", "/api/maint/key_clear", "/api/maint/limit") and not self._local():      # 鍵を決める・消すのはサーバーPCの画面からだけ
             return self._send(403, {"ok": False, "error": "保守用の鍵は、サーバーPCの画面からだけ決められます"})
         try:
-            b = self._secret_body() if sp in ("/api/maint/unlock", "/api/maint/key") else {}
+            b = self._secret_body() if sp in ("/api/maint/unlock", "/api/maint/key") else self._body() if sp == "/api/maint/limit" else {}
         except ValueError as ex:
             return self._send(200, {"ok": False, "error": str(ex)})
         if sp == "/api/maint/unlock":
@@ -1373,6 +1373,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, maint.leave(getattr(self, "_dev", None), by))
         if sp == "/api/maint/key":
             return self._send(200, maint.set_key(b.get("new"), b.get("confirm"), by))
+        if sp == "/api/maint/limit":                       # 8時間で閉じる / 制限なし(2026-12-25 ユーザー指示)
+            return self._send(200, maint.set_limit(b.get("on") is True, by))
         if sp == "/api/maint/key_clear":
             return self._send(200, maint.clear_key(by))
         return self._send(404, {"ok": False, "error": "not found"})

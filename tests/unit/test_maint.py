@@ -41,16 +41,25 @@ def test_open_until_key_is_set(tok):
     assert maint.may_open(tok, "10.0.0.5") and not maint.may_open(tok, "10.0.0.9")                   # 印だけ盗んでも別の PC では開けない
     maint.leave(tok, "pc5"); assert not maint.may_open(tok, "10.0.0.5")
     maint.unlock(tok, "10.0.0.5", KEY, "pc5")
-    ac._load()["maint"]["sessions"][ac.dev_id(tok)]["until"] = "2020-01-01T00:00:00"
-    assert not maint.may_open(tok, "10.0.0.5")
+    ac._load()["maint"]["sessions"][ac.dev_id(tok)]["at"] = "2020-01-01T00:00:00"
+    assert maint.may_open(tok, "10.0.0.5")                                                           # 標準は時間の制限なし
+    assert maint.set_limit(True, "srv")["ok"] and maint.state()["limit"] and not maint.may_open(tok, "10.0.0.5")
+    maint.set_limit(False, "srv"); assert not maint.may_open(tok, "10.0.0.5")                        # 切れた印は生き返らない
+    maint.unlock(tok, "10.0.0.5", KEY, "pc5"); maint.set_limit(True, "srv"); assert maint.may_open(tok, "10.0.0.5")
+    ac._load()["maint"]["sessions"][ac.dev_id(tok)] = {"ip": "10.0.0.5", "until": "2020-01-01T00:00:00"}   # 前の版の印
+    maint.set_limit(False, "srv"); assert not maint.may_open(tok, "10.0.0.5")
+    maint.set_limit(True, "srv"); maint.set_key(KEY + "x", KEY + "x", "srv"); assert maint.state()["limit"]
     maint.clear_key("srv"); assert maint.may_open(tok, "10.0.0.5")
 
 
 def test_lock_and_revoked(tok):
     maint.set_key(KEY, KEY, "srv")
-    for _ in range(5):
+    for _ in range(9):
         maint.unlock(tok, "10.0.0.5", "nope", "pc5")
-    assert maint.unlock(tok, "10.0.0.5", KEY, "pc5").get("locked")
+    assert "locked" not in maint.unlock(tok, "10.0.0.7", "nope", "pc5")
+    for _ in range(1):
+        maint.unlock(tok, "10.0.0.5", "nope", "pc5")
+    assert maint.unlock(tok, "10.0.0.5", KEY, "pc5").get("locked") <= 60
     maint._ip_lock.clear(); maint.unlock(tok, "10.0.0.5", KEY, "pc5")
     ac.set_device(ac.dev_id(tok), False, "srv")
     assert not maint.may_open(tok, "10.0.0.5")

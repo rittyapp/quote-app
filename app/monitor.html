@@ -248,8 +248,9 @@ label{color:var(--sub);font-size:13px;display:flex;gap:6px;align-items:center}
             <input type="password" id="mk2" placeholder="もう一度" autocomplete="new-password" maxlength="128" style="width:200px">
             <button class="btn pri" id="mkSave">保存</button><button class="btn danger" id="mkClear" hidden>鍵を消す</button>
             <span id="mkMsg" style="font-weight:700;font-size:13px"></span></div>
-          <div class="s" id="mkRemote" hidden>鍵を決める・消すのは、サーバーPCの画面からだけできます。</div>
-          <div class="s" style="margin-top:6px">鍵を入れた PC は 8時間 開けます。鍵は元に戻せない形でこのサーバーにだけ残し、画面には出しません。サーバーごとに別の鍵にしてください。</div></div>
+          <label id="mkLimRow" hidden style="display:block;margin-top:10px;font-size:14px"><input type="checkbox" id="mkLim"> 8時間で閉じる<span class="muted" style="font-size:13px">(印なし = 時間の制限なし)</span></label>
+          <div class="s" id="mkRemote" hidden>鍵を決める・消す・時間の制限を変えるのは、サーバーPCの画面からだけできます。</div>
+          <div class="s" style="margin-top:6px"><span id="mkHow">鍵を入れた PC は、次からは鍵なしで開けます。</span>鍵は元に戻せない形でこのサーバーにだけ残し、画面には出しません。サーバーごとに別の鍵にしてください。</div></div>
         <div class="card" style="min-height:0"><div class="t">ほかの PC からつながらない時の確認(この PC = サーバーPC)</div>
           <div id="netChk" style="margin-top:8px">確認中…</div>
           <div id="netAsk" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--amber);border-radius:8px"></div>
@@ -641,6 +642,8 @@ function mkDraw(m){
     : m.usable === false ? "<span style='color:#f87171'>設定し直しが必要</span><span class='muted' style='font-size:13px'>(サーバーPCを替えた時など。直すまで ほかの PC からは開けません)</span>"
     : "<span style='color:var(--green)'>鍵あり</span><span class='muted' style='font-size:13px'>(鍵を入れた PC だけ開けます)</span>";
   $("#mkInfo").textContent = m.set ? `最終変更: ${(m.changed_at || "").replace("T", " ")}  ${m.changed_by || ""}` : "";
+  $("#mkLimRow").hidden = !m.set; $("#mkLim").checked = !!m.limit; $("#mkLim").disabled = !status.local;
+  $("#mkHow").textContent = m.set && m.limit ? "鍵を入れた PC は 8時間 開けます。" : "鍵を入れた PC は、次からは鍵なしで開けます(鍵を変えた時・その PC の IP アドレスが変わった時は入れ直し)。";
   $("#rmtOut").hidden = !!status.local || !m.set || !status.ok;
 }
 const mkMsg = (t, bad) => { $("#mkMsg").textContent = t || ""; $("#mkMsg").style.color = bad ? "#f87171" : "#4ade80"; };
@@ -651,6 +654,7 @@ $("#mkSave").onclick = async () => {
   try { const r = await post("/api/maint/key", {new: a, confirm: b}); mkMsg(r.ok ? "保存しました" : (r.error || "保存できませんでした"), !r.ok); if (r.ok) $("#mk1").value = $("#mk2").value = ""; } catch (e) { mkMsg("保存できませんでした", true); }
   loadAuth();
 };
+$("#mkLim").onchange = async () => { try { const r = await post("/api/maint/limit", {on: $("#mkLim").checked}); mkMsg(r.ok ? "保存しました" : (r.error || "変えられませんでした"), !r.ok); } catch (e) { mkMsg("変えられませんでした", true); } loadAuth(); };
 let mkArm = 0;
 $("#mkClear").onclick = async () => {
   if (Date.now() - mkArm > 5000) { mkArm = Date.now(); mkMsg("もう一度押すと消えます(5秒以内)。消すと、許可した PC ならだれでも開けます", true); return; }

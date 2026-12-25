@@ -25,11 +25,12 @@ button:disabled{opacity:.5;cursor:default}
   <p>このサーバーで決めた鍵を入れてください(接続のパスワードとは別の物です)。</p>
   <form id="f" autocomplete="off">
     <input type="password" id="pw" placeholder="保守用の鍵" autocomplete="off" maxlength="128" autofocus>
+    <label class="muted" style="display:block;margin:0 0 10px"><input type="checkbox" id="show" style="width:auto;margin:0 6px 0 0">入れた文字を表示する</label>
     <button id="go" type="submit">開く</button>
   </form>
   <div id="msg"></div>
   <div class="alt">
-    <p class="muted">鍵は暗号化して送ります。開けるのは 8時間 です。鍵が分からない時は、サーバーPCの常駐モニター →「接続とサーバー」で決め直してもらってください。</p>
+    <p class="muted">鍵は暗号化して送ります。一度開くと、この PC では次から鍵なしで開けます(サーバーで「8時間で閉じる」にしている時は8時間まで)。鍵が分からない時は、サーバーPCの常駐モニター →「接続とサーバー」で決め直してもらってください。</p>
     <p class="muted"><a href="/" target="_top">見積アプリへ戻る</a></p>
   </div>
 </div>
@@ -37,6 +38,7 @@ button:disabled{opacity:.5;cursor:default}
 <script>
 const $ = s => document.querySelector(s);
 const msg = (t, ok) => { $("#msg").textContent = t || ""; $("#msg").className = ok ? "ok" : "ng"; };
+$("#show").onchange = () => { $("#pw").type = $("#show").checked ? "text" : "password"; $("#pw").focus(); };
 $("#f").onsubmit = async ev => {
   ev.preventDefault();
   const key = $("#pw").value;
@@ -45,7 +47,7 @@ $("#f").onsubmit = async ev => {
   try {
     const j = await postSecret("/api/maint/unlock", {key});
     if (j.ok) { msg("開いています…", true); location.reload(); return; }
-    msg(j.error || "開けませんでした"); $("#pw").value = ""; $("#pw").focus();
+    msg(j.error || "開けませんでした"); $("#pw").focus();      // 長い鍵なので消さない(直して押し直せる)
   } catch (e) { msg("サーバーにつながりません(サーバーPCが動いているか確かめてください)"); }
   $("#go").disabled = false;
 };
