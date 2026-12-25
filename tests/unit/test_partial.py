@@ -140,3 +140,20 @@ def test_margin_in_partial_does_not_touch_the_whole(est):
     assert est.estimate(r)["margin_rate"] == 0.3 and est.estimate(r)["partial"]["full_price"] == whole
     partial.edit(est, r, "off")
     assert est.estimate(r)["unit_price"] == whole
+
+
+def test_partial_quantity_is_drawing_qty_times_count(est):
+    """部分の数量 = 図面の数量 × 図面の中で数えた個数。「含まない」で1種類だけ残した時も同じ"""
+    r = rec()
+    partial.edit(est, r, "exclude", "m1")
+    assert partial.per(r) == 2 and est.estimate(r)["qty"] == 20
+    partial.edit(est, r, "per", value="3"); assert est.estimate(r)["qty"] == 30          # 人が数えた数が先
+    r = rec(); partial.edit(est, r, "exclude", "weld")
+    assert partial.per(r) == 1 and est.estimate(r)["qty"] == 10
+
+
+def test_global_outside_margin(est):
+    r = rec(surface={"code": "NONE"}); partial.edit(est, r, "inout", "weld", "out")
+    a = est.estimate(r)["price_raw"]
+    e2 = copy.copy(est); e2.corr = {**est.corr, "margin_rate_out": 0.5}
+    assert e2.estimate(r)["price_raw"] > a

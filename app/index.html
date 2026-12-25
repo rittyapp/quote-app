@@ -335,6 +335,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <h3>補正値(1.0 = そのまま)</h3>
   <p class="small">原価 = 材料費×材質 + 加工費×全体×加工種別×図面補正 + 外注費(人が入れた時だけ) + 処理費(熱処理・表面処理) / 見積売価 = 見積原価 ÷ (1 − 粗利率) × 客先。全体・加工種別・材質は<b>原価</b>に、客先だけ<b>売価</b>に掛けます。保存すると全件を再計算します。</p>
   <div class="form"><label>売価の粗利率(%)</label><input type="number" step="1" min="0" max="90" id="cMargin" title="売価 = 見積原価 ÷ (1 − 粗利率)。20% なら 原価÷0.8">
+    <label title="外注に出す加工・外注費・処理費だけに掛ける粗利率。空 = 上と同じ">外注の粗利率(%)</label><input type="number" step="1" min="0" max="90" id="cMarginOut" placeholder="上と同じ">
     <label>全体(加工費)</label><input type="number" step="0.01" id="cGlobal"></div>
   <div class="box"><h3>客先ごと</h3><table class="corr-table" id="cCust"></table><button id="cAddCust">＋客先を追加</button></div>
   <div class="box"><h3>加工種別ごと</h3><table class="corr-table" id="cProc"></table></div>
@@ -388,6 +389,12 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" id="cuNew">客先を追加</button><button id="cuCsvGet">Excelで書き出し</button><button id="cuCsvTpl">Excelのひな形</button><button id="cuCsvPut">Excelで一括登録</button><input type="file" id="cuCsvFile" accept=".xlsx,.csv,.txt" hidden><input type="text" id="cuQ" placeholder="客先を絞り込む" style="width:180px"><span class="small" id="cuMsg"></span></div>
     <div style="overflow:auto;max-height:42vh;margin-top:6px"><table id="cuTbl"><thead><tr><th>客先</th><th>担当者</th><th>受渡期日</th><th>有効期限</th><th>フォーマット</th><th class="num">図面</th></tr></thead><tbody></tbody></table></div>
     <div id="cuEdit" class="box" hidden></div>
+    <div class="box" id="crBox"><h3>客先の決め方</h3>
+      <p class="small" style="margin:0 0 6px">図面を解析した時、どの会社名を客先に入れるかを決めます。FAXの会社と図枠の会社は両方残るので、あとで変えても解析し直しは要りません。人が入れた客先と、<span id="crSince"></span> より前に入れた図面は変えません。</p>
+      <div class="form" style="grid-template-columns:200px 1fr;align-items:center"><label for="crFirst">優先する会社名</label><select id="crFirst" style="justify-self:start"><option value="fax">FAXの会社名(標準)</option><option value="frame">図枠の会社名</option></select>
+        <label for="crOther">それが自社・仕入先だった時</label><select id="crOther" style="justify-self:start"><option value="empty">空欄にする(人が入れる)</option><option value="frame">図枠の会社名を入れる</option><option value="keep">そのまま客先に入れる</option></select></div>
+      <p class="small" style="margin:8px 0 4px">会社ごとの扱い(「自動」= 自社の名前と、取引先一覧で仕入先の印がある会社はお客様にしない)。変えるとすぐ保存します。 <span id="crMsg" role="status"></span></p>
+      <div style="overflow:auto;max-height:36vh"><table id="crTbl"><thead><tr><th>会社</th><th class="num">図面</th><th>自動の判定</th><th>扱い</th></tr></thead><tbody></tbody></table></div></div>
   </div>
   <div data-pane="setup" hidden class="setup">
   <p class="small" style="margin:0 0 8px">使い方を忘れた時は、上から順にやれば動きます(人がする事だけ書いています)。行の末尾の ✔ ✖ は、この画面を開いた時に調べた今の状態です。</p>
@@ -576,14 +583,14 @@ const COLS_BASE = [
   ["加工","process"], ["熱処理/表面","surface"], ["数量","qty",1], ["材料","material_yen",1], ["白銅","hakudo_yen",1], ["白銅No","hakudo_no"], ["シンクス","shinx_yen",1], ["シンクスNo","shinx_no"], ["ミスミ","misumi_yen",1], ["加工","machining_yen",1], ["処理","outsourcing_yen",1], ["見積原価","cost",1], ["見積売価","unit_price",1],
   ["実績原価","actual_cost",1], ["実績売価","actual_sell",1], ["実績粗利率","actual_margin",1], ["図面補正","drawing_factor",1],
   // ここから下は 最初は出さない列(見出しをクリック →「表示する列」で出せる。2026-12-21 ユーザー指示)
-  ["金額","amount",1], ["見積粗利率","est_margin",1], ["解析日時","processed_at"], ["変更日時","updated_at"], ["解析したAI","ai_by"], ["備考","remark"], ["ページID","id"],
+  ["金額","amount",1], ["見積粗利率","est_margin",1], ["解析日時","processed_at"], ["変更日時","updated_at"], ["解析したAI","ai_by"], ["備考","remark"], ["ページID","id"], ["図枠の会社","frame_co"],
   ["戻す", "reset"]];
 let COLS = [];
 function colDefault(){                 // 最初の順。解析日時は入力日時のすぐ右(出した時に並んで見える)
   const a = COLS_BASE.map(c=>c[1]).filter(k=>k!=="processed_at"); a.splice(a.indexOf("input_at") + 1, 0, "processed_at"); return a; }
 // 一覧の列(2026-12-23 ユーザー指示): 変えた列・順番はいつも自動で覚える(この PC だけ)。「見積モード」「材料モード」(画面の一番上)は、その形に戻すボタン。押す前の形にも1回戻せる
 const COL_SUP = ["hakudo_yen","hakudo_no","shinx_yen","shinx_no","misumi_yen"];       // 材料モードだけで出す列(2026-12-23 ユーザー指示。No = Web見積の番号 2026-12-24)
-const COL_OPT = [...COL_SUP, "actual_cost","actual_sell","actual_margin","drawing_factor","amount","est_margin","processed_at","updated_at","ai_by","remark","id"];       // 見積モードで隠す列(2026-12-23 ユーザー指定)
+const COL_OPT = [...COL_SUP, "actual_cost","actual_sell","actual_margin","drawing_factor","amount","est_margin","processed_at","updated_at","ai_by","remark","id","frame_co"];       // 見積モードで隠す列(2026-12-23 ユーザー指定)
 const COL_B_HIDE = ["status","contact","material_yen","machining_yen","outsourcing_yen","cost","unit_price"];   // 材料モードで隠す列(+ COL_OPT から COL_SUP を除いた物)
 const cvRead = k => { try{ const d = JSON.parse(localStorage.getItem(k) || "null"); return d && typeof d === "object" && !Array.isArray(d) ? d : null; }catch(e){ return null; } };
 const cvWrite = (k, d) => { try{ d ? localStorage.setItem(k, JSON.stringify(d)) : localStorage.removeItem(k); }catch(e){} };
@@ -595,7 +602,8 @@ if(!cvNow){                             // 前の版で変えていた列を引�
   cvWrite("listCols", cvNow); }
 try{ if(!localStorage.getItem("listCols.no")){           // 見積番号の列が増えた: 値段の列を隠している PC では、番号も隠しておく(1回だけ)
   if(Array.isArray(cvNow.hidden)){ ["hakudo","shinx"].forEach(k=>{ if(cvNow.hidden.includes(k+"_yen") && !cvNow.hidden.includes(k+"_no")) cvNow.hidden.push(k+"_no"); }); cvWrite("listCols", cvNow); }
-  localStorage.setItem("listCols.no", "1"); } }catch(e){}
+  localStorage.setItem("listCols.no", "1"); }
+  if(!localStorage.getItem("listCols.frame")){ if(Array.isArray(cvNow.hidden) && !cvNow.hidden.includes("frame_co")){ cvNow.hidden.push("frame_co"); cvWrite("listCols", cvNow); } localStorage.setItem("listCols.frame", "1"); } }catch(e){}      // 図枠の会社の列が増えた: 最初は隠しておく
 const cvData = ()=> cvNow;
 const cvSave = d => { cvNow = d; cvWrite("listCols", d); };
 function cvPreset(v){ return v === "B" ? {hidden: [...COL_OPT.filter(k=>!COL_SUP.includes(k)), ...COL_B_HIDE]} : {}; }
@@ -658,7 +666,7 @@ function searchHit(r, tx){
       const alias = {sonnet:"cs", opus:"co", claude:"c", deepseek:"ds", muse:"ms", gemini:"gm", opencode:"oc/"}[v];   // 元の名前でも探せる(略称に読み替え)
       const by = String(r.ai_by || "").toLowerCase();
       return /^(rev|手順)$/.test(m[1]) ? String(r.guide_rev || "").toLowerCase().includes(v) : by.includes(v) || (!!alias && by.split("/").some((x,i,a)=>(x + (i < a.length-1 ? "/" : "")).startsWith(alias))); }
-    return [r.drawing_no,r.part_name,r.grade,(r.pre||{}).dno,(r.pre||{}).mat,r.id,r.customer,r.category,r.process,PROC[r.process]||"",r.buy_src?"仕入図":""].join(" ").toLowerCase().includes(w);
+    return [r.drawing_no,r.part_name,r.grade,(r.pre||{}).dno,(r.pre||{}).mat,r.id,r.customer,r.frame_co,r.fax_from,r.category,r.process,PROC[r.process]||"",r.buy_src?"仕入図":""].join(" ").toLowerCase().includes(w);
   });
 }
 // 同じ名前・同じ中身の PDF が重なった時(別のサーバーのフォルダをまとめた等)は、入力日時の新しい方だけ出す(2026-12-23 ユーザー指示)
@@ -708,7 +716,7 @@ function render(){
       <td><input type="checkbox" class="sel" ${sel.has(r.id)?"checked":""} ${canSel(r)?"":"disabled"}></td>
       <td class="date" data-inat title="ダブルクリックで、入力日時が同じ分の図面を全部チェック(もう一度で外す) ・ 入力日時(アプリが見つけた時刻) ・ 最後の更新 ${esc(fmtDate(r.updated_at))} ${esc(r.updated_by||"")}${r.computed_at?" / 計算 "+esc(r.computed_at):""}">${fmtDate(r.input_at||r.processed_at)}${r.techs_at?"":(r.updated_by&&r.updated_by!=="取り込み"&&r.updated_by!=="AIの読み取り"?' <span class="edited" title="'+esc(r.updated_by)+'">✎</span>':"")}</td>
       <td data-col="status"><span class="badge ${s}">${esc(s)}</span></td>
-      <td class="name" data-col="customer" title="${esc(r.customer)}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
+      <td class="name" data-col="customer" title="${esc(r.customer||"")}${r.fax_from?"\nFAXの会社: "+esc(r.fax_from):""}${r.sent_supplier?"\n仕入先: "+esc(r.sent_supplier):""}${r.frame_co?"\n図枠の会社: "+esc(r.frame_co):""}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
       <td data-col="contact">${doc ? "" : `<input type="text" class="ed" data-f="contact" value="${esc(r.contact||"")}" placeholder="${esc(r.contact_auto||"")}" style="width:7em${!r.contact && r.contact_auto ? ";background:#f3f6ff" : ""}" title="${r.contact ? "客先の担当者(見積書の宛先に入ります。例 石田様)" : r.contact_auto ? "空欄 = この客先で最後に使った担当「"+esc(r.contact_auto)+"」が見積書に入ります。違う人なら入れてください(次からその人になります)" : "客先の担当者(見積書の宛先に入ります。例 石田様)"}">`}</td>
       <td class="name" data-col="category" title="${esc(r.category||"")}${sortKey==="category"?"(ダブルクリックでこの分類を全部チェック)":""}\n※見積書反映可能(見積書出力の「タイトル」に分類を使えます)">${esc(r.category||"")}</td>
       <td>${preDno(r)}${buySrc(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この印を消せます(図面は消えません)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${ptMark(r)}${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
@@ -786,7 +794,7 @@ const doneAt = r => isTodo(r) ? null : (r.done_at || r.analyzed_at), chgAt = r =
 function extraCells(r){            // 最初は隠してある列(金額・見積粗利率・解析日時・変更日時・解析したAI・備考・ページID)
   const em = r.unit_price && r.cost != null ? (r.unit_price - (r.decided_cost ?? r.cost)) / (r.decided_price ?? r.unit_price) : null;
   return `<td class="num">${r.amount != null ? yen(r.amount) : ""}</td><td class="num">${pct(em)}</td><td class="date" title="図面の読み取りと、白銅・シンクスなどの自動入力が終わった時刻${r.analyzed_at ? " ・ 図面の読み取りは "+fmtDate(r.analyzed_at) : ""}">${fmtDate(doneAt(r))}</td>`
-    + `<td class="date" title="人かAIが最後に変えた時刻${chgAt(r) ? ": "+esc(r.updated_by||"") : "(まだ変えていません)"}">${fmtDate(chgAt(r))}</td><td class="small">${esc(r.ai_by||"")}</td><td class="name" title="${esc(r.remark||"")}">${esc(r.remark||"")}</td><td class="small muted">${esc(r.id)}</td>`;
+    + `<td class="date" title="人かAIが最後に変えた時刻${chgAt(r) ? ": "+esc(r.updated_by||"") : "(まだ変えていません)"}">${fmtDate(chgAt(r))}</td><td class="small">${esc(r.ai_by||"")}</td><td class="name" title="${esc(r.remark||"")}">${esc(r.remark||"")}</td><td class="small muted">${esc(r.id)}</td><td class="name" data-col="frame_co" title="${esc(r.frame_co||"")}${sortKey==="frame_co"?"(ダブルクリックでこの会社を全部チェック)":""}">${esc(r.frame_co||"")}</td>`;
 }
 function resetCell(r){ const any = (r.user_inputs || {}).any;
   return `<td><button class="rst" data-reset="${esc(r.id)}" ${any?"":"disabled"} title="${any?"一覧・詳細で入れた見積の調整と数量を元に戻す(実績は消しません)":"戻す入力はありません"}">戻す</button></td>`; }
@@ -1871,7 +1879,7 @@ let corr = null;
 const PROCS = ["mill","lathe","lathe+mill","resin","grind","sheet_cut","sheet_flat","sheet_bend","sheet_weld","cut_weld","assembly","machining5","other"];
 function corrRow(k,v,kind){ return `<tr><td><input type="text" value="${esc(k)}" data-kind="${kind}" class="ck" style="width:300px"></td><td><input type="number" step="0.01" value="${v}" class="cv"></td></tr>` }
 $("#bCorr").onclick = async()=>{
-  corr = await api("/api/corrections"); $("#cGlobal").value = corr.global ?? 1; $("#cMargin").value = corr.margin_rate!=null ? Math.round(corr.margin_rate*1000)/10 : ""; $("#cNote").value = corr.note || "";
+  corr = await api("/api/corrections"); $("#cGlobal").value = corr.global ?? 1; $("#cMargin").value = corr.margin_rate!=null ? Math.round(corr.margin_rate*1000)/10 : ""; $("#cMarginOut").value = corr.margin_rate_out!=null ? Math.round(corr.margin_rate_out*1000)/10 : ""; $("#cNote").value = corr.note || "";
   $("#cCust").innerHTML = Object.entries(corr.by_customer||{}).map(([k,v])=>corrRow(k,v,"c")).join("");
   $("#cProc").innerHTML = PROCS.map(p=>`<tr><td>${PROC[p]} <span class="small">${p}</span></td><td><input type="number" step="0.01" data-p="${p}" class="cp" value="${(corr.by_process||{})[p] ?? 1}"></td></tr>`).join("");
   $("#cMat").innerHTML = Object.entries(corr.by_material||{}).map(([k,v])=>corrRow(k,v,"m")).join("");
@@ -2095,7 +2103,7 @@ $("#cSave").onclick = async()=>{
   const pick = sel => Object.fromEntries([...document.querySelectorAll(sel+" tr")].map(tr=>[tr.querySelector(".ck").value.trim(), Number(tr.querySelector(".cv").value)]).filter(([k,v])=>k && v && v!==1));
   const byp = Object.fromEntries([...document.querySelectorAll(".cp")].map(i=>[i.dataset.p, Number(i.value)]).filter(([k,v])=>v && v!==1));
   const mg = $("#cMargin").value;
-  const body = {note:$("#cNote").value, ...(mg!=="" ? {margin_rate: Number(mg)/100} : {}), global:Number($("#cGlobal").value)||1, by_customer:pick("#cCust"), by_process:byp, by_material:pick("#cMat")};
+  const body = {note:$("#cNote").value, ...(mg!=="" ? {margin_rate: Number(mg)/100} : {}), margin_rate_out: $("#cMarginOut").value!=="" ? Number($("#cMarginOut").value)/100 : null, global:Number($("#cGlobal").value)||1, by_customer:pick("#cCust"), by_process:byp, by_material:pick("#cMat")};
   try{ await api("/api/techs/config", {exe: $("#tDir").value.trim(), unit: $("#tUnit").value.trim(), remark: $("#tRemark").value.trim(), machining_to: "加工費単価", open_folder: $("#tOpen").checked}); }catch(e){ toast("自動入力の設定を保存できませんでした: " + e.message) }
   if(pt && ptDirty){ try{ await api("/api/process_times", {...ptBody(), recalc: false}); }catch(e){ toast("加工工程の時間を保存できませんでした: " + e.message); return; } }
   const j = await api("/api/corrections", body); $("#dCorr").close(); toast(`保存。${j.recalculated} 件を再計算`); load();
@@ -2925,13 +2933,24 @@ $("#qfStaffAdd").onclick = async()=>{ const n = $("#qfStaffIn").value.trim(); if
 $("#qfStaffIn").onkeydown = e=>{ if(e.key==="Enter") $("#qfStaffAdd").click(); };
 // ---- 客先設定
 let cuData = null;
-async function cuLoad(){ cuData = await api("/api/customers"); cuDraw(); }
+async function cuLoad(){ cuData = await api("/api/customers"); cuDraw(); crLoad(); }
+// ---- 客先の決め方(2026-12-25 ユーザー指示): FAXの会社 / 図枠の会社 のどちらを客先にするか、会社ごとに お客様・仕入先
+let crData = null;
+async function crLoad(){ crData = await api("/api/customers/rule"); $("#crFirst").value = crData.first; $("#crOther").value = crData.other; $("#crSince").textContent = fmtDate(crData.since); crDraw(); }
+function crDraw(){
+  const w = ($("#cuQ").value||"").toLowerCase(), J = {customer:"お客様", supplier:"仕入先", own:"自社"};
+  $("#crTbl tbody").innerHTML = crData.companies.filter(c=>!w || c.name.toLowerCase().includes(w)).slice(0, 300).map(c=>`<tr><td class="name">${esc(c.name)}</td><td class="num">${c.n}</td><td>${J[c.auto]}</td>
+    <td><select data-cr="${esc(c.name)}">${[["","自動"],["customer","お客様に入れる"],["supplier","仕入先に入れる"]].map(([v,t])=>`<option value="${v}" ${c.set===v?"selected":""}>${t}</option>`).join("")}</select></td></tr>`).join("");
+}
+async function crSave(b){ const m = $("#crMsg"); try{ await api("/api/customers/rule", b); m.textContent = "保存しました(図面には1〜2分で反映します)"; m.style.color = ""; }catch(e){ m.textContent = e.message; m.style.color = "#b42318"; crLoad(); } }
+$("#crFirst").onchange = e => crSave({first: e.target.value}); $("#crOther").onchange = e => crSave({other: e.target.value});
+$("#crTbl").addEventListener("change", e => { const n = e.target.dataset.cr; if(n == null) return; const c = crData.companies.find(x=>x.name===n); if(c) c.set = e.target.value; crSave({companies: {[n]: e.target.value}}); });
 function cuDraw(){
   const w = ($("#cuQ").value||"").toLowerCase(), fn = id=>(cuData.forms.find(f=>f.id===id)||{}).name||"";
   $("#cuTbl tbody").innerHTML = cuData.customers.filter(c=>!w || (c.name+" "+(c.aliases||[]).join(" ")).toLowerCase().includes(w)).map(c=>`<tr data-n="${esc(c.name)}" style="cursor:pointer"><td class="name">${esc(c.name)}</td><td class="name">${esc((c.staffs||[]).join("、"))}</td><td>${esc(c.delivery||"")}</td><td>${esc(c.validity||"")}</td><td>${esc(fn(c.format))}</td><td class="num">${c.count||""}</td></tr>`).join("");
   $("#cuTbl tbody").querySelectorAll("tr").forEach(tr=>tr.onclick = ()=>cuEdit(tr.dataset.n));
 }
-$("#cuQ").oninput = ()=>cuData && cuDraw();
+$("#cuQ").oninput = ()=>{ cuData && cuDraw(); crData && crDraw(); };
 function cuEdit(name){
   const c = cuData.customers.find(x=>x.name===name) || {name:"", staffs:[], aliases:[]}, box = $("#cuEdit"); box.hidden = false;
   const I = (k,l,ph)=>`<label>${l}</label><input type="text" data-c="${k}" value="${esc(c[k]||"")}" placeholder="${esc(ph||"")}">`;

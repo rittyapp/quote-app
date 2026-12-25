@@ -1,6 +1,7 @@
 """図面JSONの読み書き・一覧・再計算・移動(アプリと run.py の共通部品)。"""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -498,7 +499,7 @@ def summary(rec: dict, path: Path) -> dict:
     return {
         "id": rec["id"], "folder": path.parent.name, "same": _same_key(rec, path),
         "category": rec.get("category") if rec.get("category") is not None else (rec.get("provenance") or {}).get("case_folder"), "page_kind": rec.get("page_kind"), "quote_target": rec.get("quote_target"),
-        "customer": _canon_customer(h.get("customer"), _user_customer(rec)), "customer_raw": h.get("customer"), "contact": h.get("contact"), "contact_auto": (None if h.get("contact") else _auto_contact(_canon_customer(h.get("customer"), _user_customer(rec)))), "customer_dept": h.get("customer_dept"), "drawing_no": h.get("drawing_no"), "part_name": h.get("part_name"),
+        "customer": _canon_customer(h.get("customer"), _user_customer(rec)), "customer_raw": h.get("customer"), "frame_co": h.get("drawing_owner") or __import__("quote.customers", fromlist=["x"]).split_owner(h.get("customer"))[1], "fax_from": h.get("fax_from"), "sent_supplier": (rec.get("customer_rule") or {}).get("supplier"), "contact": h.get("contact"), "contact_auto": (None if h.get("contact") else _auto_contact(_canon_customer(h.get("customer"), _user_customer(rec)))), "customer_dept": h.get("customer_dept"), "drawing_no": h.get("drawing_no"), "part_name": h.get("part_name"),
         "buy_src": (rec.get("provenance") or {}).get("buy_src"),             # 仕入先の資料から入れた図面 = 「仕入図」の印(2026-12-24)
         "pre": _preread_view(rec) or None,                                   # 下読み(アプリの OCR)の図番・材質(2026-12-18)
         "reuse": None if (rec.get("reuse") or {}).get("mark_off") or (rec.get("reuse") or {}).get("from") == rec["id"] else rec.get("reuse") or None, "reuse_wait": (rec.get("extraction") or {}).get("reuse_wait"),     # 同じ図面の流用(2026-11-20)
@@ -976,19 +977,23 @@ def write_analyzed_index() -> int:
     recs = [(p, rec) for p, rec in load_many(iter_json("all"), cached=True) if (rec.get("extraction") or {}).get("status") not in (None, "TODO")]
     try:                                    # 客先マスタに無い客先は、ここでアプリが登録する(AIのトークンを使わない。2026-10-23)
         from . import customers
-        ctx, n_fix, n_ask = customers.context([((r.get("header") or {}).get("drawing_no"), (r.get("header") or {}).get("customer")) for _, r in recs]), 0, 0
-        for i, (p, old) in enumerate(recs):                  # 客先が自社・仕入先になっている図面(FAXの送り元の読み違い)を直す(2026-12-25)
-            if not customers.repair({**old, "header": dict(old.get("header") or {}), "quality": {}}, ctx, _user_customer(old)):
+        ctx, n_set, n_back = customers.context(), 0, 0
+        for i, (p, old) in enumerate(recs):                  # 客先の決め方(設定 → 客先)を当てはめる(2026-12-25)
+            t = {**old, **{k: copy.deepcopy(old.get(k) or {}) for k in ("header", "quality")}, "customer_fix": dict(old.get("customer_fix") or {})}
+            if not (old.get("customer_fix") and customers.undo_fix(t, _user_customer(old))) and not customers.decide(t, ctx, _user_customer(old)):
                 continue
             st, now_rec = p.stat(), load(p)
-            fx = customers.repair(now_rec, ctx, _user_customer(now_rec))
-            if fx:
+            u = _user_customer(now_rec)
+            back, put = customers.undo_fix(now_rec, u), customers.decide(now_rec, ctx, u)
+            if back or put:
                 save(p, now_rec)
                 keep_mtime(p, st)
                 recs[i] = (p, now_rec)
-                n_fix, n_ask = n_fix + bool(fx["to"]), n_ask + (not fx["to"])
-        if n_fix or n_ask:
-            print(f"客先を直しました: {n_fix} 枚(FAXの送り元が自社・仕入先だった図面)" + (f" / 表題欄を見て人が入れる図面 {n_ask} 枚" if n_ask else ""))
+                n_back, n_set = n_back + back, n_set + put
+        if n_back:
+            print(f"客先を元に戻しました: {n_back} 枚(前からある図面は変えない決まりにしたため)")
+        if n_set:
+            print(f"客先を決め方の設定に合わせました: {n_set} 枚")
         cr = customers.scan_and_register(recs)
         for p, _old in cr["fixed"]:
             st = p.stat()

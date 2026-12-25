@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 from datetime import datetime
@@ -106,10 +107,49 @@ def own_names() -> set:
     return {norm(x) for x in (full, full.split()[0] if full.split() else "") if norm(x)}
 
 
-# ---------------------------------------------------------------- 客先の決まり(2026-12-25 ユーザー指示)
-# FAXの端の会社名(送った会社)を客先として最優先にする。ただし 自社 は使わない。取引先一覧で仕入先の印がある会社 は「仕入先」として控え、客先は図面の表題欄から取る
-SINCE = "2026-12-24"             # この日から後に取り込んだ図面だけ(前の図面の客先は変えない)
+# ---------------------------------------------------------------- 客先の決め方(2026-12-25 ユーザー指示)
+# 解析AIは読んだ事実だけを書く(customer = FAX などの会社名 / fax_from = FAXの端の会社名 / drawing_owner = 図枠の会社名)。お客様・仕入先の振り分けは、設定に合わせてアプリがする。
+# 会社によって「FAXを送って来た会社がお客様」とは限らないので、設定(db/customer_rule.json。設定 → 客先)で切り替える。会社の名前が入るので配布物には入れない
+RULE_FILE = DATA / "db" / "customer_rule.json"
+RULE_DEFAULT = {"first": "fax", "other": "empty", "companies": {}}
+FIRST = {"fax": "FAXの会社名", "frame": "図枠の会社名"}
+OTHER = {"empty": "空欄にする(人が入れる)", "frame": "図枠の会社名を入れる", "keep": "そのまま客先に入れる"}
+SINCE = "2026-12-25T13:00:00"    # この時刻より後に取り込んだ図面だけ(前からある図面は、人が直しているので変えない)
 _OWNER = re.compile(r"[(（]\s*(?:図面元?|図面の持ち主|表題欄)\s*[:：]\s*(.+?)\s*[)）]\s*$")
+_ASK = "客先が分からない"
+
+
+def rule() -> dict:
+    try:
+        d = json.loads(RULE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    return {"first": d.get("first") if d.get("first") in FIRST else "fax", "other": d.get("other") if d.get("other") in OTHER else "empty",
+            "companies": {k: v for k, v in (d.get("companies") or {}).items() if v in ("customer", "supplier")}}
+
+
+def rule_save(b: dict) -> dict:
+    """設定 → 客先 からの保存。companies は変えた会社だけ({会社名: customer / supplier / ""(自動)})"""
+    with _LOCK:
+        d = rule()
+        for k, ok in (("first", FIRST), ("other", OTHER)):
+            if b.get(k) is not None:
+                if b[k] not in ok:
+                    raise ValueError("客先の決め方の値が違います")
+                d[k] = b[k]
+        for name, v in (b.get("companies") or {}).items():
+            if v not in ("", "customer", "supplier"):
+                raise ValueError("お客様・仕入先・自動 のどれかを選んでください")
+            for k in [k for k in d["companies"] if norm(k) == norm(name)]:
+                d["companies"].pop(k)
+            if v and norm(name):
+                d["companies"][name] = v
+        RULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = RULE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(RULE_FILE)
+    return d
 
 
 def _human_names() -> set:
@@ -133,60 +173,97 @@ def _supplier_names() -> set:
     return out
 
 
-def context(rows=()) -> dict:
-    """rows = (図番, 客先) の並び。図番の頭10文字が同じ図面の客先が1社だけなら、その客先を手がかりにする(3枚以上ある時だけ)"""
-    c = {"own": own_names(), "sup": _supplier_names() - _human_names(), "by_no": {}}
-    seen: dict = {}
-    for no, cust in rows:
-        k = _head(no)
-        if k and cust and not role(cust, c) and not _OWNER.search(str(cust)):
-            seen.setdefault(k, {}).setdefault(norm(cust), []).append(cust)
-    c["by_no"] = {k: next(iter(v.values()))[0] for k, v in seen.items() if len(v) == 1 and len(next(iter(v.values()))) >= 3}
-    return c
+def context() -> dict:
+    r = rule()
+    return {"own": own_names(), "sup": _supplier_names() - _human_names(), "rule": r, "set": {norm(k): v for k, v in r["companies"].items()}}
 
 
-def _head(no) -> str:
-    s = re.sub(r"[^0-9A-Z]", "", str(no or "").upper())
-    return s[:10] if len(s) >= 12 and sum(ch.isdigit() for ch in s[:10]) >= 8 else ""
+def split_owner(name) -> tuple:
+    """「A(図面: B)」→ (A, B)。前の書き方の客先から、図枠の会社を分ける"""
+    m = _OWNER.search(str(name or ""))
+    return (_OWNER.sub("", str(name)).strip() or None, m.group(1)) if m else (str(name or "").strip() or None, None)
 
 
 def role(name, ctx: dict) -> Optional[str]:
-    """own = 自社 / supplier = 仕入先 / None = 客先としてよい"""
-    n = norm(_OWNER.sub("", str(name or "")))
+    """own = 自社 / supplier = 仕入先 / None = お客様としてよい。設定で決めた会社が一番強い"""
+    n = norm(split_owner(name)[0])
     if not n:
         return None
+    if n in ctx["set"]:
+        return "supplier" if ctx["set"][n] == "supplier" else None
     if any(o and (o == n or n.startswith(o) or (len(n) >= 3 and o.startswith(n))) for o in ctx["own"]):
         return "own"
     return "supplier" if n in ctx["sup"] else None
 
 
-def repair(rec: dict, ctx: dict, user: bool = False) -> Optional[dict]:
-    """客先が 自社・仕入先 になっている図面を直す。直した時は {"from", "to", "why"}。人が入れた客先・前からある図面は変えない"""
-    h = rec.get("header") or {}
-    c = str(h.get("customer") or "").strip()
-    if not c or user or str((rec.get("provenance") or {}).get("input_at") or "")[:10] < SINCE or rec.get("page_kind") not in (None, "drawing", "assembly_drawing"):
-        return None
-    kind, m = role(c, ctx), _OWNER.search(c)
-    if not kind:
-        return None
-    new, why = None, ""
-    for v, w in ((m.group(1) if m else None, "図面の表題欄"), (h.get("drawing_owner"), "図面の表題欄"), (ctx["by_no"].get(_head(h.get("drawing_no"))), "同じ並びの図番の図面")):
-        if v and role(v, ctx) != "own":
-            new, why = canonical(str(v).strip()), w
-            break
-    who = _OWNER.sub("", c).strip()
-    h["customer"], h["fax_from"] = new, who
-    if kind == "supplier":
-        h["supplier"] = who
-    now = datetime.now().isoformat(timespec="seconds")
-    rec["customer_fix"] = {"from": c, "to": new, "why": why or "表題欄の社名が読めていない", "at": now}
-    if not new:
-        q = rec.setdefault("quality", {})
-        rs = q.setdefault("review_reasons", [])
-        t = f"客先が分からない(FAXの送り元は{'仕入先' if kind == 'supplier' else '自社'}「{who}」)。図面の表題欄を見て客先を入れてください"
-        if t not in rs:
-            rs.append(t)
-    return rec["customer_fix"]
+def _reasons(rec: dict, add: str = "") -> None:
+    q = rec.setdefault("quality", {})
+    q["review_reasons"] = [x for x in q.get("review_reasons") or [] if not str(x).startswith(_ASK)] + ([add] if add else [])
+
+
+def undo_fix(rec: dict, user: bool = False) -> bool:
+    """2026-12-25 の朝に自動で直した客先を元に戻す(ユーザー指示: 前からある図面は手で直しているので、直さなくてよい)。そのあと人が入れた客先は変えない"""
+    fx = rec.get("customer_fix")
+    if not isinstance(fx, dict) or fx.get("undone"):
+        return False
+    h = rec.setdefault("header", {})
+    if not user and h.get("customer") == fx.get("to"):
+        h["customer"] = fx.get("from")
+    if fx.get("why") == "図面の表題欄" and not h.get("drawing_owner"):
+        h["drawing_owner"] = fx.get("to")
+    h.pop("supplier", None)
+    _reasons(rec)
+    fx["undone"] = datetime.now().isoformat(timespec="seconds")
+    return True
+
+
+def decide(rec: dict, ctx: dict, user: bool = False) -> bool:
+    """設定に合わせて客先を決める。変えた時だけ True。人が入れた客先・前からある図面は変えない。
+    読んだ値は customer_rule.read に残すので、設定を変えれば解析し直さずに決め直せる"""
+    if user or str((rec.get("provenance") or {}).get("input_at") or "")[:19] < SINCE or rec.get("page_kind") not in (None, "drawing", "assembly_drawing"):
+        return False
+    h, prev = rec.get("header") or {}, rec.get("customer_rule") or {}
+    cur = h.get("customer") or None
+    raw = prev.get("read") if prev and cur == prev.get("set") else cur          # アプリが決めた値のままなら、読んだ値から決め直す
+    read, inner = split_owner(raw)
+    fax, owner = h.get("fax_from") or None, h.get("drawing_owner") or inner
+    if ctx["rule"]["first"] == "frame":
+        cands = [owner, read, fax]
+    else:
+        cands = [None if fax and norm(read) == norm(owner) else read, fax]
+    cands = [c for c in cands if c and norm(c)]
+    if not cands:
+        return False
+    new = next((c for c in cands if not role(c, ctx)), None)
+    other, kind = ctx["rule"]["other"], role(cands[0], ctx)
+    if new is None:
+        new = cands[0] if other == "keep" else owner if other == "frame" and owner and not role(owner, ctx) else None
+    new = canonical(new) if new else None
+    sup = next((c for c in (fax, read) if c and role(c, ctx) == "supplier"), None)
+    if new == cur and (not prev or prev.get("supplier") == sup):
+        return False
+    if inner and not h.get("drawing_owner"):
+        h["drawing_owner"] = inner
+    h["customer"] = new
+    rec["customer_rule"] = {"read": raw, "set": new, "at": datetime.now().isoformat(timespec="seconds"), **({"supplier": sup} if sup else {})}
+    _reasons(rec, "" if new else f"{_ASK}(送り元は{'仕入先' if kind == 'supplier' else '自社'}「{cands[0]}」)。客先を入れてください(設定 → 客先 で、この会社をお客様にもできます)")
+    return True
+
+
+def rule_view(rows) -> dict:
+    """設定 → 客先 の画面用: 今の決め方と、図面に出てきた会社ごとの お客様/仕入先 の判定。rows = 一覧の行"""
+    ctx, cnt, name = context(), {}, {}
+    for r in rows:
+        for n in {split_owner(r.get("customer_raw"))[0], r.get("fax_from")} - {None, ""}:
+            k = norm(n)
+            if k:
+                cnt[k] = cnt.get(k, 0) + 1
+                name.setdefault(k, n)
+    for n in ctx["rule"]["companies"]:
+        name[norm(n)] = n
+    auto = {**ctx, "set": {}}
+    out = [{"name": n, "n": cnt.get(k, 0), "auto": role(n, auto) or "customer", "set": ctx["set"].get(k, "")} for k, n in name.items()]
+    return {"first": ctx["rule"]["first"], "other": ctx["rule"]["other"], "companies": sorted(out, key=lambda x: (-x["n"], x["name"])), "since": SINCE}
 
 
 def scan_and_register(records) -> dict:
@@ -195,7 +272,7 @@ def scan_and_register(records) -> dict:
     want: dict = {}
     own = own_names()
     for _, rec in records:
-        c = ((rec.get("header") or {}).get("customer") or "").strip()
+        c = split_owner((rec.get("header") or {}).get("customer"))[0] or ""       # 「A(図面: B)」は A だけ登録する
         if c and not any(o and (o in norm(c) or norm(c) in o) for o in own):
             want.setdefault(c, set())
             for r in (rec.get("quality") or {}).get("review_reasons") or []:

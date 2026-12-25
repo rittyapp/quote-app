@@ -64,8 +64,17 @@ def active(est, rec: dict) -> bool:
 
 
 def per(rec: dict) -> int:
+    """1台に使う数 = 図面の中で数えた個数(材料の行の個数)。人が入れた数が先。残した材料が1種類だけの時に使う(2種類以上残した時は 1台分で数える)"""
+    P = on(rec)
+    if not P:
+        return 1
+    n = P.get("per")
+    if n in (None, ""):
+        ms, ex = mats(rec), set(P.get("exclude") or [])
+        keep = [m for m in ms if m["key"] not in ex]
+        n = keep[0].get("qty") if len(ms) > 1 and len(keep) == 1 else 1
     try:
-        return max(1, int(float(on(rec).get("per") or 1)))
+        return max(1, int(float(n or 1)))
     except (TypeError, ValueError):
         return 1
 

@@ -569,6 +569,9 @@ class H(BaseHTTPRequestHandler):
                         if m:
                             cnt[m] += 1
                     return self._send(200, {"customers": qs.customers_list(cnt), "forms": [{"id": f["id"], "name": f["name"]} for f in qs.list_forms()]})
+                if P == "/api/customers/rule":           # 客先の決め方(2026-12-25)
+                    from quote import customers
+                    return self._send(200, customers.rule_view(_rows_cached("all")))
                 if P == "/api/customers/xlsx":
                     data = qs.customers_xlsx(bool(q.get("template")))
                     self.send_response(200)
@@ -628,6 +631,11 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, res)
                 if P == "/api/customers/save":
                     return self._send(200, qs.customer_save(b.get("name"), b, b.get("rename_from")))
+                if P == "/api/customers/rule":
+                    from quote import customers
+                    customers.rule_save(b)
+                    threading.Thread(target=store.write_analyzed_index, daemon=True).start()      # 新しい決め方を当てはめる(裏で。人が入れた客先は変えない)
+                    return self._send(200, {"ok": True})
                 if P == "/api/customers/delete":
                     qs.customer_delete(b["name"])
                     return self._send(200, {"ok": True})
@@ -2011,7 +2019,7 @@ class H(BaseHTTPRequestHandler):
                     c = b
                     try:                                     # 補正の画面に無い項目(材料の定額・最低額)は消さずに残す
                         old_c = yaml.safe_load((CONFIG / "corrections.yaml").read_text(encoding="utf-8")) or {}
-                        for k in ("by_material_fixed", "by_material_min"):
+                        for k in ("by_material_fixed", "by_material_min", "margin_rate_out"):
                             if k not in c and old_c.get(k):
                                 c[k] = old_c[k]
                     except Exception:  # noqa: BLE001
