@@ -379,6 +379,13 @@ def _reason_list(x) -> list:
     return [str(x)]
 
 
+def _bars(m: dict):
+    """在庫の丸棒を使う図面: [{key: "S45C|20", dia, len(1個), qty, per_bar, bars, bar_mm, need_mm}]。使わない図面は None"""
+    from .stock import key
+    return [{"key": f"{s['grade']}|{key(s['dia'])}", **{k: s.get(k) for k in ("grade", "dia", "len", "qty", "per_bar", "bars", "bar_mm", "need_mm")}}
+            for s in ([m["stock"]] if m.get("stock") else [p["stock"] for p in m.get("parts") or [] if isinstance(p, dict) and p.get("stock")]) if s.get("grade")] or None
+
+
 def _mat_source(m: dict) -> str:
     """材料費の元。古い計算結果(source が無い)でも、使っている値から判断する(2026-10-29)"""
     if m.get("source"):
@@ -521,6 +528,7 @@ def summary(rec: dict, path: Path) -> dict:
         "mat_used": (e.get("material") or {}).get("used"), "mat_picked": (e.get("material") or {}).get("picked"),      # 材料費に使っている材料屋・自動か人か(一覧の色。2026-12-24)
         "mat_parts": [{"name": x.get("name"), "by": x.get("by"), "yen": None if x.get("yen") is None else x["yen"] * int(x.get("qty") or 1)} for x in (e.get("material") or {}).get("parts") or []] or None,      # 材料が2つ以上: どの材料がどこの値段か
         "matq_qty": __import__("quote.qty_requote", fromlist=["x"]).view(rec),      # 数量を変えた後の、材料屋の値段の数量(2026-12-24)
+        "bars": _bars(e.get("material") or {}),                               # 在庫の丸棒: 何本要るか(材料モードの右端。2026-12-25)
         "mat_calc": (e.get("material") or {}).get("calc_yen_per_piece"),       # 解析結果(計算)の材料費
         "mat_source": _mat_source(e.get("material") or {}),                   # 今の材料費の元: 人 / 白銅 / 解析
         "mat_detail": {k: (e.get("material") or {}).get(k) for k in ("grade", "supply_code", "stock_dims_mm", "stock_kg", "base_yen_per_kg", "mill_fee", "cut_fee")},

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>材料在庫</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#1d2330;--sub:#5b6474;--line:#dfe3ea;--accent:#1f5fbf;--bad:#b42318;--bad-bg:#fde8e7;--in:#fffbea}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--panel:#1c2027;--ink:#e7eaf0;--sub:#9aa3b2;--line:#2e343e;--accent:#5b9bff;--bad:#ff8b80;--bad-bg:#3a1714;--in:#26241a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 "Yu Gothic UI","Meiryo UI",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+h1{font-size:16px;margin:0 8px 0 0}
+button,select,input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button:hover{border-color:var(--accent)}
+.small{font-size:12px;color:var(--sub)}
+#wrap{padding:12px 16px 60px;overflow:auto}
+table{border-collapse:collapse;background:var(--panel);border:1px solid var(--line)}
+th,td{padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
+#t>thead th{font-size:12px;color:var(--sub);background:var(--panel);position:sticky;top:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+#t input{padding:3px 5px;background:var(--in)}
+#t input[type=number]{width:74px;text-align:right}#t input[type=date]{width:132px}#t input.memo{width:190px}
+tr.warn>td{background:var(--bad-bg)}
+.uses{background:var(--bg)}.uses table{margin:2px 0 8px 26px}
+.uses select{padding:2px 4px}
+b.need{color:var(--bad)}
+#msg{margin-left:auto}
+</style>
+</head>
+<body>
+<header><h1>材料在庫(丸棒)</h1>
+<select id="g"></select><label><input type="checkbox" id="f"> 数を入れた棒・使う図面がある棒だけ</label>
+<button id="out">Excelで書き出す</button><button id="in">Excelで入力</button><input type="file" id="file" accept=".xlsx" hidden>
+<span id="msg" class="small"></span></header>
+<div id="wrap"><p class="small" id="info"></p><table id="t"><thead></thead><tbody></tbody></table></div>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])), n = v => v == null ? "" : Number(v).toLocaleString("ja-JP");
+let D = null, open_ = new Set();
+async function api(p, b){ const r = await fetch(p, b ? {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(b)} : {}), j = await r.json(); if(!r.ok) throw new Error(j.error || r.status); return j; }
+function msg(t, bad){ $("#msg").textContent = t; $("#msg").style.color = bad ? "var(--bad)" : ""; }
+try{ $("#f").checked = localStorage.getItem("stockOnly") === "1"; }catch(e){}
+async function load(){ try{ D = await api("/api/stock/items"); }catch(e){ return msg("読み込めませんでした: " + e.message, true); }
+  const gs = [...new Set(D.rows.map(r=>r.grade))], cur = $("#g").value; $("#g").innerHTML = `<option value="">材質: すべて</option>` + gs.map(g=>`<option ${g===cur?"selected":""}>${esc(g)}</option>`).join(""); draw(); }
+const F = [["normal","通常ストック","number"],["count","今の本数","number"],["low","手配の目安","number"],["ordered","手配日","date"],["order_n","手配本数","number"],["due","入荷予定","date"],["memo","メモ","text"]];
+function draw(){
+  const rows = D.rows.filter(r=>(!$("#g").value || r.grade===$("#g").value) && (!$("#f").checked || r.uses.length || F.some(f=>r[f[0]] != null)));
+  $("#info").textContent = !D.rows.length ? "まだ棒がありません。見積アプリの 設定 →「旋盤」の材料価格表に価格を入れると、その直径がここに並びます。"
+    : `${D.top ? "" : "今はトップに出していません(設定 →「旋盤」)。"}${D.calc ? "今の本数が 0 の棒は、計算に使いません。" : "ここの数は、見積の計算には使っていません。"} 行の ▶ で、その棒を使う図面が出ます。「使う予定」にした図面の分だけ「予定」に数え、「使った」にすると今の本数から引きます。`;
+  $("#t thead").innerHTML = rows.length ? `<tr><th></th><th>材質</th><th class="num">直径</th><th class="num">定尺(mm)</th><th class="num">価格</th>${F.slice(0,2).map(f=>`<th>${f[1]}</th>`).join("")}<th class="num">予定(本)</th><th class="num">残り見込み</th>${F.slice(2).map(f=>`<th>${f[1]}</th>`).join("")}</tr>` : "";
+  const inp = (r, f)=>`<td><input type="${f[2]}" ${f[2]==="number"?'step="any" min="0"':""} class="${f[0]}" data-k="${esc(r.key)}" data-f="${f[0]}" value="${esc(r[f[0]] ?? "")}"></td>`;
+  $("#t tbody").innerHTML = rows.map(r=>`<tr class="${r.warn?"warn":""}"><td>${r.uses.length?`<button data-o="${esc(r.key)}" style="padding:1px 7px">${open_.has(r.key)?"▼":"▶"} ${r.uses.length}</button>`:""}</td><td><b>${esc(r.grade)}</b></td><td class="num"><b>φ${r.dia}</b></td><td class="num">${n(r.bar_mm)}</td><td class="num">${r.price==null?`<span class="small">価格表に無い</span>`:n(r.price)+" "+esc(r.unit)}</td>
+    ${F.slice(0,2).map(f=>inp(r,f)).join("")}<td class="num">${r.plan?n(r.plan):r.plan_mm?n(r.plan_mm)+"mm":""}</td><td class="num">${r.left==null?"":r.left<0?`<b class="need">${n(r.left)}</b>`:n(r.left)}</td>${F.slice(2).map(f=>inp(r,f)).join("")}</tr>
+    ${open_.has(r.key)?`<tr class="uses"><td colspan="14"><table><tr><th>状態</th><th>入力日</th><th>図番</th><th>品名</th><th>客先</th><th class="num">数量</th><th class="num">1個の長さ</th><th class="num">合計の長さ</th><th class="num">使う本数</th></tr>
+      ${r.uses.map(u=>`<tr><td><select data-u="${esc(u.id)}">${[["","見積だけ"],["plan","使う予定"],["used","使った"]].map(([v,l])=>`<option value="${v}" ${u.state===v?"selected":""}>${l}</option>`).join("")}</select></td><td>${esc(String(u.input_at||"").slice(0,10))}</td><td>${esc(u.drawing_no||u.id)}</td><td>${esc(u.part_name||"")}</td><td>${esc(u.customer||"")}</td><td class="num">${n(u.qty)}</td><td class="num">${n(u.len)}mm</td><td class="num">${n(u.need_mm)}mm</td><td class="num">${u.need==null?"定尺が未入力":n(u.need)}</td></tr>`).join("")}</table></td></tr>`:""}`).join(""); }
+$("#g").onchange = draw; $("#f").onchange = ()=>{ try{ localStorage.setItem("stockOnly", $("#f").checked ? "1" : "0"); }catch(e){} draw(); };
+$("#t").addEventListener("click", e=>{ const b = e.target.closest("[data-o]"); if(!b) return; const k = b.dataset.o; open_.has(k) ? open_.delete(k) : open_.add(k); draw(); });
+$("#t").addEventListener("change", async e=>{ const t = e.target;
+  try{
+    if(t.dataset.u !== undefined){ await api("/api/stock/use", {id: t.dataset.u, state: t.value}); msg("保存しました"); await load(); return; }
+    if(t.dataset.k){ await api("/api/stock/item", {key: t.dataset.k, vals: {[t.dataset.f]: t.value}}); msg("保存しました"); const r = D.rows.find(x=>x.key===t.dataset.k); r[t.dataset.f] = t.value === "" ? null : t.type === "number" ? Number(t.value) : t.value;
+      r.left = r.count == null ? null : Math.round((r.count - r.plan) * 100) / 100; r.warn = r.left != null && (r.left < 0 || (r.low != null && r.left <= r.low)) && !r.ordered;
+      const tr = t.closest("tr"); tr.classList.toggle("warn", r.warn); tr.children[8].innerHTML = r.left == null ? "" : r.left < 0 ? `<b class="need">${n(r.left)}</b>` : n(r.left); }
+  }catch(x){ msg("保存できませんでした: " + x.message, true); } });
+$("#out").onclick = ()=>{ location.href = "/api/stock/items/xlsx"; };
+$("#in").onclick = ()=> $("#file").click();
+$("#file").onchange = async ev=>{ const f = ev.target.files[0]; ev.target.value = ""; if(!f) return;
+  try{ const u = new Uint8Array(await f.arrayBuffer()); let s = ""; for(let i=0;i<u.length;i+=32768) s += String.fromCharCode(...u.subarray(i,i+32768));
+    const j = await api("/api/stock/items/import", {data: btoa(s)}); await load(); msg(`${j.saved} 件を入れました` + (j.bad.length ? "。読めなかった行: " + j.bad.slice(0,3).join(" / ") : ""), j.bad.length > 0); }catch(e){ msg(e.message, true); } };
+load();
+</script>
+</body>
+</html>

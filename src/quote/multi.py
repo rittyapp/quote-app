@@ -280,7 +280,7 @@ def auto(rec: dict) -> list:
     return sorted({next((s for s in _order(free, pr, r) if r["sup"][s].get("yen") is not None), None) for r in pr} - {None})
 
 
-def cost(est, rec: dict, reasons: list) -> Optional[dict]:
+def cost(est, rec: dict, reasons: list, qty: int = 1) -> Optional[dict]:
     """材料費(製品1個あたり)。材料ごとに 材料屋の見積(_order の順)→ 無ければ計算"""
     from . import stock
     pr = prices(rec)
@@ -292,7 +292,7 @@ def cost(est, rec: dict, reasons: list) -> Optional[dict]:
         p, n = r["part"], int(r["part"].get("qty") or 1)
         c = _calc(est, rec, p, reasons)
         adj = rec.get("adjust") or {}
-        st = stock.material(est, {**sub(rec, p), "process_main": None}) if p.get("shape") == "round" and not adj.get("material_source") and not adj.get("material_supplier") else None
+        st = stock.material(est, {**sub(rec, p), "process_main": None}, n * int(qty or 1)) if p.get("shape") == "round" and not adj.get("material_source") and not adj.get("material_supplier") else None
         off = (getattr(est, "stock", None) or {}).get("no_suppliers") and adj.get("material_source") != "quote"
         sup = None if st or off else next((s for s in _order(rec, pr, r) if r["sup"][s].get("yen") is not None), None)
         used |= {sup} - {None}
@@ -303,7 +303,7 @@ def cost(est, rec: dict, reasons: list) -> Optional[dict]:
         kg += (c.get("stock_kg") or 0) * n
         from .estimate import _sup_label
         rows.append({"no": i, "name": p.get("name"), "grade": p.get("grade"), "size": size_text(p), "qty": n, "yen": None if y is None else round(y), "source": st["label"] if st else _sup_label(sup) if sup else "計算", "by": sup,
-                     "calc": c.get("yen_per_piece"), "sup": r["sup"]})
+                     **({"stock": st} if st else {}), "calc": c.get("yen_per_piece"), "sup": r["sup"]})
     srcs = list(dict.fromkeys(x["source"] for x in rows))
     return {"used": sorted(used), "grade": (rec.get("material") or {}).get("grade"), "supply_code": None, "parts": rows, "yen_per_piece": round(total) if ok else None, "stock_kg": round(kg, 4),
             "source": srcs[0] if len(srcs) == 1 and srcs[0] != "計算" else "解析", "source_label": f"材料{len(rows)}つの合計(" + "・".join(f"{x['name']} {x['source']}" for x in rows) + ")"}

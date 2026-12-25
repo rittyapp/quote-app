@@ -118,8 +118,79 @@ def test_save_history_and_checks():
     stock.save(copy.deepcopy(V), "a")
     assert stock.load()["on"] and stock.history()[0]["n"] == 5 and stock.past(stock.history()[0]["id"])["grades"] and stock.view()["names"]
     assert stock.save({**V, "since": "new"})["since"][:4] > "2025"
-    for bad in ({"grades": [{"grade": "ナゾ合金X9"}]}, {"grades": [{"grade": "S45C"}, {"grade": "S45C"}]}, {"grades": [{"grade": "S45C", "unit": "bar"}]}, {"dia_add": "abc"}):
+    for bad in ({"grades": [{"grade": "ナゾ合金X9"}]}, {"grades": [{"grade": "S45C"}, {"grade": "S45C"}]}, {"grades": [{"grade": "S45C", "unit": "bar", "prices": {"20": 1}}]}, {"dia_add": "abc"}):
         with pytest.raises(ValueError):
             stock.clean(bad)
     with pytest.raises(ValueError):
         stock.past("../stock")
+
+
+def test_bars_waste_and_cut_minutes():
+    g = {"grade": "S45C", "unit": "m", "bar_mm": 1000, "end_mm": 100, "kerf_mm": 3, "cut_min": 2, "setup_min": 5, "prices": {"22": 1000}}
+    e = est(grades=[g])                                         # 1個 200+10+3=213mm、使える長さ 900 → 1本から4個
+    s = e.unit_price(rec(), 9)["material"]["stock"]
+    assert (s["len"], s["per_bar"], s["bars"], s["need_mm"]) == (213, 4, 3, 1917) and s["yen"] == round(1000 * .213 * 1000 / 900)
+    it = {i["name"]: i["minutes"] for i in e.unit_price(rec(), 9)["machining"]["items"]}
+    assert it["材料取りの段取り"] == 5 and it["材料の切断"] == 2
+    assert e.unit_price(rec(20, 900), 1)["material"]["source"] == "解析"                              # 定尺に入らない
+    e = est(grades=[g], by_size={"22": {"bar_mm": 2000, "cut_min": 4}})
+    s = e.unit_price(rec(), 9)["material"]["stock"]
+    assert (s["per_bar"], s["bars"], s["cut_min"]) == (8, 2, 4)
+    with pytest.raises(ValueError):
+        est(grades=[{**g, "end_mm": 1000}])
+    v = stock.clean({**V, "grades": [g], "by_size": {"22": {"bar_mm": 2000}}})
+    r = stock.parse(stock.to_xlsx(v), {})["value"]
+    assert r["grades"] == v["grades"] and r["by_size"] == v["by_size"]
+
+
+@pytest.fixture
+def items(tmp_path, monkeypatch):
+    from quote import stock_items as si
+    monkeypatch.setattr(si, "FILE", tmp_path / "items.json")
+    si._C.update(sig=None, val={})
+    return si
+
+
+def test_stock_items_count_and_undo(items):
+    stock.save({**V, "grades": [{"grade": "S45C", "unit": "m", "bar_mm": 1000, "prices": {"22": 1000, "25": 1500}}]})
+    k, b = "S45C|22", {"key": "S45C|22", "per_bar": 4, "qty": 10, "need_mm": 2100, "len": 210, "dia": 22, "grade": "S45C"}
+    items.put(k, {"normal": "5", "count": 6, "low": 3, "due": "2026/12/28"}, "a")
+    rows = [{"id": "p1", "drawing_no": "X-1", "bars": [b], "input_at": "2026-12-25"}]
+    row = lambda: next(x for x in items.view(rows)["rows"] if x["key"] == k)      # noqa: E731
+    assert (row()["plan"], row()["left"], row()["due"], row()["warn"]) == (0, 6, "2026-12-28", False)      # 見積だけの図面は数えない
+    items.use("p1", "plan", [b])
+    assert (row()["count"], row()["plan"], row()["left"]) == (6, 2.5, 3.5)
+    items.use("p1", "used", [b])
+    assert (row()["count"], row()["plan"], row()["left"]) == (3.5, 0, 3.5)
+    items.use("p1", "", None)
+    assert row()["count"] == 6
+    items.put(k, {"count": 1})
+    items.use("p1", "used", [b])                                 # 足りない時は 0 まで。戻すと元の数
+    assert row()["count"] == 0
+    assert items.empty() == [] and stock.current().get("empty") is None      # チェックが無い間は計算に効かない
+    items.flags(True, True)
+    assert items.empty() == [k] and stock.current()["empty"] == [k]
+    e = estimate.Estimator()
+    e.stock = stock.current()
+    assert e.unit_price(rec(), 1)["material"]["stock"]["dia"] == 25
+    items.use("p1", "", None)
+    assert row()["count"] == 1
+    for bad in ({"count": "abc"}, {"due": "いつか"}):
+        with pytest.raises(ValueError):
+            items.put(k, bad)
+
+
+def test_stock_items_excel(items):
+    from openpyxl import load_workbook
+    stock.save(V)
+    items.put("S45C|22", {"count": 4, "memo": "棚1"})
+    wb = load_workbook(io.BytesIO(items.to_xlsx(items.view([])["rows"])))
+    ws = wb.active
+    i = next(r for r in range(3, ws.max_row + 1) if ws.cell(r, 2).value == 22)
+    ws.cell(i, 4).value, ws.cell(i, 9).value, ws.cell(i, 6).value = 7, "-", "2026/12/30"
+    ws.cell(i + 1, 4).value = "たくさん"
+    b = io.BytesIO()
+    wb.save(b)
+    r = items.import_xlsx(b.getvalue())
+    x = items.load()["items"]["S45C|22"]
+    assert r["saved"] == 1 and len(r["bad"]) == 1 and (x["count"], x.get("memo"), x["ordered"]) == (7, None, "2026-12-30")

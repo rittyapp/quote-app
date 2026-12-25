@@ -357,7 +357,7 @@ def est() -> Estimator:
     e = copy.copy(base)
     e.rules, e.corr, e.ptimes = copy.deepcopy(base.rules), copy.deepcopy(base.corr), copy.deepcopy(base.ptimes)
     from quote import stock
-    e.stock = stock.load()
+    e.stock = stock.current()
     return e
 
 
@@ -1227,14 +1227,22 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/input_pc":                 # 「自分の図面のみ」と「入力PC」の列(2026-12-25)
                 from quote import input_pc
                 return self._send(200, input_pc.view(self._pc()))
-            if u.path in ("/api/stock", "/api/stock/xlsx"):      # 旋盤・材料在庫(2026-12-25)
-                from quote import stock
+            if u.path in ("/stock", "/stock.html"):      # 材料在庫のページ(2026-12-25)
+                return self._send(200, (ROOT / "app" / "stock.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path in ("/api/stock", "/api/stock/xlsx", "/api/stock/mode", "/api/stock/items", "/api/stock/items/xlsx"):      # 旋盤・材料在庫(2026-12-25)
+                from quote import stock, stock_items
+                if u.path == "/api/stock/mode":          # 一覧が使う: 旋盤モードか・「材料在庫」ボタンを出すか
+                    s = stock.load()
+                    return self._send(200, {"lathe": bool(s.get("lathe")), "on": bool(s.get("on")), "no_suppliers": bool(s.get("no_suppliers")), "top": bool(stock_items.load()["top"])})
+                if u.path == "/api/stock/items":
+                    return self._send(200, stock_items.view(_rows_cached("all")))
                 if u.path == "/api/stock":
                     return self._send(200, stock.past(q["id"]) if q.get("id") else stock.view())
-                blob = stock.to_xlsx(stock.load())
+                it = u.path == "/api/stock/items/xlsx"
+                blob = stock_items.to_xlsx(stock_items.view(_rows_cached("all"))["rows"]) if it else stock.to_xlsx(stock.load())
                 self.send_response(200)
                 self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f"材料価格表_{datetime.now():%y%m%d}.xlsx"))
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f"{'材料在庫' if it else '材料価格表'}_{datetime.now():%y%m%d}.xlsx"))
                 self.send_header("Content-Length", str(len(blob)))
                 self.end_headers()
                 self.wfile.write(blob)
@@ -1933,14 +1941,23 @@ class H(BaseHTTPRequestHandler):
                 return self._qsheet("POST", u, {}, b)
             if u.path.startswith("/api/corr/"):
                 return self._corr_post(u.path, b)
-            if u.path in ("/api/stock/read", "/api/stock/save"):      # 旋盤・材料在庫: Excel を画面へ / 保存して計算し直す(2026-12-25)
+            if u.path in ("/api/stock/read", "/api/stock/save", "/api/stock/item", "/api/stock/use", "/api/stock/items/import"):      # 旋盤・材料在庫: Excel を画面へ / 保存して計算し直す(2026-12-25)
                 import base64
-                from quote import stock
+                from quote import stock, stock_items
                 try:
+                    if u.path == "/api/stock/item":
+                        return self._send(200, {"item": stock_items.put(str(b.get("key") or ""), b.get("vals") or {}, self._who())})
+                    if u.path == "/api/stock/use":
+                        r = next((x for x in _rows_cached("all") if x["id"] == b.get("id")), {})
+                        return self._send(200, {"use": stock_items.use(str(b.get("id") or ""), str(b.get("state") or ""), r.get("bars"), self._who())})
+                    if u.path == "/api/stock/items/import":
+                        return self._send(200, stock_items.import_xlsx(base64.b64decode(b.get("data") or ""), self._who()))
                     if u.path == "/api/stock/read":
                         return self._send(200, stock.parse(base64.b64decode(b.get("data") or ""), b.get("cur") or {}))
                     with LOCK:
                         stock.save(b, self._who())
+                        if isinstance(b.get("flags"), dict):
+                            stock_items.flags(bool(b["flags"].get("top")), bool(b["flags"].get("calc")))
                         self._curves_reset()
                         n = store.recalc_all(est())
                     return self._send(200, {"ok": True, "recalculated": n, "view": stock.view()})

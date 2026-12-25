@@ -304,7 +304,7 @@ class Estimator:
         self.corr = _load(d, "corrections.yaml")
         self.ptimes = _load(d, "process_times.yaml") or {}   # 加工工程の時間(ユーザーが補正値の画面で決める。2026-12-20)
         from . import stock
-        self.stock = stock.load() if d == CONFIG_DIR else {}      # 在庫の丸棒の価格表・旋盤の設定(サーバーごと。2026-12-25)
+        self.stock = stock.current() if d == CONFIG_DIR else {}      # 在庫の丸棒の価格表・旋盤の設定(サーバーごと。2026-12-25)
         self.surface_codes = {s["code"]: s for s in self.cat.processes.get("surface_treatments", [])}
         self.heat_codes = {s["code"]: s for s in self.cat.processes.get("heat_treatments", [])}
 
@@ -324,7 +324,8 @@ class Estimator:
             r = st["round"].get(form) or st["round"]["ROUND_PEELED"]
             if form not in st["round"]:
                 reasons.append(f"丸物の取り代ルールが無い仕入区分 {form} → ROUND_PEELED の取り代で計算")
-            Ds = _ceil_std(D + r["dia_add"], st["round_std_mm"])
+            from . import stock
+            Ds = D if stock.as_is(self, rec) else _ceil_std(D + r["dia_add"], st["round_std_mm"])      # みがき棒のまま使う軸は同じ直径
             return "round", [Ds, L + r["len_add"]], reasons
         sizes = sorted(dims.get("finished_sizes") or [])
         blank = blank_equiv((rec.get("features") or {}).get("blank_sizes_mm"))
@@ -640,6 +641,10 @@ class Estimator:
                 n = int(h.get("count") or 1)
                 add("part", "組立後の穴あけ", n * pp["drill_each"], "ASSEMBLY", count=n, unit=pp["drill_each"])
         else:
+            from . import stock
+            for nm, st_m, ct_m, n in stock.cutting(self, rec):       # 材料表の 段取り・切断の分(2026-12-25)
+                add("lot", "材料取りの段取り", st_m, "CUT", 1.0, detail=nm)
+                add("part", "材料の切断", ct_m * n, "CUT", 1.0, detail=nm, count=n, unit=ct_m)
             is_lathe = pm in ("lathe", "lathe+mill") or (pm == "resin" and bool(dims0.get("diameter_mm")))
             add("part", "基本(材取り・測定・バリ取り)", pp["base_lathe"] if is_lathe else pp["base"], main, sf, rule="base_lathe" if is_lathe else "base")
             dims = rec.get("dimensions", {})
@@ -649,7 +654,6 @@ class Estimator:
                 if pm0 == "cut_weld":                # 組んだ後の外形ではなく、丸い素材それぞれの体積
                     from .multi import parts, round_volume_cm3
                     vol = round_volume_cm3(rec) if parts(rec) else vol
-                from . import stock
                 raw = pm0 != "cut_weld" and stock.as_is(self, rec)       # 長い軸: みがき棒の外径をそのまま使う → 端面だけ(2026-12-25 ユーザー指示)
                 add("part", "外径・端面加工", pp["turn_base"] + (0 if raw else vol * pp["turn_per_cm3"]), "LATHE" if pm != "resin" else "RESIN", mf,
                     extra={"as_is": "外径はみがき棒のまま(端面だけ)"} if raw else None)
@@ -864,14 +868,14 @@ class Estimator:
     def _unit_full(self, rec: dict, qty: int, buy: bool = True) -> dict:
         reasons: list[str] = []
         from . import multi                              # 材料が2つ以上の図面(2026-12-24): 材料費は全部の材料の合計
-        mm = multi.cost(self, rec, reasons)
+        mm = multi.cost(self, rec, reasons, qty)
         mat = mm or self.material_cost(rec, reasons)
         mat_ov = _g(rec, "adjust", "material_yen")
         mq_all = None if mm else material_quote_price(rec)
         src = _g(rec, "adjust", "material_source")      # "calc" = 解析結果を使う(一括修正で選ぶ)。無し = 材料屋の見積があればそれ(2026-10-29)
         calc_yen = mat.get("yen_per_piece")
         from . import stock
-        st = None if mm or src or _g(rec, "adjust", "material_supplier") else stock.material(self, rec)
+        st = None if mm or src or _g(rec, "adjust", "material_supplier") else stock.material(self, rec, qty)
         off = bool((getattr(self, "stock", None) or {}).get("no_suppliers"))
         if src == "quote" and mq_all:              # 一覧の「白」アイコンで白銅に切り替えた(人の値より優先。人の値は消さずに残す)
             mat = {**mat, "calc_yen_per_piece": calc_yen, "yen_per_piece": mq_all["yen"], "quoted": mq_all, "source": mq_all["supplier_label"],
