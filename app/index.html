@@ -31,7 +31,13 @@ h1{font-size:16px;margin:0 12px 0 0;font-weight:700;letter-spacing:.02em}
 button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;cursor:pointer}
 button:hover{border-color:var(--accent)}
 button:active:not(:disabled){transform:translateY(1px);filter:brightness(.92)}
-#bigView[hidden],#matOv[hidden]{display:none!important}
+#bigView[hidden],#matOv[hidden],#bigSharp[hidden],#bigRect[hidden]{display:none!important}
+#bigView{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;cursor:zoom-out}
+#bigView.boxing{cursor:crosshair}
+#bigImg{max-width:100vw;max-height:100vh;object-fit:contain;background:#fff;transform-origin:0 0} #bigSharp{position:absolute;background:#fff}
+#bigRect{position:absolute;border:2px solid #1f5fbf;background:rgba(31,95,191,.15);pointer-events:none}
+#bigMsg{position:absolute;top:12px;left:12px;padding:6px 12px;border-radius:6px;background:rgba(20,23,28,.82);color:#fff;font-size:13px;pointer-events:none}
+#bigBack{position:absolute;top:10px;right:14px;padding:9px 18px;border:2px solid #fff;border-radius:8px;background:#1f5fbf;color:#fff;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 button[hidden]{display:none!important}
 /* テックス見積入力のボタンは、このPCが登録済み(古くない)と確かめられた時だけ出す。それ以外はどの処理が出そうとしても出さない(2026-12-19 ユーザー指示) */
 body:not(.techs-ok) #bTechs, #bTechsAny{display:none!important}
@@ -475,7 +481,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 <dialog id="dFacts" class="wide"><div class="in">
   <h2 style="display:flex;align-items:center;gap:8px">図面詳細 <span class="small" id="fTitle"></span><span style="margin-left:auto"></span><button id="fxUp" title="一覧の1つ上の図面へ(今の並び順)">▲ 上へ</button><button id="fxDown" title="一覧の1つ下の図面へ(今の並び順)">▼ 下へ</button><button class="fx-close">閉じる</button></h2>
   <div class="fxTop">          <!-- 図面詳細 B案(2026-10-24): 左に図面、右をタブで切り替え -->
-  <div><img id="fImg" title="クリックで画面いっぱいに大きく表示(もう一度クリックで戻る)。ダブルクリックで原本(PDF)を開く" style="cursor:zoom-in;width:100%;border:1px solid var(--line);border-radius:4px;background:#fff" alt="図面"></div>
+  <div><img id="fImg" title="クリックで画面いっぱいに大きく表示(長押しして囲むと、そこを拡大)。ダブルクリックで原本(PDF)を開く" style="cursor:zoom-in;width:100%;border:1px solid var(--line);border-radius:4px;background:#fff" alt="図面"></div>
     <div class="fxR">
       <div class="fxTabs"><button data-fx="cost" class="on">原価</button><button data-fx="ana">解析結果</button><button data-fx="ocr">読取内容</button><button data-fx="mat">材料候補</button><span id="fxAt" class="small muted" style="margin-left:auto;align-self:center;padding-right:4px"></span></div>
       <div data-fxp="cost ana">
@@ -525,8 +531,9 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   <div class="row"><span id="qtMsg" class="small" style="color:#b42318;font-weight:700;margin-right:auto"></span><button id="qtCancel">やめる</button><button class="primary" id="qtOk">出力(ダウンロード)</button></div></div></dialog>
 <dialog id="dQprev" class="wide"><div class="in"><h2 id="qpTitle">プレビュー</h2><div class="small" id="qpHelp" hidden>黄色の所をクリック = そこには入れない(外す)。黄色でない所をクリック = そこに入れる項目を選ぶ(移動 = 外してから入れる)。</div><div id="qpBody" style="overflow:auto;max-height:70vh;border:1px solid #ccc;background:#eee"></div><div class="row"><button id="qpClose">閉じる</button></div></div></dialog>
 <div class="toast" id="toast"></div>
-<div id="bigView" hidden title="クリックで戻る" style="position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.85);cursor:zoom-out;display:flex;align-items:center;justify-content:center">
-  <img id="bigImg" alt="図面" style="max-width:100vw;max-height:100vh;object-fit:contain;background:#fff"><span id="bigMsg" class="small" style="position:absolute;top:8px;left:12px;color:#fff">読み込み中…(もう一度クリックで戻る)</span></div>
+<div id="bigView" hidden>
+  <img id="bigImg" alt="図面" draggable="false"><img id="bigSharp" alt="" draggable="false" hidden><div id="bigRect" hidden></div>
+  <span id="bigMsg"></span><button id="bigBack" type="button">自動見積に戻る</button></div>
 
 <script>
 // 二度押しの防止(2026-10-23): ボタンの onclick を包み、処理が終わるまで(最低0.6秒)そのボタンを「処理中」にして次の押下を無視する
@@ -851,24 +858,53 @@ function listStateRestore(){
   if(st.sortKey){ sortKey = st.sortKey; sortDir = st.sortDir || 1; }
 }
 function setView(m){ viewMode = m; try{ localStorage.setItem("quote.view", m); }catch(e){} render(); }
-function openBig(src){            // 図面を同じ画面でいっぱいに出す。もう一度クリック(または Esc)で戻る
+// 図面の全体表示(2026-12-25 ユーザー指示): 長押し(またはドラッグ)で囲む → そこを拡大 → クリックで全体表示 → もう一度クリックで閉じる。「自動見積に戻る」は一回で閉じる
+const big = {src: "", zoom: false, box: null, tm: 0, skip: 0, n: 0};
+const bigTip = () => { $("#bigMsg").textContent = big.zoom ? "クリックで全体表示に戻る" : "長押しして囲むと、そこを拡大 ・ クリックで閉じる"; };
+function openBig(src){
   const v = $("#bigView"), im = $("#bigImg"), host = document.querySelector("dialog[open]") || document.body;
   if(v.parentNode !== host) host.appendChild(v);           // 開いているダイアログの上に出す
-  $("#bigMsg").textContent = "読み込み中…(クリックで戻る)"; im.onload = ()=>{ $("#bigMsg").textContent = "クリックで戻る"; };
-  im.src = src; v.hidden = false;
+  big.src = src; bigFit(); $("#bigMsg").textContent = "読み込み中…"; im.onload = bigTip; im.onerror = ()=>{ $("#bigMsg").textContent = "図面を読み込めませんでした"; };
+  im.src = src; v.hidden = false; if(im.complete && im.naturalWidth) bigTip();
 }
-document.addEventListener("click", ev=>{ const v = $("#bigView"); if(!v.hidden && v.contains(ev.target)){ v.hidden = true; window._bigClosedAt = Date.now(); ev.stopPropagation(); } }, true);
+function bigFit(){ big.zoom = false; big.n++; bigBoxEnd(); $("#bigImg").style.transform = ""; $("#bigSharp").hidden = true; $("#bigSharp").removeAttribute("src"); $("#bigView").classList.remove("zoomed"); bigTip(); }
+function bigClose(){ bigFit(); $("#bigView").hidden = true; }
+function bigBoxEnd(){ clearTimeout(big.tm); big.box = null; $("#bigRect").hidden = true; $("#bigView").classList.remove("boxing"); }
+function bigStep(){ if(big.zoom){ bigFit(); big.zoomEnd = Date.now(); } else { bigClose(); window._bigClosedAt = Date.now(); } }      // クリック・Esc: 拡大 → 全体 → 閉じる
+function bigZoom(b){                  // b = 囲んだ範囲(画面の座標)
+  const im = $("#bigImg"), r = im.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const x0 = Math.max(b.x0, r.left), y0 = Math.max(b.y0, r.top), x1 = Math.min(b.x1, r.right), y1 = Math.min(b.y1, r.bottom); if(x1 - x0 < 8 || y1 - y0 < 8) return;
+  const s = Math.min(W / (x1-x0), H / (y1-y0), 40), tx = W/2 - r.left - ((x0+x1)/2 - r.left)*s, ty = H/2 - r.top - ((y0+y1)/2 - r.top)*s;
+  im.style.transform = `translate(${tx}px,${ty}px) scale(${s})`; big.zoom = true; $("#bigView").classList.add("zoomed"); bigTip();
+  if(!big.src.startsWith("/hires/")) return;               // 見えている所を原本から描き直して、くっきりさせる
+  const L = r.left + tx, T = r.top + ty, w = r.width*s, h = r.height*s, f = [Math.max(0,-L/w), Math.max(0,-T/h), Math.min(1,(W-L)/w), Math.min(1,(H-T)/h)], n = ++big.n, sh = $("#bigSharp");
+  sh.onload = ()=>{ if(n !== big.n || !big.zoom) return; Object.assign(sh.style, {left: L+f[0]*w+"px", top: T+f[1]*h+"px", width: (f[2]-f[0])*w+"px", height: (f[3]-f[1])*h+"px"}); sh.hidden = false; };
+  sh.src = "/clip/" + big.src.slice(7) + "?r=" + f.map(x=>x.toFixed(5)).join(","); }
+{ const v = $("#bigView"), rc = $("#bigRect");
+  const start = ()=>{ const b = big.box; if(b && !b.on){ b.on = true; v.classList.add("boxing"); rc.hidden = false; draw(); } };
+  const draw = ()=>{ const b = big.box; Object.assign(rc.style, {left: Math.min(b.ax,b.bx)+"px", top: Math.min(b.ay,b.by)+"px", width: Math.abs(b.bx-b.ax)+"px", height: Math.abs(b.by-b.ay)+"px"}); };
+  v.addEventListener("pointerdown", ev=>{ if(ev.button || big.zoom || ev.target.closest("#bigBack") || !$("#bigImg").naturalWidth) return;
+    ev.preventDefault(); try{ v.setPointerCapture(ev.pointerId); }catch(e){} bigBoxEnd(); big.box = {ax: ev.clientX, ay: ev.clientY, bx: ev.clientX, by: ev.clientY, on: false}; big.tm = setTimeout(start, 350); });
+  v.addEventListener("pointermove", ev=>{ const b = big.box; if(!b) return; b.bx = ev.clientX; b.by = ev.clientY; if(!b.on && Math.hypot(b.bx-b.ax, b.by-b.ay) > 8) start(); if(b.on) draw(); });
+  v.addEventListener("pointerup", ()=>{ const b = big.box; bigBoxEnd(); if(!b || !b.on) return; big.skip = Date.now();      // 囲んだ後の「クリック」では閉じない
+    const q = {x0: Math.min(b.ax,b.bx), y0: Math.min(b.ay,b.by), x1: Math.max(b.ax,b.bx), y1: Math.max(b.ay,b.by)}; if(q.x1-q.x0 > 12 && q.y1-q.y0 > 12) bigZoom(q); });
+  v.addEventListener("pointercancel", bigBoxEnd); v.addEventListener("dragstart", ev=>ev.preventDefault()); v.addEventListener("contextmenu", bigBoxEnd);
+  addEventListener("resize", ()=>{ if(!v.hidden) bigFit(); }); }
+document.addEventListener("click", ev=>{ const v = $("#bigView"); if(v.hidden || !v.contains(ev.target)) return; ev.stopPropagation(); ev.preventDefault();
+  if(ev.target.closest("#bigBack")){ window._bigClosedAt = 0; big.zoomEnd = Date.now(); return bigClose(); }
+  if(Date.now() - big.skip < 400) return; bigStep(); }, true);
 // 図面をダブルクリック → 原本(PDF)を Windows の既定のアプリで開く(他のPCのブラウザからはブラウザで開く)。2026-10-29
 document.addEventListener("dblclick", async ev=>{
   const onImg = ev.target.closest && ev.target.closest("#fImg,#bigView");
+  if(Date.now() - (big.zoomEnd||0) < 800){ ev.preventDefault(); ev.stopPropagation(); return; }      // 拡大から戻る途中の続けてのクリックでは、原本を開かない
   if(!onImg && !(Date.now() - (window._bigClosedAt||0) < 800)) return;
   if(!window._fImgId) return;
-  ev.preventDefault(); ev.stopPropagation(); $("#bigView").hidden = true;
+  ev.preventDefault(); ev.stopPropagation(); bigClose();
   try{ const j = await api("/api/open_original", {id: window._fImgId});
     if(j.url) window.open(j.url, "_blank"); else toast(`原本を開きました: ${j.opened}`);
   }catch(e){ alert("原本を開けませんでした: " + e.message) }
 }, true);
-document.addEventListener("keydown", ev=>{ const v = $("#bigView"); if(ev.key==="Escape" && !v.hidden){ v.hidden = true; ev.preventDefault(); ev.stopPropagation(); } }, true);
+document.addEventListener("keydown", ev=>{ const v = $("#bigView"); if(ev.key==="Escape" && !v.hidden){ bigStep(); ev.preventDefault(); ev.stopPropagation(); } }, true);
 // ---- 一括修正(2026-10-23)
 let uiCfg = null;
 async function getUi(){ uiCfg = await api("/api/ui"); return uiCfg; }

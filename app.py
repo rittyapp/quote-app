@@ -181,6 +181,16 @@ def _page_png(pdf: bytes, page: int, width: int = 0, long_side: int = 0, kind: s
     return pp.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("png")
 
 
+def _page_clip(pdf: bytes, r: tuple, long_side: int = 2600, kind: str = "pdf") -> bytes:
+    """1ページ目の一部だけを、原本から大きく描く(r = 左・上・右・下の割合 0〜1)。小さい文字用"""
+    import fitz  # PyMuPDF
+    pp = fitz.open(stream=pdf, filetype=kind)[0]
+    b = pp.rect
+    clip = fitz.Rect(b.x0 + b.width * r[0], b.y0 + b.height * r[1], b.x0 + b.width * r[2], b.y0 + b.height * r[3])
+    zoom = min(long_side / max(clip.width, clip.height), 40)
+    return pp.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip).tobytes("png")
+
+
 def _inside(base: Path, rel: str) -> Optional[Path]:
     """base の中のファイルの場所(外へ出る書き方は None)。NAS へ聞かずに文字だけで確かめる"""
     parts = [x for x in re.split(r"[\\/]+", rel) if x not in ("", ".")]
@@ -649,6 +659,28 @@ class H(BaseHTTPRequestHandler):
             out.append({**h, "items": items})
         return out
 
+    def _clip(self, rel: str, r: str):
+        """/clip/<work|done|archive>/<フォルダ>/<ページID>.png?r=左,上,右,下 → 全体表示で囲んだ所だけを原本から描く(2026-12-25)。控えは残さない"""
+        scope, _, rest = urllib.parse.unquote(rel).partition("/")
+        base = {"work": WORK, "done": DONE, "archive": ARCHIVE}.get(scope)
+        try:
+            v = tuple(min(max(float(x), 0.0), 1.0) for x in r.split(","))
+            ok = len(v) == 4 and v[2] - v[0] > 0.002 and v[3] - v[1] > 0.002
+        except ValueError:
+            ok = False
+        p = _inside(base, rest) if base else None
+        if not ok or p is None:
+            return self._send(404, {"error": "not found"})
+        for b in [base] + ([DONE if base == WORK else WORK] if base in (WORK, DONE) else []):          # 【2】⇔【3】へ移った時は、もう一方
+            for suf in (".pdf", ".png"):
+                try:
+                    return self._send(200, _page_clip((b / p.relative_to(base)).with_suffix(suf).read_bytes(), v, kind=suf[1:]), "image/png")
+                except ConnectionError:
+                    raise
+                except Exception:  # noqa: BLE001  無い・描けない時は次の候補(画面は、もとの画像を拡大したまま)
+                    continue
+        return self._send(404, {"error": "not found"})
+
     def _thumb(self, rel: str, size: int = 360, sub: str = "thumbs"):
         """/thumb/<work|done>/<フォルダ>/<ページID>.png → 幅約360pxの縮小画像。元のページPDFから作る(PNGが重いため)。"""
         scope, _, rest = urllib.parse.unquote(rel).partition("/")
@@ -734,7 +766,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         from quote import access_log
         access_log.touch(self.client_address[0], self.path)
-        if self.path.startswith(("/work/", "/done/", "/hires/", "/thumb/", "/api/facts", "/api/record?")):
+        if self.path.startswith(("/work/", "/done/", "/hires/", "/clip/", "/thumb/", "/api/facts", "/api/record?")):
             _RUN["last_req"] = time.time()            # 人が図面を見ている(控えの下準備は待つ)
         try:
             u = urllib.parse.urlparse(self.path)
@@ -1211,6 +1243,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, _co.load())
             if u.path.startswith("/hires/"):        # 図面詳細で図面をクリック → 画面いっぱいに出す高解像度(長い辺 4000px。PDFから作って再利用)
                 return self._thumb(u.path[7:], 4000, "hires")
+            if u.path.startswith("/clip/"):         # 全体表示で囲んだ所の部分拡大(2026-12-25)
+                return self._clip(u.path[6:], q.get("r") or "")
             if u.path.startswith("/thumb/"):        # タイル表示用の小さい図面画像(.cache/thumbs に作って再利用)
                 return self._thumb(u.path[7:])
             if u.path.startswith("/work/"):
