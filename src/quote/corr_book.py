@@ -43,6 +43,30 @@ _eras: dict = {"sig": 0, "val": []}
 
 
 # ───────── 今の値 ─────────
+LAST_SHIPPED = "e537818378db"        # 補正値を配布物に入れていた最後の版(2026-12-25)
+
+
+def prepare() -> None:
+    """config/corrections.yaml はサーバーごとの値なので、配布物に入れない(2026-12-25)。無い時だけ作る:
+    前から使っているサーバー = 前の版に入っていた値をそのまま引き継ぐ / 新しいサーバー = 標準値(全部 1.0・粗利率20%)"""
+    with _LOCK:
+        if CORR.exists():
+            return
+        text, how = "", "標準値"
+        if (DATA / "db" / "解析済み索引.tsv").exists():
+            try:
+                from . import updater
+                text = updater._show(LAST_SHIPPED, "config/corrections.yaml").decode("utf-8")
+            except Exception:  # noqa: BLE001
+                text = ""
+            how = "前の版の値"
+            if "margin_rate" not in text:
+                text, how = "", "標準値"
+                print("前の補正値を引き継げませんでした。標準値(1.0)で計算します。設定 → 補正値 の履歴か「初期値に戻す」で確かめてください")
+        _write(CORR, text or CORR_HEAD + yaml.safe_dump({**first()["corr"], "updated": datetime.now().date().isoformat()}, allow_unicode=True, sort_keys=False))
+        print(f"補正値のファイルを作りました({how})")
+
+
 def _yaml(p) -> dict:
     try:
         d = yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -326,7 +350,7 @@ def _is_company(key: str) -> bool:
 def to_xlsx(data: dict, names: bool = True, est=None, grades=(), variants=(), notes: Optional[dict] = None) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    f, cnt = flat(data), (data.get("corr") or {}).get("counts") or {}
+    f, f0, cnt = flat(data), flat(first()), (data.get("corr") or {}).get("counts") or {}
     T = (getattr(est, "rules", None) or {}).get("time") or {}
     base = {k: v for s in ("per_lot", "per_part") for k, v in (T.get(s) or {}).items() if isinstance(v, (int, float)) and not k.endswith(("_ratio", "_ratio_max"))}
     keys1 = [*ONE, *[f"proc|{p}" for p in PROC]]
@@ -337,19 +361,22 @@ def to_xlsx(data: dict, names: bool = True, est=None, grades=(), variants=(), no
         keys1 += [f"shopfix|{s}", f"shopk|{s}"]
     keys2 = [f"sc|{k}" for k in SC] + [f"base|{k}" for k in sorted({*base, *[k[5:] for k in f if k.startswith("base|")]}, key=lambda k: (rule_category(k), k))]
     keys2 += [f"var|{k}" for k in dict.fromkeys([*[k[4:] for k in f if k.startswith("var|")], *variants])]
+    from openpyxl.formatting.rule import FormulaRule
     wb = Workbook()
     ft, hf, yel, gray = Font(name="Meiryo UI", size=10), Font(name="Meiryo UI", size=10, bold=True, color="FFFFFF"), PatternFill("solid", fgColor="FFF7D6"), Font(name="Meiryo UI", size=9, color="888888")
+    org = PatternFill("solid", fgColor="F8B26A")
     line = Border(bottom=Side(style="thin", color="DDDDDD"))
 
     def sheet(ws, title, keys):
         ws.title = title
         ws.append([f"{title}: 黄色の「値」を書き換えて、設定 → 補正値 →「Excelで入力」。空欄の行は変えません(標準に戻す時は「標準」の値を書く)"])
         ws.append(["「図面数」= その値を何枚の図面から出したか。書くと、今の値と枚数の重みで混ぜます(少ない枚数で大きく動かさないため)。空欄なら書いた値がそのまま入ります"])
+        ws.append(["オレンジ色の「値」= 標準と違う値(書き換えると色も変わります)"])
         ws.append(HEAD)
         for k in keys:
             g, n, u = label(k)
             v = f.get(k)
-            std = base.get(k[5:]) if k.startswith("base|") else default(k)
+            std = base.get(k[5:]) if k.startswith("base|") else f0.get(k, default(k))
             nm, kk = n, k
             if _is_company(k) and not names:
                 nm = _code(n)
@@ -359,21 +386,23 @@ def to_xlsx(data: dict, names: bool = True, est=None, grades=(), variants=(), no
         for r in ws.iter_rows():
             for c in r:
                 c.font = ft
-        for r in (1, 2):
+        ws.cell(3, 1).fill = org
+        for r in (1, 2, 3):
             ws.cell(r, 1).alignment = Alignment(wrap_text=True, vertical="top")
             ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=8)
-            ws.row_dimensions[r].height = 32
-        for c in ws[3]:
+            ws.row_dimensions[r].height = 32 if r < 3 else 20
+        for c in ws[4]:
             c.font, c.fill = hf, PatternFill("solid", fgColor="2F5FD0")
-        for r in ws.iter_rows(min_row=4):
+        for r in ws.iter_rows(min_row=5):
             for c in r:
                 c.border = line
             r[2].fill = r[4].fill = yel
             r[8].font = gray
         for col, w in zip("ABCDEFGHI", (22, 44, 12, 8, 10, 14, 10, 40, 30)):
             ws.column_dimensions[col].width = w
-        ws.freeze_panes = "C4"
-        ws.auto_filter.ref = f"A3:I{ws.max_row}"
+        ws.freeze_panes = "C5"
+        ws.auto_filter.ref = f"A4:I{ws.max_row}"
+        ws.conditional_formatting.add(f"C5:C{max(ws.max_row, 5)}", FormulaRule(formula=['AND($C5<>"",$C5<>$G5)'], fill=PatternFill("solid", bgColor="F8B26A"), font=Font(bold=True)))
     sheet(wb.active, "補正値", keys1)
     sheet(wb.create_sheet(), "加工の時間", keys2)
     b = io.BytesIO()

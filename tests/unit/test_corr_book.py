@@ -61,7 +61,7 @@ def _edit(blob, vals):
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(blob))
     for ws in wb:
-        for r in ws.iter_rows(min_row=4):
+        for r in ws.iter_rows(min_row=5):
             k = r[8].value
             r[2].value = r[4].value = None
             if k in vals:
@@ -129,3 +129,24 @@ def test_shop_is_only_a_reference():
     partial.edit(e, r, "shop", "けずり工業")
     c = e.estimate(r)
     assert c["subcontract"]["yen_per_piece"] == s["yen"] == c["cost_per_piece"]
+
+
+def test_new_server_starts_from_standard_and_old_server_keeps_its_values(tmp_path, monkeypatch):
+    from quote import updater
+    monkeypatch.setattr(cb, "DATA", tmp_path)
+    cb.prepare(); assert cb.current() == cb.clean(START)                                   # ある物は変えない
+    cb.CORR.unlink(); cb.prepare()
+    assert cb.changes(cb.first(), cb.current()) == [] and cb.current()["corr"] == {"margin_rate": .2, "global": 1}
+    (tmp_path / "db").mkdir(); (tmp_path / "db" / "解析済み索引.tsv").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(updater, "_show", lambda rev, f: b"margin_rate: 0.3\nby_process: {mill: 0.7}\n" if f == "config/corrections.yaml" else b"")
+    cb.CORR.unlink(); cb.prepare()
+    assert cb.current()["corr"] == {"margin_rate": .3, "by_process": {"mill": .7}}
+
+
+def test_cells_that_differ_from_standard_are_coloured():
+    from openpyxl import load_workbook
+    ws = load_workbook(io.BytesIO(cb.to_xlsx(cb.current()))).worksheets[0]
+    rule = [r for rg in ws.conditional_formatting for r in rg.rules][0]
+    assert rule.formula == ['AND($C5<>"",$C5<>$G5)'] and rule.dxf.fill.bgColor.rgb.endswith("F8B26A")
+    row = {r[8].value: r for r in ws.iter_rows(min_row=5)}
+    assert row["margin_rate"][2].value == row["margin_rate"][6].value == 20 and row["proc|mill"][2].value != row["proc|mill"][6].value

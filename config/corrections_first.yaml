@@ -1,15 +1,5 @@
-# 補正値の「初期値に戻す」の値(アプリを入れた時の値)。ここは書き換えない
+# 補正値の標準値(全部 1.0 = 補正なし・粗利率20%)。新しいサーバーの最初の値と、設定 → 補正値 →「初期値に戻す」で使う。ここは書き換えない
+# サーバーごとの補正値は config/corrections.yaml(配布物には入れない)
 note: ''
 margin_rate: 0.2
 global: 1
-by_customer: {}
-by_process:
-  mill: 0.86
-  sheet_bend: 0.77
-by_material:
-  A2017: 0.658
-updated: '2026-10-30'
-by_material_fixed:
-  A2017: 137
-by_material_min:
-  A2017: 180

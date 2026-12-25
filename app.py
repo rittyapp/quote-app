@@ -2771,6 +2771,16 @@ class _Server(ThreadingHTTPServer):
 _RUN: dict = {}
 
 
+def _corr_ensure() -> None:
+    """起動した時の補正値を履歴に残しておく(まだ無い時・ファイルを直接直した時だけ増える。2026-12-25)"""
+    try:
+        from quote import corr_book
+        est()                                      # 補正値のファイルが無ければ、ここで作られる
+        corr_book.ensure()
+    except Exception as ex:  # noqa: BLE001
+        print(f"補正値の履歴を残せませんでした: {type(ex).__name__}: {ex}")
+
+
 def main(open_browser: bool = True) -> None:
     """起動。フォルダを移した後に古いアプリが残っていても、別のポートで今のフォルダのアプリを開く。
     NAS(\\サーバー\共有\…)に置いても動く(場所はすべてこのファイルの位置から決める)。"""
@@ -2836,6 +2846,7 @@ def main(open_browser: bool = True) -> None:
     print(f"見積アプリ起動: {url}  " + ("(タスクトレイに常駐。終了はトレイの「見」アイコンを右クリック →「終了」)" if tray_mode else "(終了は Ctrl+C か この窓を閉じる)"))
     server_info.start(port, lan)
     from quote import page_index as _pi
+    threading.Thread(target=_corr_ensure, daemon=True).start()
     threading.Thread(target=_image_cache_loop, daemon=True).start()
     threading.Thread(target=_review_loop, daemon=True).start()
     _pi.start()                                      # 図面の控え(一覧をすぐ出す。NAS は変わった所だけ見る。2026-12-22)

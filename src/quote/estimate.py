@@ -298,6 +298,9 @@ class Estimator:
         self.dir = d
         self.cat = Catalog(d)
         self.rules = _load(d, "estimate_rules.yaml")
+        if d == CONFIG_DIR and not (d / "corrections.yaml").exists():      # サーバーごとの値。無ければ作る(2026-12-25)
+            from . import corr_book
+            corr_book.prepare()
         self.corr = _load(d, "corrections.yaml")
         self.ptimes = _load(d, "process_times.yaml") or {}   # 加工工程の時間(ユーザーが補正値の画面で決める。2026-12-20)
         self.surface_codes = {s["code"]: s for s in self.cat.processes.get("surface_treatments", [])}
