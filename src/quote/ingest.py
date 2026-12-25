@@ -96,6 +96,11 @@ def _digest_of(folder: Path, name: str):
     return sha256(o) if o.is_file() else None
 
 
+def store_find(rec_id: str):
+    from . import store
+    return store.find(rec_id)
+
+
 SAME: list = []            # 今回の取り込みで「もう入っている」と分かって登録しなかった図面(画面に知らせる)
 
 
@@ -151,8 +156,19 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
     from .server_id import sid
     pc = pc or input_pc.who(src)                 # どの PC から入れたか(2026-12-25)
     digest = sha256(src)
-    base = stem or src.stem
-    have = _already(base, src.name, digest, work) if move else None
+    base, need, woke = stem or src.stem, None, []
+    if move and work == WORK:                    # 同じ中身の図面が前にある → 保存も解析もしない(2026-12-25 ユーザー指示。reentry.py)
+        from . import reentry
+        with PDF, fitz.open(str(src)) as d0:
+            n0 = len(d0)
+        need, woke = reentry.take(src.name, digest, n0, case, pc, BATCH_AT)
+        if not need:
+            at = next((i for i in reentry._IX["d"].get((digest, 1)) or [] if (store_find(i) is not None)), None)
+            input_pc.forget_wait(src)
+            if not reentry.drop_source(src, digest, at and at.rsplit("_p", 1)[0]):
+                _keep_original(src)
+            return woke
+    have = _already(base, src.name, digest, work) if move and need is None else None
     if have:
         SAME.append(src.name)
         input_pc.put(have, pc, src)              # 同じ図面を別の人も入れた → その人の「自分の図面のみ」にも出す
@@ -169,7 +185,7 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
         pass
     dest = work / stem
     orig = dest / "_original" / src.name
-    if orig.exists() and sha256(orig) == digest:
+    if orig.exists() and sha256(orig) == digest and not need:
         # 取り込み済み。【1】側の重複PDFは消さずに残す(削除権限が無い環境もあるため)
         return sorted(dest.glob(f"{stem}_p*.json"))
     orig.parent.mkdir(parents=True, exist_ok=True)
@@ -177,11 +193,11 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
         shutil.move(str(src), orig)
     else:
         shutil.copy2(src, orig)
-    out = []
+    out, had = [], False
     with PDF:
         doc = fitz.open(orig)
         n_pages = len(doc)
-    for i in range(1, n_pages + 1):
+    for i in need or range(1, n_pages + 1):
         pid = f"{stem}_p{i:03d}"
         with PDF:                                    # 1ページずつ順番待ち(多いページの時も、間に一覧の画像などを通す)
             page = doc[i - 1]
@@ -199,7 +215,9 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
         if nchar:
             (dest / f"{pid}.txt").write_text(text, encoding="utf-8")
         jp = dest / f"{pid}.json"
-        if not jp.exists():
+        if jp.exists():                              # 記録だけ残っていた図面 → 無くなっていた図面のファイルを作り直した。読んだ値はそのまま使う
+            had = True
+        else:
             sk = skeleton(stem, i, src.name, digest, tags, nchar)
             sk["provenance"].update(base_name=base, server_id=sid(), **({"input_pc": pc} if pc else {}))      # 番号を付ける前の名前(同じ図面が重なったかを見る)
             if case:
@@ -209,10 +227,16 @@ def ingest_pdf(src: Path, work: Path = WORK, move: bool = True, dpi: int = 150, 
         out.append(jp)
     with PDF:
         doc.close()
-    input_pc.put(stem, pc, src)
+    if had and need:
+        input_pc.forget_wait(src)
+        input_pc.again(stem, pc, None, BATCH_AT)
+    else:
+        input_pc.put(stem, pc, src)
     from . import page_index
     page_index.touch(dest)
-    return out
+    if move and work == WORK:
+        reentry.added(digest, out, need)
+    return out + woke
 
 
 JUNK = {"thumbs.db", "desktop.ini", ".ds_store"}
@@ -242,6 +266,8 @@ def ingest_all(inbox: Path = INBOX, work: Path = WORK, move: bool = True, skip=f
     global BATCH_AT
     BATCH_AT = datetime.now().isoformat(timespec="seconds")
     SAME.clear()
+    from . import reentry
+    reentry.AGAIN.clear()
     try:
         made = _ingest_all(inbox, work, move, skip)
     finally:

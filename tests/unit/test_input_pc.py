@@ -34,14 +34,14 @@ def test_pc_follows_pdf_zip_and_second_person(tmp_path):
     ip.waiting(box / "z.zip", ip.key("10.0.0.9", True))
     pdf(box / "direct.pdf", "C")                                              # フォルダに直接置いた物
     made = ingest.ingest_all(box, work)
-    m = ip.view("x")["map"]
+    m = {k: [x[0] for x in v] for k, v in ip.view("x")["map"].items()}
     got = {json.loads(j.read_text(encoding="utf-8"))["source"]["pdf"]: (m.get(j.stem.rsplit("_p", 1)[0]), json.loads(j.read_text(encoding="utf-8"))["provenance"].get("input_pc")) for j in made}
     assert got == {"a.pdf": (["PC-A"], "PC-A"), "b.pdf": (["SRV(このPC)"], "SRV(このPC)"), "direct.pdf": (None, None)}
     assert not [k for k in ip._load()["wait"] if k.endswith(".pdf")]
     ip.waiting(pdf(box / "a.pdf"), "PC-B")
     (box / "a.pdf").write_bytes(next(work.glob("a_*/_original/a.pdf")).read_bytes())      # 同じ中身を別の人も入れた
     assert not ingest.ingest_all(box, work)
-    assert ip.view("x")["map"][next(d.name for d in work.iterdir() if d.name.startswith("a_"))] == ["PC-A", "PC-B"]
+    assert [x[0] for x in ip.view("x")["map"][next(d.name for d in work.iterdir() if d.name.startswith("a_"))]] == ["PC-A", "PC-B"]
 
 
 def test_name_is_looked_up_when_shown():
@@ -58,4 +58,4 @@ def test_fill_from_log_once(tmp_path):
                                                           ln(ip="10.0.0.5", pc="PC-A", detail="old.pdf", at="2026-12-24T18:24:24")]), encoding="utf-8")
     stems = {"x-1_7399": "2026-12-24T18:25:00", "y_7399": "2026-12-24T18:25:00", "old_7399": "2026-11-01T09:00:00", "x-12_7399": "2026-12-24T18:25:00"}
     assert ip.fill_from_log(stems, lambda a: a == "10.0.0.1") == 2
-    assert ip.view("")["map"] == {"x-1_7399": ["PC-A"], "y_7399": ["SRV(このPC)"]} and ip.fill_from_log(stems, lambda a: False) == 0
+    assert ip.view("")["map"] == {"x-1_7399": [["PC-A", "2026-12-24T18:25:00"]], "y_7399": [["SRV(このPC)", "2026-12-24T18:25:00"]]} and ip.fill_from_log(stems, lambda a: False) == 0

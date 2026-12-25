@@ -684,8 +684,14 @@ function searchHit(r, tx){
 }
 // 同じ名前・同じ中身の PDF が重なった時(別のサーバーのフォルダをまとめた等)は、入力日時の新しい方だけ出す(2026-12-23 ユーザー指示)
 // どの PC から入れたか(2026-12-25 ユーザー指示)。残っているのは PC名。名前は常駐モニターの「使っている人」を今の値で引く
-let ipc = {me: "", names: {}, map: {}}, othersN = 0;
-const pcsOf = r => [...new Set([...(ipc.map[String(r.id).replace(/_p\d+$/, "")] || []), ...(r.input_pc ? [r.input_pc] : [])])];
+let ipc = {me: "", names: {}, map: {}, shelf: {}, off: {}}, othersN = 0;
+const ipcStem = r => String(r.id).replace(/_p\d+$/, ""), ipcAll = r => ipc.map[ipcStem(r)] || [];      // [[PC, 時刻]]。2つ以上 = 同じ図面がまた入った(保存は1つ)
+const pcsOf = r => [...new Set([...ipcAll(r).map(x=>x[0]), r.input_pc].filter(Boolean))];
+const isMe = k => !!k && (k === ipc.me || pcUser(k) === pcUser(ipc.me));
+const shelfOf = r => { const s = (ipc.shelf||{})[r.id]; return s && s.who.some(isMe) ? s.as : ""; };      // ほかの人がまた入れたが、この人は片付けた図面
+function inAt(r){ const a = ipcAll(r), own = r.input_at || r.processed_at || ""; if(a.length < 2) return own;      // 入力日時 = 最後に入れた時刻(「自分の図面のみ」の時は、自分が最後に入れた時刻)
+  const t = a.map((x,i)=>[x[0], i ? x[1] || "" : own]), m = $("#fMine").checked ? t.filter(x=>isMe(x[0])) : []; return (m.length ? m : t).reduce((p,x)=>x[1] > p ? x[1] : p, ""); }
+const dupTip = r => ipcAll(r).map((x,i)=>`${i+1}回目 ${fmtDate((i ? x[1] : r.input_at || x[1]) || "")} ${x[0] ? pcUser(x[0]) : "入力PCの記録なし"}`).join("\n");
 const pcUser = k => ipc.names[k] || k;
 const pcName = r => { const a = [...new Set(pcsOf(r).map(pcUser))]; return a.length ? a.join("・") : "記録なし"; };
 const isMine = r => { const a = pcsOf(r); return !a.length || !ipc.me || a.some(k=>k === ipc.me || pcUser(k) === pcUser(ipc.me)); };
@@ -701,14 +707,16 @@ function sameHide(list){
 function visible(){
   const mine = $("#fMine").checked && !idFilter, own = mine ? rows.filter(isMine) : rows, same = sameHide(own); othersN = rows.length - own.length;      // 類似図面・取れず などの絞り込みは、全員の図面から
   const st=$("#fStatus").value, cu=$("#fCust").value, tx=$("#fText").value.trim().toLowerCase();
-  const nonT = r => r.quote_target === false || !["drawing","assembly_drawing",null,undefined].includes(r.page_kind);      // 見積の対象ではないページ(書類など)は「解析不可」にだけ出す(2026-12-25)
-  let v = own.filter(r => (st === "SKIP" || idFilter || r.scope === "archive" || !nonT(r))
+  const nonT = r => r.quote_target === false || shelfOf(r) === "SKIP" || !["drawing","assembly_drawing",null,undefined].includes(r.page_kind);      // 見積の対象ではないページ(書類など)は「解析不可」にだけ出す(2026-12-25)
+  const arc = $("#fScope").value === "archive";
+  let v = own.filter(r => (idFilter || (shelfOf(r) === "archive") === (arc && r.scope !== "archive")) && (st === "SKIP" || idFilter || arc || r.scope === "archive" || !nonT(r))
     && (!st || (st === "DONE" ? !["TODO","SKIP"].includes(statusOf(r)) : statusOf(r)===st || st === "SKIP" && nonT(r))) && (!cu || r.customer===cu)   // 解析済 = 解析待ち・解析不可以外(2026-11-20)
     && (idFilter ? idFilter.ids.has(r.id) : !same.has(r.id))
     && searchHit(r, tx));
-  const sk = (r,k)=> k==="input_pc" ? pcName(r) : k==="processed_at" ? doneAt(r) : k==="updated_at" ? chgAt(r) : /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : /^(hakudo|shinx)_no$/.test(k) ? ((r.sup||{})[k.slice(0,-3)]||{}).web_no : r[k];
+  const sk = (r,k)=> k==="input_pc" ? pcName(r) : k==="input_at" ? inAt(r) : k==="processed_at" ? doneAt(r) : k==="updated_at" ? chgAt(r) : /^(hakudo|shinx|misumi)_yen$/.test(k) ? ((r.sup||{})[k.slice(0,-4)]||{}).yen : /^(hakudo|shinx)_no$/.test(k) ? ((r.sup||{})[k.slice(0,-3)]||{}).web_no : r[k];
   if(sortKey) v.sort((a,b)=>{const x=sk(a,sortKey)??"", y=sk(b,sortKey)??""; return (x>y?1:x<y?-1:0)*sortDir});
   else if(idFilter && idFilter.order) v.sort((a,b)=>(idFilter.order.get(a.id) ?? 1e9) - (idFilter.order.get(b.id) ?? 1e9));   // 類似図面は似ている順
+  else newestFirst(v);
   const chip = $("#filterChip"); if(chip) chip.textContent = idFilter && idFilter.label ? `${idFilter.label}(${v.length}件)「全て」で戻る` : "";
   return v;
 }
@@ -736,12 +744,12 @@ function render(){
     const s = statusOf(r), doc = !["drawing","assembly_drawing"].includes(r.page_kind) && r.page_kind;
     return `<tr data-id="${esc(r.id)}" class="${r.id===active?'active':''} ${doc?'doc':''}">
       <td><input type="checkbox" class="sel" ${sel.has(r.id)?"checked":""} ${canSel(r)?"":"disabled"}></td>
-      <td class="date" data-inat title="ダブルクリックで、入力日時が同じ分の図面を全部チェック(もう一度で外す) ・ 入力日時(アプリが見つけた時刻) ・ 最後の更新 ${esc(fmtDate(r.updated_at))} ${esc(r.updated_by||"")}${r.computed_at?" / 計算 "+esc(r.computed_at):""}">${fmtDate(r.input_at||r.processed_at)}${r.techs_at?"":(r.updated_by&&r.updated_by!=="取り込み"&&r.updated_by!=="AIの読み取り"?' <span class="edited" title="'+esc(r.updated_by)+'">✎</span>':"")}</td>
+      <td class="date" data-inat title="ダブルクリックで、入力日時が同じ分の図面を全部チェック(もう一度で外す) ・ 入力日時(アプリが見つけた時刻) ・ 最後の更新 ${esc(fmtDate(r.updated_at))} ${esc(r.updated_by||"")}${r.computed_at?" / 計算 "+esc(r.computed_at):""}">${fmtDate(inAt(r))}${r.techs_at?"":(r.updated_by&&r.updated_by!=="取り込み"&&r.updated_by!=="AIの読み取り"?' <span class="edited" title="'+esc(r.updated_by)+'">✎</span>':"")}</td>
       <td data-col="status"><span class="badge ${s}">${esc(s)}</span></td>
       <td class="name" data-col="customer" title="${esc(r.customer||"")}${r.fax_from?"\nFAXの会社: "+esc(r.fax_from):""}${r.sent_supplier?"\n仕入先: "+esc(r.sent_supplier):""}${r.frame_co?"\n図枠の会社: "+esc(r.frame_co):""}${sortKey==="customer"?"(ダブルクリックでこの客先を全部チェック)":""}">${esc(r.customer || (doc ? r.page_kind : "(未記入)"))}</td>
       <td data-col="contact">${doc ? "" : `<input type="text" class="ed" data-f="contact" value="${esc(r.contact||"")}" placeholder="${esc(r.contact_auto||"")}" style="width:7em${!r.contact && r.contact_auto ? ";background:#f3f6ff" : ""}" title="${r.contact ? "客先の担当者(見積書の宛先に入ります。例 石田様)" : r.contact_auto ? "空欄 = この客先で最後に使った担当「"+esc(r.contact_auto)+"」が見積書に入ります。違う人なら入れてください(次からその人になります)" : "客先の担当者(見積書の宛先に入ります。例 石田様)"}">`}</td>
       <td class="name" data-col="category" title="${esc(r.category||"")}${sortKey==="category"?"(ダブルクリックでこの分類を全部チェック)":""}\n※見積書反映可能(見積書出力の「タイトル」に分類を使えます)">${esc(r.category||"")}</td>
-      <td>${preDno(r)}${buySrc(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この印を消せます(図面は消えません)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${ptMark(r)}${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
+      <td>${preDno(r)}${buySrc(r)}${sameOf.has(r.id)?`<span class="qd" style="cursor:pointer;background:#e5e7eb;color:#374151" data-same="${esc(r.id)}" title="同じ名前・同じ中身のPDFがほかに${sameOf.get(r.id).length-1}件あります。新しい方だけ出しています。押すと全部出します">同${sameOf.get(r.id).length}</span>`:""}${ipcAll(r).length>1&&!(ipc.off||{})[ipcStem(r)]?`<span class="qd" style="cursor:pointer;background:#fee2e2;color:#991b1b" data-dup="${esc(r.id)}" title="同じ図面が ${ipcAll(r).length} 回入りました(保存は1つだけ。30日以内なので前の結果を出しています)&#10;${esc(dupTip(r))}&#10;ダブルクリックで、この印を消せます(図面は消えません)">重複</span>`:""}${r.reuse?`<span class="qd" style="cursor:pointer;${r.reuse.dup?"background:#fee2e2;color:#991b1b":"background:#e0f2fe;color:#075985"}" data-reuse="${esc(r.reuse.from)}"${r.reuse.dup?` data-dup="${esc(r.id)}"`:""} title="${r.reuse.dup?"ダブルクリックで、この印を消せます(図面は消えません)。&#10;":""}${r.reuse.dup?"同じ日に同じ分類で全く同じPDFが入りました(重複)。解析せず":"前回と同じ図面"}(${esc(r.reuse.kind)})の値をコピー: ${esc(r.reuse.from)} ${esc((r.reuse.from_at||"").slice(0,10))}・価格は${esc(r.reuse.price)}。押すと元の図面を開きます。違っていたら図面詳細の「再解析」">${r.reuse.dup?"重複":"流用"}</span>`:""}${r.reuse_wait?`<span class="qd" title="同じ図面 ${esc(r.reuse_wait)} の解析が終わったら流用します(解析AIには回しません)">流用待ち</span>`:""}${r.priority&&r.extraction==="TODO"?`<span class="pr" title="優先 ${esc(r.priority)}">優先</span>`:""}${r.quoted?`<span class="qd" title="見積書: ${esc((r.quotes||[]).map(q=>q.quote_no).join(", "))}">見積済</span>`:""}${matIcons(r)}${pencil(r)}</td><td class="name" title="${esc(r.part_name)}">${ptMark(r)}${esc(r.part_name)}</td><td>${r.grade ? esc(r.grade) : preMat(r)}</td>
       <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}${splitMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
       ${listCells(r)}</tr>`}).join("");
   if(COLS.some((c,i)=>c !== COLS_BASE[i])) $("#tbl tbody").querySelectorAll("tr").forEach(colArrange);     // PC ごとの列の順にする
@@ -862,7 +870,7 @@ function renderTiles(v){
         <div class="tname" title="${esc(r.part_name||"")}">${idFilter && idFilter.score && idFilter.score.get(r.id) != null ? `<span class="qd" title="元の図面との似ている度合い">類似 ${idFilter.score.get(r.id)}%</span>` : ""}${ptMark(r)}${esc(r.part_name||"")}</div>
         <div class="tcust" title="${esc(r.customer||"")}">${esc(r.customer||"")}</div>
         <div class="trow"><span class="small">${r.grade || !(r.pre||{}).mat ? esc([r.grade, r.size].filter(Boolean).join(" ・ ")) : preMat(r)}${dimMark(r)}</span></div>
-        <div class="trow"><span class="small" title="入力日時">${fmtDate(r.input_at||r.processed_at).slice(0,10)}${r.qty?" ・ "+r.qty+"個":""}${$("#fMine").checked?"":` ・ <span title="入力PC">${esc(pcName(r))}</span>`}</span>${r.decided_price!=null
+        <div class="trow"><span class="small" title="入力日時">${fmtDate(inAt(r)).slice(0,10)}${r.qty?" ・ "+r.qty+"個":""}${$("#fMine").checked?"":` ・ <span title="入力PC">${esc(pcName(r))}</span>`}</span>${r.decided_price!=null
           ? `<span class="tprice tdec" title="人が決めた見積売価(計算 ${yen(r.unit_price)})">見積 ${yen(r.decided_price)}</span>` : `<span class="tprice" ${r.loss?'style="color:#b42318" title="原価割れ '+yen(r.loss)+'"':'title="見積売価(計算)"'}>見積 ${yen(r.unit_price)}</span>`}</div>
         <div class="tsub"><span>見積原価 ${r.decided_cost!=null?`<b class="tdec">${yen(r.decided_cost)}</b>`:yen(r.cost)}${r.has_adjust?" ✎":""}</span>${r.ai_buy_price&&!r.actual_cost?`<span style="color:#7a4ec2">AI想定 ${yen(r.ai_buy_price)}</span>`:""}</div>
         ${r.actual_cost||r.actual_sell?`<div class="tsub" style="color:#1e7a46"><span>実績 原価 ${yen(r.actual_cost)} / 売価 ${yen(r.actual_sell)}</span><span>${r.actual_margin!=null?"粗利 "+pct(r.actual_margin):""}</span></div>`:""}
@@ -954,7 +962,7 @@ const STATUS_LABEL = {TODO:"TODO(再解析に戻す)", SKIP:"SKIP(見積しな�
 // 選んだ図面の状態から、できる操作を決める(ユーザー合意 2026-10-30: 混ざっていたら選べない)
 const selRows_ = rs => rs;
 function allowedStatus(rs, all){
-  const kind = r => r.scope==="archive" ? "A" : (isTodo(r) ? "T" : ((r.status==="SKIP" || r.quote_target===false) ? (r.extraction==="SKIP" ? "S" : "X") : "N"));   // S=一度も解析していないSKIP / X=解析済みのSKIP
+  const kind = r => r.scope==="archive" || shelfOf(r)==="archive" ? "A" : (isTodo(r) ? "T" : ((r.status==="SKIP" || r.quote_target===false) ? (r.extraction==="SKIP" ? "S" : "X") : "N"));   // S=一度も解析していないSKIP / X=解析済みのSKIP
   const ks = new Set(rs.map(kind));
   if(ks.has("A")) return ks.size===1 ? ["RESTORE"] : [];               // archive からは「戻す」だけ
   if(ks.has("T")){ const undo = ks.size===1 && rs.every(r=>r.can_undo_todo);          // TODO からは SKIP だけ(間違って TODOにした解析済みは「解析済みに戻す」も)
@@ -995,7 +1003,7 @@ $("#bkOk").onclick = async()=>{
   try{ const go = "quantity" in patch ? await qtyAsk(ids, patch.quantity) : ()=>{};
     const j = await api("/api/bulk", {ids, patch, status, comment:$("#bkComment").value, note:$("#bkNote").value});
     toast(`${j.done.length} 件を直しました` + (j.reanalyze.length ? `(再解析 ${j.reanalyze.length} 件)` : "") + (j.errors.length ? ` / できなかった ${j.errors.length} 件: ${j.errors[0]}` : ""));
-    go(); $("#dBulk").close(); sel.clear(); load(); pollAgent(); }catch(e){ toast("一括修正できませんでした: " + e.message) } };
+    go(); $("#dBulk").close(); sel.clear(); await ipcLoad(); load(); pollAgent(); }catch(e){ toast("一括修正できませんでした: " + e.message) } };
 function fxTab(t){ if(t === "mat") setTimeout(()=>{ const sb = document.querySelector('#fMat [data-supbox="shinx"]'); if(sb && !sb.hidden && sb._open) sb._open(); }, 0);   // シンクスの一覧(材質など)は、見る時に読む
   document.querySelectorAll("#dFacts [data-fx]").forEach(b=>b.classList.toggle("on", b.dataset.fx===t));
   document.querySelectorAll("#dFacts [data-fxp]").forEach(p=>p.hidden = !p.dataset.fxp.split(" ").includes(t));
@@ -1546,7 +1554,7 @@ $("#tbl tbody").addEventListener("dblclick", ev => { const tr = ev.target.closes
   const sc = ev.target.closest("td[data-supc]");       // 白銅・シンクス・ミスミの価格 → 材料候補のそのタブ(2026-12-22 ユーザー指示)
   if(sc){ matSup = sc.dataset.supc === "misumi" ? "purchase" : sc.dataset.supc; return openFacts(tr.dataset.id, "mat"); }
   if(ev.target.closest("td[data-inat]")){       // 入力日時 → 同じ分に入った図面を全部チェック(ページをまたいで。並べ替え不要。2026-12-25 ユーザー指示)
-    const at = r => fmtDate(r.input_at||r.processed_at), me = rows.find(x=>x.id===tr.dataset.id), all = visible().filter(r => at(r) === at(me)), same = all.filter(canSel), ng = all.length - same.length;
+    const at = r => fmtDate(inAt(r)), me = rows.find(x=>x.id===tr.dataset.id), all = visible().filter(r => at(r) === at(me)), same = all.filter(canSel), ng = all.length - same.length;
     getSelection().removeAllRanges();
     if(!same.length) return toast(`${at(me)} の図面に、チェックできる物がありません`);
     const allOn = same.every(r=>sel.has(r.id)); same.forEach(r => allOn ? sel.delete(r.id) : sel.add(r.id));
@@ -1605,7 +1613,7 @@ const listDb = {
   async put(v){ const d = await this.open(); return new Promise((ok, ng)=>{ const t = d.transaction("kv", "readwrite"); t.objectStore("kv").put(v, "all"); t.oncomplete = ()=>{ d.close(); ok(); }; t.onerror = ()=>ng(t.error); }); }};
 function listSave(){ clearTimeout(listSaveT); listSaveT = setTimeout(()=>{ if(listAll) listDb.put({cursor: listCur, rows: listAll, rv: listRV}).catch(()=>{}); }, 1500); }
 // 並び: サーバー(store.newest_first)と同じ。入力日時(分まで)とフォルダの新しい順、その中はページ順
-function newestFirst(a){ const c = (x, y)=>x < y ? -1 : x > y ? 1 : 0, k = r=>String(r.input_at || r.processed_at || "").slice(0, 16);
+function newestFirst(a){ const c = (x, y)=>x < y ? -1 : x > y ? 1 : 0, k = r=>String(inAt(r)).slice(0, 16);
   return a.sort((p, q)=>c(k(q), k(p)) || c(q.folder || "", p.folder || "") || c(p.id || "", q.id || "")); }
 function listShow(force){                       // 全件の一覧を画面へ
   if($("#fScope").value !== "all") return;
@@ -1652,7 +1660,7 @@ async function load(){
   try{ j = await api("/api/records?scope=" + sc); loadErr = ""; }
   catch(e){ loadErr = String(e.message || e); render(); setTimeout(load, 20000); throw e; }
   if(sc !== $("#fScope").value) return;          // 待っている間に表示の範囲を変えた
-  rows = j.rows; $("#ver").textContent = "見積ルール " + j.rule_version;
+  rows = sc === "archive" ? [...(listAll||[]).filter(r=>shelfOf(r)==="archive"), ...j.rows] : j.rows; $("#ver").textContent = "見積ルール " + j.rule_version;
   for(const id of [...sel]) if(!rows.find(r=>r.id===id)) sel.delete(id);
   render(); if(active) showDetail(active);
 }
@@ -1840,7 +1848,10 @@ async function uploadPdfs(list){
     upSay("図面を登録しています…(数秒〜数十秒かかります)");
     const j = await api("/api/ingest", {});
     pdfs.forEach(x=>upSent.set(key(x), Date.now()));
-    if((j.same||[]).length) warnToast(`${j.same[0]}${j.same.length>1?` など ${j.same.length} 個`:""} は、もう入っているので登録しませんでした。読み直す時は「再解析」を押してください`);
+    await ipcLoad();
+    if((j.again||[]).length){ const a = j.again, x = a[0], d = fmtDate(x.first).slice(0,10), sk = a.filter(y=>y.state==="SKIP").length;      // 前に入れた図面(2026-12-25)
+      warnToast(`${x.name}${a.length>1?` など ${a.length} 個`:""} は前に入れた図面(${d} 入力)なので、${x.state==="TODO"?"保存しないで、解析待ちの物を使います":"保存も解析もしないで前の結果を出しました"}。一覧の上にあります${sk?`(${sk} 個は「解析不可」にあります。見積もる時は、チェックして一括修正の状態で TODO にしてください)`:""}`); }
+    else if((j.same||[]).length) warnToast(`${j.same[0]}${j.same.length>1?` など ${j.same.length} 個`:""} は、もう入っているので登録しませんでした。読み直す時は「再解析」を押してください`);
     else toast(`${pdfs.length} ファイル・${j.pages} ページを取り込みました` + (dirs.length ? `(分類 ${dirs.slice(0,3).join(" / ")}${dirs.length>3?" …":""})` : "") + (skip ? `。PDF・ZIP・画像以外 ${skip} 個は飛ばしました` : "")
           + (j.agent ? `。${j.agent.message}` : (j.todo ? `(読み取り待ち ${j.todo})` : ""))); load(); pollAgent();
   }catch(e){ warnToast("取り込みできませんでした: " + e.message) }
@@ -2334,7 +2345,7 @@ document.addEventListener("click", ev => { const b = ev.target.closest("[data-re
 // 「重複」をダブルクリック → 印だけを消す。図面は消さない(2026-12-24 ユーザー指示)
 document.addEventListener("dblclick", async ev => { const b = ev.target.closest && ev.target.closest("[data-dup]"); if(!b) return; ev.preventDefault(); ev.stopPropagation(); clearTimeout(dupTm); getSelection().removeAllRanges();
   const id = b.dataset.dup; if(b.dataset.busy) return; b.dataset.busy = 1; b.style.opacity = .4;
-  const put = async off => { const j = await api("/api/dup_mark", {id, off}), i = rows.findIndex(r=>r.id===id); if(i>=0) rows[i] = j.row; render(); };
+  const put = async off => { const j = await api("/api/dup_mark", {id, off}), i = rows.findIndex(r=>r.id===id); if(i>=0) rows[i] = j.row; ipc.off = ipc.off || {}; const s = ipcStem({id}); if(off) ipc.off[s] = 1; else delete ipc.off[s]; render(); };
   try{ await put(true);
     const t = $("#toast"); toast("「重複」の印を消しました(図面はそのままです) "); clearTimeout(t._tm); t._tm = setTimeout(()=>t.classList.remove("show"), 8000);
     const u = document.createElement("button"); u.textContent = "元に戻す"; u.style.cssText = "margin-left:8px;pointer-events:auto";

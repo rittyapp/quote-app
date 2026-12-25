@@ -1838,6 +1838,8 @@ class H(BaseHTTPRequestHandler):
                     return self._send(404, {"error": "図面が見つかりません"})
                 with LOCK:
                     rec = store.load(p)
+                    from quote import input_pc
+                    input_pc.mark_off(p.stem.rsplit("_p", 1)[0], bool(b.get("off", True)))
                     if rec.get("reuse"):
                         rec["reuse"]["mark_off"] = bool(b.get("off", True))
                         store.save(p, rec)
@@ -2291,14 +2293,26 @@ class H(BaseHTTPRequestHandler):
                                                     + yaml.safe_dump({"bulk_fields": keep}, allow_unicode=True, sort_keys=False), encoding="utf-8")
                     return self._send(200, {"bulk_fields": keep})
                 if u.path == "/api/bulk":                  # 一覧でチェックした図面をまとめて直す
-                    r = store.bulk_edit(b.get("ids") or [], b.get("patch") or {}, b.get("status") or None, b.get("comment") or "", b.get("note") or "", est())
+                    ids, mine = b.get("ids") or [], []
+                    if b.get("status") == "RESTORE":        # ほかの人がまた入れたので、もう戻っている図面 → この人の一覧に出すだけ(2026-12-25)
+                        from quote import input_pc
+                        from quote.paths import ARCHIVE as _AR
+                        for i in ids:
+                            pp = store.find(i)
+                            if pp and _AR not in pp.parents and input_pc.unshelve(i, self._pc()):
+                                mine.append(i)
+                    rest = [i for i in ids if i not in mine]
+                    r = store.bulk_edit(rest, b.get("patch") or {}, b.get("status") or None, b.get("comment") or "", b.get("note") or "", est()) if rest or not mine else {"done": [], "reanalyze": [], "errors": []}
+                    r["done"] = mine + r["done"]
                     if (b.get("patch") or {}).get("contact") and r.get("done"):
                         from quote import quote_sheet as _qs
                         for i in r["done"][-1:]:                      # 最後に直した図面の客先で「最後に使った担当」を覚える
                             pp = store.find(i)
                             if pp:
                                 _qs.remember_contact(store.summary(store.load(pp), pp).get("customer"), b["patch"]["contact"])
-                    from quote import access_log
+                    from quote import access_log, input_pc
+                    if b.get("status") and r["done"]:
+                        input_pc.act(r["done"], b["status"], self._pc())
                     if r["reanalyze"]:
                         access_log.action(self.client_address[0], "再解析に戻した(一括修正でTODO)", r["reanalyze"], b.get("comment") or "")
                     if (b.get("status") or "") not in ("", "TODO") and r["done"]:
@@ -2538,8 +2552,10 @@ def ingest_and_start(reason: str, skip=frozenset(), start: bool = True) -> dict:
     from quote.ingest import SAME, ingest_all
     made = ingest_all(skip=skip)
     same = list(SAME)
+    from quote import reentry
+    again = list(reentry.AGAIN)
     todo, agent = _start_new(reason, made, start)
-    return {"pages": len(made), "todo": todo, "agent": agent, "same": same}
+    return {"pages": len(made), "todo": todo, "agent": agent, "same": same, "again": again}
 
 
 

@@ -2,7 +2,8 @@
 
 - 残すのは PC名(引けない PC だけ IP)。だれの PC か(使っている人)は、常駐モニターの「接続PC」の名前を表示の時に引く → 名前を変えれば一覧も変わる
 - サーバーPC自身は、localhost でも LAN のアドレスでも同じ1台として残す
-- db/input_pc.json: wait = 【1】に置いた物(まだ取り込んでいない) / map = 取り込んだフォルダ → PC(同じ図面を2人が入れたら2つ)
+- db/input_pc.json: wait = 【1】に置いた物(まだ取り込んでいない) / map = 取り込んだフォルダ → [[PC, 時刻]](同じ図面をまた入れたら足す。reentry.py)
+  acts = 過去ログ・解析不可にした人 / shelf = ほかの人がまた入れたので戻したが、片付けた人には片付けたまま見せる図面 / off = 「重複」の印を消した物
 - 【1】のフォルダに直接置いた物・記録を始める前の図面は「記録なし」(だれの一覧にも出す。どこにも出ない図面を作らないため)"""
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ def _load() -> dict:
         except (OSError, ValueError) as ex:
             print(f"入力PC の記録が読めないので、新しく作ります(図面には影響しません): {ex}")
             d = {}
-        _S.update(mt=mt, d={"wait": dict(d.get("wait") or {}), "map": dict(d.get("map") or {}), "filled": bool(d.get("filled"))})
+        _S.update(mt=mt, d={"wait": dict(d.get("wait") or {}), "map": dict(d.get("map") or {}), "filled": bool(d.get("filled")), **{k: dict(d.get(k) or {}) for k in ("off", "acts", "shelf")}})
     return _S["d"]
 
 
@@ -76,20 +77,109 @@ def carry(src: Path, dst: Path) -> None:
         waiting(dst, pc)
 
 
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _rows(d: dict, stem: str) -> list:
+    """[[PC, 入れた時刻]]。古い書き方(PC だけ)は、時刻なし(図面の入力日時を使う)に直す"""
+    v = d["map"].setdefault(stem, [])
+    v[:] = [x if isinstance(x, list) else [x, None] for x in v]
+    return v
+
+
 def put(stem: str, pc: Optional[str], src: Optional[Path] = None) -> None:
-    """取り込んだフォルダ(ページIDの _p001 より前)に PC を残す"""
+    """初めて取り込んだフォルダ(ページIDの _p001 より前)に PC を残す"""
     with _LOCK:
         d = _load()
         gone = d["wait"].pop(_k(src), None) if src is not None else None
-        if pc and pc not in d["map"].setdefault(stem, []):
-            d["map"][stem].append(pc)
+        if pc and not any(x[0] == pc for x in _rows(d, stem)):
+            _rows(d, stem).append([pc, _now()])
         elif not gone:
             return
         _save()
 
 
+def again(stem: str, pc: Optional[str], first_at=None, at=None) -> None:
+    """同じ図面をもう一度入れた(保存しないで、入れた人と時刻だけ足す)。pc が無い = フォルダに直接置いた物"""
+    with _LOCK:
+        d = _load()
+        v = _rows(d, stem)
+        if not v:                                       # 初めに入れた人の記録が無い図面
+            v.append(["", first_at])
+        v.append([pc or "", at or _now()])              # まとめて入れた物は同じ時刻(一覧で同じ所に並ぶ)
+        del v[1:-30]                                    # 初めの1回と、新しい29回
+        d.setdefault("off", {}).pop(stem, None)
+        _save()
+
+
+def forget_wait(src: Path) -> None:
+    with _LOCK:
+        if _load()["wait"].pop(_k(src), None):
+            _save()
+
+
+def mark_off(stem: str, off: bool) -> bool:
+    """「重複」の印を消す / 戻す"""
+    with _LOCK:
+        d = _load()
+        if len(d["map"].get(stem) or []) < 2:
+            return False
+        d.setdefault("off", {}).pop(stem, None)
+        if off:
+            d["off"][stem] = 1
+        _save()
+        return True
+
+
+def act(ids: list, status: str, pc: str) -> None:
+    """だれが過去ログ・解析不可にしたか(後でほかの人が同じ図面を入れた時に、その人の一覧では片付けたままにする)"""
+    with _LOCK:
+        d = _load()
+        a = d.setdefault("acts", {})
+        for i in ids:
+            a.pop(i, None)
+            sh = d.setdefault("shelf", {})
+            if status in ("ARCHIVE", "SKIP", "DELETE"):     # 全員の一覧から片付けた → 人ごとの分けは要らない
+                sh.pop(i, None)
+            elif i in sh and pc in sh[i]["who"]:            # 片付けた本人が使い始めた
+                sh[i]["who"].remove(pc)
+                if not sh[i]["who"]:
+                    sh.pop(i)
+            if status in ("ARCHIVE", "SKIP"):
+                a[i] = [pc, _now()]
+        while len(a) > 20000:
+            a.pop(next(iter(a)))
+        _save()
+
+
+def shelve(pid: str, kind: str, pc: Optional[str]) -> None:
+    """片付けた人の一覧では、片付けたまま見せる。片付けた人の記録が無い時は、前に入れた人"""
+    with _LOCK:
+        d = _load()
+        a = (d.setdefault("acts", {})).pop(pid, None)
+        whos = [a[0]] if a else [x[0] for x in _rows(d, pid.rsplit("_p", 1)[0]) if x[0]]
+        whos = [w for w in dict.fromkeys(whos) if w != pc]
+        if whos:
+            d.setdefault("shelf", {})[pid] = {"as": kind, "who": whos}
+        _save()
+
+
+def unshelve(pid: str, pc: Optional[str]) -> bool:
+    with _LOCK:
+        d = _load()
+        s = d.setdefault("shelf", {}).get(pid)
+        if s and pc in s["who"]:
+            s["who"].remove(pc)
+            if not s["who"]:
+                d["shelf"].pop(pid)
+            _save()
+            return True
+        return False
+
+
 def view(me: str) -> dict:
-    """画面用: このPC / PC → 使っている人 / 取り込んだフォルダ → PC"""
+    """画面用: このPC / PC → 使っている人 / 取り込んだフォルダ → [[PC, 時刻]] / 片付けたままの図面"""
     from . import access_log as al
     srv, names = al.name_of("127.0.0.1"), {}
     for r in al.known():
@@ -97,7 +187,9 @@ def view(me: str) -> dict:
             names[r["key"]] = r["user"]
             names.setdefault(r.get("pc") or r["key"], r["user"])
     with _LOCK:
-        return {"me": me, "server": srv, "names": names, "map": dict(_load()["map"])}
+        d = _load()
+        return {"me": me, "server": srv, "names": names, "map": {k: [x if isinstance(x, list) else [x, None] for x in v] for k, v in d["map"].items()},
+                "shelf": dict(d.get("shelf") or {}), "off": dict(d.get("off") or {})}
 
 
 def fill_from_log(stems: dict, is_local) -> int:
@@ -124,7 +216,7 @@ def fill_from_log(stems: dict, is_local) -> int:
                 continue
             hit = {pc for e, name, pc in ev if name and (stem == name or stem.startswith(name + "_")) and timedelta(0) <= t - e.replace(tzinfo=None) <= timedelta(minutes=30)}
             if len(hit) == 1 and stem not in d["map"]:
-                d["map"][stem] = list(hit)
+                d["map"][stem] = [[next(iter(hit)), str(at)[:19]]]
                 n += 1
         d["filled"] = True
         _save()

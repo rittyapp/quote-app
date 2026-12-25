@@ -151,6 +151,11 @@ def _when(rec: dict, path: Path) -> str:
 def _sources() -> list:
     """解析済み(【3】と【2】の解析済み)のページ [(path, rec)]。新しい順"""
     out = [(p, r) for p, r in store.load_many(store.iter_json("all"), cached=True) if _analyzed(r)]
+    from . import archive
+    for i, e in archive._index().items():              # 過去ログの図面からも流用する(前は、過去ログの図面をまた入れると解析し直していた。2026-12-25)
+        p = archive.path_of(i) if _analyzed(e["rec"]) else None
+        if p:
+            out.append((p, e["rec"]))
     out.sort(key=lambda x: _when(x[1], x[0]), reverse=True)
     return out
 
@@ -330,6 +335,10 @@ def apply(paths=None, est=None) -> dict:
             m = _match(p, rec, sources, sigs, budget)
             if m:
                 q, src, tier = m
+                if store.ARCHIVE in q.parents:         # 索引は簡易版なので、元の図面を読む
+                    src = store.load(q)
+                    if src.get("skip_reason") and str(src["skip_reason"]).startswith("ユーザーがSKIP"):
+                        src = {**src, "quote_target": True, "skip_reason": None}
                 _copy(rec, src, q, tier)
                 try:
                     rec = est.apply(rec)

@@ -103,6 +103,7 @@ def test_same_file_sent_twice_is_registered_once(tmp_path, as_server, monkeypatc
     monkeypatch.setattr(ingest, "DONE_SRC", tmp_path / "src")
     for k in ("DONE", "ARCHIVE", "TRASH"):
         monkeypatch.setattr(paths, k, d if k == "DONE" else tmp_path / k)
+    monkeypatch.setattr(store, "WORK", w); monkeypatch.setattr(store, "DONE", d)
     src = _pdf(tmp_path / "x" / "z.pdf", ["SAME"])
 
     def send():
@@ -112,10 +113,12 @@ def test_same_file_sent_twice_is_registered_once(tmp_path, as_server, monkeypatc
     a = send()[0]
     assert send() == [] and not (i / "z.pdf").exists() and (tmp_path / "src").exists()       # 【2】にある
     shutil.move(str(a.parent), d / a.parent.name)
-    assert send() == [] and "もう入っている" in capsys.readouterr().out                          # 【3】へ移った後(同じ日)
+    assert send() == [] and "前に入れた図面なので" in capsys.readouterr().out                          # 【3】へ移った後(同じ日)
     j = d / a.parent.name / a.name
     r = json.loads(j.read_text(encoding="utf-8"))
-    r["provenance"]["input_at"] = "2026-01-05T10:00:00"
+    r["provenance"]["input_at"] = r["provenance"]["processed_at"] = r["extraction"]["at"] = "2026-01-05T10:00:00"
+    r["extraction"]["status"] = "DONE"
+    monkeypatch.setattr(store, "_SEEN", {}); monkeypatch.setattr(store, "_save_seen", lambda p: None); monkeypatch.setattr(store, "_ai_time", lambda *a: "2026-01-05T10:00:00")
     j.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
     assert send()[0].stem == "z_AAAA_2_p001"
     r["reuse"] = {"from": r["id"], "dup": True, "price": "前回の単価"}
