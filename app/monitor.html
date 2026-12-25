@@ -312,7 +312,7 @@ document.querySelectorAll("[data-go]").forEach(c => c.onclick = () => show(c.dat
 async function loadNames(){
   const t = $("#tNames"); t.innerHTML = `<tr><td class="empty">読み込み中…</td></tr>`;
   try { const j = await (await fetch("/api/ai/names", {cache: "no-store"})).json(); if (!j.rows) throw new Error(j.error || "読めません");
-    t.innerHTML = `<tr><th>略称</th><th>元の名前(データに残っている書き方)</th><th style="text-align:right">解析した図面</th></tr>` + j.rows.map(r => `<tr><td><b>${esc(r.code)}</b></td><td style="white-space:normal;word-break:break-word">${r.names.map(esc).join("<br>")}</td><td style="text-align:right">${r.n || "-"}</td></tr>`).join("");
+    t.innerHTML = `<tr><th>略称</th><th>元の名前</th><th style="text-align:right">解析した図面</th></tr>` + j.rows.map(r => `<tr><td><b>${esc(r.code)}</b></td><td style="white-space:normal;word-break:break-word">${r.names.map(esc).join("<br>")}</td><td style="text-align:right">${r.n || "-"}</td></tr>`).join("");
   } catch (e) { t.innerHTML = `<tr><td class="empty">読み込めませんでした: ${esc(e.message)}</td></tr>`; }
 }
 // ── 状態 ──

@@ -40,3 +40,14 @@ def test_data_is_not_changed():
     assert json.dumps(rec, ensure_ascii=False) == before
     d = an.deep({"latest": "> build · deepseek-v4.1-flash-free", "models": ["opencode/deepseek-v4.1-flash-free"]})
     assert d == {"latest": "> build · oc/ds4.1", "models": ["opencode/deepseek-v4.1-flash-free"]}
+
+
+def test_table_has_one_name_per_model():
+    """同じモデルは1行に1つだけ。回数・考える深さ・日付は出さない(2026-12-25)"""
+    old = ["claude-sonnet", "Claude sonnet(考える深さ low・今日 1回目)", "Claude Sonnet", "Claude sonnet(考える深さ low・時間指定)", "claude-sonnet(low)"]
+    an.FILE.write_text(json.dumps({"codes": {"sonnet": "cs"}, "seen": {"sonnet": {"names": old, "first": "2026-12-22T15:51"}}}), encoding="utf-8")
+    for raw in [*old, "Claude sonnet(考える深さ low・今日 9回目)", "opencode deepseek-v4.1-flash-free(目視・2026-10-22)", "opencode/deepseek-v4.1-flash-free", "gemini-gemini-3.8-flash", "Gemini gemini-3.8-flash(今日 2回目)"]:
+        an.code(raw)
+    t = {r["code"]: r["names"] for r in an.table()}
+    assert t["cs"] == ["claude-sonnet"] and t["oc/ds4.1"] == ["opencode/deepseek-v4.1-flash-free"]
+    assert all(len(n) == 1 and "回目" not in n[0] for c, n in t.items() if c != an.UNKNOWN)

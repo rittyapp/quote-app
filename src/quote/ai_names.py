@@ -27,6 +27,13 @@ _D: Optional[dict] = None
 _MEMO: dict = {}
 
 
+def _tidy(names) -> list:
+    """一覧表に出す元の名前: 同じモデルは1つだけ。「(今日 2回目)」「(考える深さ low)」「(目視・日付)」は付けない(2026-12-25 ユーザー指示)"""
+    ns = [re.sub(r"\s*[(（][^)）]*[)）]?", "", str(n)).strip() or str(n).strip() for n in names or []]
+    ns = [n for n in ns if n]
+    return [min(ns, key=lambda n: ("/" not in n, len(n)))] if ns else []      # 正式な名前(opencode/…)が先。無ければ一番短い書き方
+
+
 def _load() -> dict:
     global _D
     if _D is None:
@@ -36,6 +43,8 @@ def _load() -> dict:
         except (OSError, ValueError):
             _D = {"codes": {}}
         _D.setdefault("seen", {})
+        for v in _D["seen"].values():             # 前の版が残した重複を片付ける
+            v["names"] = _tidy(v.get("names"))
     return _D
 
 
@@ -101,8 +110,9 @@ def code(raw, register: bool = True) -> str:
             d["codes"][key] = c
         if register:
             seen = d["seen"].setdefault(key, {"names": [], "first": datetime.now().isoformat(timespec="minutes")})
-            if raw not in seen["names"] and len(seen["names"]) < 20:
-                seen["names"].append(raw)
+            names = _tidy([*seen["names"], raw])
+            if names != seen["names"]:
+                seen["names"] = names
                 _save()
             _MEMO[raw] = c
         return c
