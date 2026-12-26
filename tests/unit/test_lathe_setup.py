@@ -1,7 +1,9 @@
 """旋盤モードで始まる初期設定(2026-12-26 ユーザー指示)"""
+import shutil
 import zipfile
 from pathlib import Path
 
+from quote import corr_book as cb
 from quote import stock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -11,15 +13,22 @@ def test_first_run_starts_in_lathe_mode_only_when_nothing_is_saved(tmp_path, mon
     for k, v in (("FILE", "stock.json"), ("KEEP", "keep"), ("FIRST", "first_mode.txt")):
         monkeypatch.setattr(stock, k, tmp_path / v)
     monkeypatch.setitem(stock._C, "sig", None)
+    for k, v in (("CORR", "corr.yaml"), ("PT", "pt.yaml"), ("BOOK", "book"), ("KEEP", "book/keep"), ("INDEX", "book/keep/履歴.json"), ("ERAS", "eras.json"), ("OWN_FIRST", "first.yaml")):
+        monkeypatch.setattr(cb, k, tmp_path / v)
+    monkeypatch.setattr(cb, "_mem", {})
+    shutil.copy(cb.FIRST, tmp_path / "corr.yaml")
     assert not stock.first_run() and stock.load() == {}
     (tmp_path / "first_mode.txt").write_text("lathe")
     assert stock.first_run()
     v = stock.load()
     assert v["lathe"] and v["on"] and v["no_suppliers"] and v["migaki"] == {"on": True, "ld": 3, "steps": True} and len(v["items"]) > 100
     assert not (tmp_path / "first_mode.txt").exists()
+    want = cb.clean(cb._yaml(cb.LATHE))
+    assert want["corr"]["by_price"] and want["ptimes"]["base"] and not cb.changes(want, cb.current()) and not cb.changes(want, cb.first())      # 旋盤の補正値で始まり、「初期値に戻す」も同じ値
+    cb.apply(cb.with_values(cb.current(), {"global": 1.2}), "保存", "人")
     stock.save({**v, "lathe": False})
     (tmp_path / "first_mode.txt").write_text("lathe")
-    assert not stock.first_run() and not stock.load()["lathe"]          # 人が決めた設定は変えない
+    assert not stock.first_run() and not stock.load()["lathe"] and cb.current()["corr"]["global"] == 1.2          # 人が決めた設定は変えない
 
 
 def test_setup_zips():

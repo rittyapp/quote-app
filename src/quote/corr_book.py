@@ -27,6 +27,7 @@ BOOK = DATA / "補正値"
 KEEP = BOOK / "控え"
 INDEX = KEEP / "履歴.json"
 ERAS = DATA / "db" / "corr_eras.json"
+LATHE, OWN_FIRST = CONFIG / "lathe_defaults.yaml", DATA / "db" / "corr_first.yaml"
 CORR, PT, FIRST = CONFIG / "corrections.yaml", CONFIG / "process_times.yaml", CONFIG / "corrections_first.yaml"
 WEIGHT = 20                       # 今の値を何枚分とみなすか(件数がまだ無い項目)
 CORR_HEAD = "# 補正値(ユーザーが決める値)。アプリから保存。売価 = 原価×販売係数×global×by_customer×by_process×by_material×図面補正\n"
@@ -89,7 +90,19 @@ def clean(d: dict) -> dict:
 
 def first() -> dict:
     """「初期値に戻す」の値: アプリを入れた時の補正値(配布物の中の決まった値。加工の時間は見積ルールの標準)"""
-    return clean({"corr": _yaml(FIRST), "ptimes": {}})
+    d = _yaml(OWN_FIRST)
+    return clean(d) if d.get("corr") else clean({"corr": _yaml(FIRST), "ptimes": {}})
+
+
+def start_lathe() -> bool:
+    """旋盤モードの初期設定から入れた時: 旋盤の補正値で始める(2026-12-26 ユーザー指示)。人が決めた値がある時は変えない"""
+    with _LOCK:
+        d = clean(_yaml(LATHE))
+        if not d["corr"] or _index() or changes(first(), current()):
+            return False
+        _write(OWN_FIRST, "# このアプリの「初期値に戻す」の値(旋盤モードの初期設定から入れた時に作られる)\n" + yaml.safe_dump(d, allow_unicode=True, sort_keys=False))
+        apply(d, "旋盤モードの初期値", "初期設定")
+        return True
 
 
 def flat(d: dict) -> dict:

@@ -53,7 +53,7 @@ FIRST = DB / "first_mode.txt"          # 「旋盤モード」の初期設定か
 
 
 def first_run() -> bool:
-    """旋盤モードの初期設定から入れたアプリの、最初の起動: 旋盤モード・参考例の材料価格表・みがき棒の設定を入れる(2026-12-26 ユーザー指示)。もう設定がある時は変えない"""
+    """旋盤モードの初期設定から入れたアプリの、最初の起動: 旋盤モード・参考例の材料価格表・みがき棒の設定・旋盤の補正値を入れる(2026-12-26 ユーザー指示)。もう設定がある時は変えない"""
     try:
         lathe = FIRST.read_text(encoding="utf-8-sig").strip() == "lathe"
     except (OSError, ValueError):
@@ -62,7 +62,9 @@ def first_run() -> bool:
     if lathe and not FILE.exists():
         from .stock_example import items
         save({"lathe": True, "on": True, "no_suppliers": True, "migaki": {"on": True, "ld": 3, "steps": True}, "items": items()}, "初期設定")
-        print("旋盤モードで始めます(設定 → 旋盤 で変えられます)")
+        from . import corr_book
+        corr_book.start_lathe()
+        print("旋盤モードで始めます(設定 → 旋盤 と 補正値 で変えられます)")
         done = True
     FIRST.unlink(missing_ok=True)
     return done

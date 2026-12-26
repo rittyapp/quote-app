@@ -1,0 +1,31 @@
+# 旋盤モードの初期設定(zip)から入れた時の、最初の補正値(2026-12-26 ユーザー指示)。旋盤の小物(丸物。SUS304・SS400 が中心)を在庫の丸棒から作る時の一般的な値
+# 初めて入れた時に1回だけ使う(人が決めた値がある時は変えない)。設定 → 補正値 で変えられる。「初期値に戻す」もこの値に戻る
+corr:
+  margin_rate: 0.2
+  global: 1
+  by_material:
+    C1100: 1.5
+    CAC403: 1.5
+  by_dia:
+    '24': 1.6
+    '40': 1.6
+  by_material_fixed:
+    CAC403: 500
+  by_price:
+    '1500': 1.2
+    '3000': 1.6
+    '6000': 1.8
+ptimes:
+  base:
+    prep_per_drawing: 2
+    setup_lathe: 1.6
+    setup_mill: 2
+    thread_cut_each: 0.5
+    groove_each: 0.5
+    deep_hole_each: 30
+    geo_tol_each: 3
+    turn_base: 3
+    taper_each: 2
+    bore_each: 10
+    tight_tol_each: 1
+    geo_tol_max: 3
