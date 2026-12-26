@@ -339,6 +339,18 @@ foreach ($k in $list) {
   Write-Host ""
   Write-Host ("==== 全体 {0,3}%   [{1}/{2}] {3} ====" -f $pct, $n, $list.Count, $s.Name) -ForegroundColor Cyan
   $doneW += $wt
+  if ($k -eq "app") {
+    # 旋盤モードの初期設定から始めた時(1日以内)は、見積アプリの最初の起動で旋盤モードになる印を置く(2026-12-26)
+    $lm = Join-Path $script:LogDir "lathe_mode.txt"
+    if (Test-Path -LiteralPath $lm) {
+      if ((Get-Item -LiteralPath $lm).LastWriteTime -gt (Get-Date).AddDays(-1)) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $script:Prog "db") | Out-Null
+        [IO.File]::WriteAllText((Join-Path $script:Prog "db\first_mode.txt"), "lathe", (New-Object Text.UTF8Encoding($false)))
+        Info "旋盤モードで始まるようにしました"
+      }
+      Remove-Item -LiteralPath $lm -ErrorAction SilentlyContinue
+    }
+  }
   $r = Test-Step $k
   if ($r.State -eq "ok" -and $k -ne "check" -and -not ($k -eq "program" -and $Mode -ne "required")) { Ok "できています: $($r.Detail)"; Set-State $k "ok" $r.Detail; continue }
   if ($k -eq "check" -and $r.State -eq "ok") { Ok $r.Detail; Set-State $k "ok" $r.Detail; continue }

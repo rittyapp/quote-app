@@ -1,0 +1,34 @@
+"""旋盤モードで始まる初期設定(2026-12-26 ユーザー指示)"""
+import zipfile
+from pathlib import Path
+
+from quote import stock
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_first_run_starts_in_lathe_mode_only_when_nothing_is_saved(tmp_path, monkeypatch):
+    for k, v in (("FILE", "stock.json"), ("KEEP", "keep"), ("FIRST", "first_mode.txt")):
+        monkeypatch.setattr(stock, k, tmp_path / v)
+    monkeypatch.setitem(stock._C, "sig", None)
+    assert not stock.first_run() and stock.load() == {}
+    (tmp_path / "first_mode.txt").write_text("lathe")
+    assert stock.first_run()
+    v = stock.load()
+    assert v["lathe"] and v["on"] and v["no_suppliers"] and v["migaki"] == {"on": True, "ld": 3, "steps": True} and len(v["items"]) > 100
+    assert not (tmp_path / "first_mode.txt").exists()
+    stock.save({**v, "lathe": False})
+    (tmp_path / "first_mode.txt").write_text("lathe")
+    assert not stock.first_run() and not stock.load()["lathe"]          # 人が決めた設定は変えない
+
+
+def test_setup_zips():
+    for n in ("自動見積もりアプリサーバー初期設定", "自動見積もりアプリサーバー初期設定_旋盤モード"):
+        z = zipfile.ZipFile(ROOT / f"{n}.zip")
+        assert len(z.infolist()) == 3 and all(i.flag_bits & 0x800 and i.filename.startswith(n + "/") for i in z.infolist())
+        b = z.read(f"{n}/{n}.bat")
+        t = b.decode("cp932")
+        assert b.count(b"\n") == b.count(b"\r\n") and ("lathe_mode.txt" in t) == n.endswith("旋盤モード") and "GitHub" not in t
+        assert z.read(f"{n}/はじめにお読みください.txt").startswith(b"\xef\xbb\xbf")
+        assert z.read(f"{n}/利用許諾書.txt").decode("utf-8-sig").split() == (ROOT / "docs/利用許諾書.txt").read_text(encoding="utf-8-sig").split()
+    assert "lathe_mode.txt" in (ROOT / "セットアップ/setup_install.ps1").read_text(encoding="utf-8-sig")

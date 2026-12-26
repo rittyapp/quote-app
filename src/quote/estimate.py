@@ -305,6 +305,8 @@ class Estimator:
         self.corr = _load(d, "corrections.yaml")
         self.ptimes = _load(d, "process_times.yaml") or {}   # 加工工程の時間(ユーザーが補正値の画面で決める。2026-12-20)
         from . import stock
+        if d == CONFIG_DIR:
+            stock.first_run()
         self.stock = stock.current() if d == CONFIG_DIR else {}      # 在庫の丸棒の価格表・旋盤の設定(サーバーごと。2026-12-25)
         self.surface_codes = {s["code"]: s for s in self.cat.processes.get("surface_treatments", [])}
         self.heat_codes = {s["code"]: s for s in self.cat.processes.get("heat_treatments", [])}
