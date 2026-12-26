@@ -736,7 +736,11 @@ function inAt(r){ const a = ipcAll(r), own = r.input_at || r.processed_at || "";
   const t = a.map((x,i)=>[x[0], i ? x[1] || "" : own]), m = $("#fMine").checked ? t.filter(x=>isMe(x[0])) : []; return (m.length ? m : t).reduce((p,x)=>x[1] > p ? x[1] : p, ""); }
 const dupTip = r => ipcAll(r).map((x,i)=>`${i+1}回目 ${fmtDate((i ? x[1] : r.input_at || x[1]) || "")} ${x[0] ? pcUser(x[0]) : "入力PCの記録なし"}`).join("\n");
 const pcUser = k => ipc.names[k] || k;
-const pcName = r => { const a = [...new Set(pcsOf(r).map(pcUser))]; return a.length ? a.join("・") : "記録なし"; };
+const pcOne = r => { if(pcsOf(r).some(isMe)) return ipc.me;      // 入力PC はいつも1つだけ(2026-12-26 ユーザー指示): 自分が入れていれば自分。ほかの人だけなら、最後に入れた人
+  const a = ipcAll(r).map((x,i)=>[x[0], (i ? x[1] : r.input_at || x[1]) || ""]).filter(x=>x[0]); return a.length ? a.reduce((p,x)=>x[1] >= p[1] ? x : p)[0] : r.input_pc || ""; };
+const pcName = r => { const k = pcOne(r); return k ? pcUser(k) : "記録なし"; };
+const pcOff = ()=>{ try{ return localStorage.getItem("quote.hidePc") === "1"; }catch(e){ return false; } }, pcShow = ()=>!$("#fMine").checked && !pcOff();
+function pcOffSet(off){ try{ off ? localStorage.setItem("quote.hidePc", "1") : localStorage.removeItem("quote.hidePc"); }catch(e){} if(off && sortKey === "input_pc") sortKey = null; render(); }
 const isMine = r => { const a = pcsOf(r); return !a.length || !ipc.me || a.some(k=>k === ipc.me || pcUser(k) === pcUser(ipc.me)); };
 let ipcSig = "";
 async function ipcLoad(){ try{ const j = await api("/api/input_pc"), s = JSON.stringify(j); if(s === ipcSig) return; ipcSig = s; ipc = j; if(rows.length) render(); }catch(e){} }
@@ -796,9 +800,9 @@ function render(){
       <td>${(r.unit_price!=null || r.size) ? `<input type="text" class="ed sz" data-f="size" value="${esc(r.size||"")}" title="サイズ(仕上がり3辺「9×11×30.2」/ 丸物「φ20×35」)。直すと読み取りの訂正として残ります">${dimMark(r)}${splitMark(r)}` : ""}</td><td>${esc(r.process)}</td><td class="name" style="max-width:110px" title="${esc([r.heat,r.surface].filter(Boolean).join(' / '))}">${esc([r.heat,r.surface].filter(Boolean).join("/"))}</td>
       ${listCells(r)}</tr>`}).join("");
   if(COLS.some((c,i)=>c !== COLS_BASE[i])) $("#tbl tbody").querySelectorAll("tr").forEach(colArrange);     // PC ごとの列の順にする
-  if(!$("#fMine").checked){              // 「自分の図面のみ」を外した時だけ、一番右に「入力PC」(列の設定に関係なく出す)
+  if(pcShow()){              // 「自分の図面のみ」を外した時だけ、一番右に「入力PC」(「一覧の表示」で消せる)
     $("#tbl thead tr").insertAdjacentHTML("beforeend", `<th data-pccol title="入れた PC の「使っている人」。クリックで並べ替え">入力PC${sortKey==="input_pc" ? (sortDir>0?" ▲":" ▼") : ""}</th>`);
-    $("#tbl tbody").querySelectorAll("tr[data-id]").forEach((tr,i)=>tr.insertAdjacentHTML("beforeend", `<td class="name pcc" title="${esc(pcsOf(v[i]).join(" / ") || "入れた PC の記録がありません")}">${esc(pcName(v[i]))}</td>`));
+    $("#tbl tbody").querySelectorAll("tr[data-id]").forEach((tr,i)=>tr.insertAdjacentHTML("beforeend", `<td class="name pcc" title="${esc(pcOne(v[i]) || "入れた PC の記録がありません")}">${esc(pcName(v[i]))}</td>`));
     $("#tbl [data-pccol]").onclick = ()=>{ if(sortKey==="input_pc") sortDir = -sortDir; else { sortKey = "input_pc"; sortDir = 1; } render(); }; }
   renderTiles(v);
   const custs = [...new Set(rows.map(r=>r.customer).filter(Boolean))].sort();
@@ -917,7 +921,7 @@ function renderTiles(v){
         <div class="tname" title="${esc(r.part_name||"")}">${idFilter && idFilter.score && idFilter.score.get(r.id) != null ? `<span class="qd" title="元の図面との似ている度合い">類似 ${idFilter.score.get(r.id)}%</span>` : ""}${ptMark(r)}${esc(r.part_name||"")}</div>
         <div class="tcust" title="${esc(r.customer||"")}">${esc(r.customer||"")}</div>
         <div class="trow"><span class="small">${r.grade || !(r.pre||{}).mat ? esc([r.grade, r.size].filter(Boolean).join(" ・ ")) : preMat(r)}${dimMark(r)}</span></div>
-        <div class="trow"><span class="small" title="入力日時">${fmtDate(inAt(r)).slice(0,10)}${r.qty?" ・ "+r.qty+"個":""}${$("#fMine").checked?"":` ・ <span title="入力PC">${esc(pcName(r))}</span>`}</span>${r.decided_price!=null
+        <div class="trow"><span class="small" title="入力日時">${fmtDate(inAt(r)).slice(0,10)}${r.qty?" ・ "+r.qty+"個":""}${!pcShow()?"":` ・ <span title="入力PC">${esc(pcName(r))}</span>`}</span>${r.decided_price!=null
           ? `<span class="tprice tdec" title="人が決めた見積売価(計算 ${yen(r.unit_price)})">見積 ${yen(r.decided_price)}</span>` : `<span class="tprice" ${r.loss?'style="color:#b42318" title="原価割れ '+yen(r.loss)+'"':'title="見積売価(計算)"'}>見積 ${yen(r.unit_price)}</span>`}</div>
         <div class="tsub"><span>見積原価 ${r.decided_cost!=null?`<b class="tdec">${yen(r.decided_cost)}</b>`:yen(r.cost)}${r.has_adjust?" ✎":""}</span>${r.ai_buy_price&&!r.actual_cost?`<span style="color:#7a4ec2">AI想定 ${yen(r.ai_buy_price)}</span>`:""}</div>
         ${r.actual_cost||r.actual_sell?`<div class="tsub" style="color:#1e7a46"><span>実績 原価 ${yen(r.actual_cost)} / 売価 ${yen(r.actual_sell)}</span><span>${r.actual_margin!=null?"粗利 "+pct(r.actual_margin):""}</span></div>`:""}
@@ -1811,12 +1815,14 @@ function colMenu(th){
     + `<div style="font-weight:700">表示する列と順番 <span class="small muted">(変えると自動で覚えます。この PC だけ)</span></div>
       <div class="small muted" style="margin-bottom:4px">上にある列ほど、一覧の左に出ます。▲▼ を押すか、⠿ をつかんで上下に動かします。元に戻す時は、画面の一番上の「見積モード」「材料モード」を押します。</div>`
     + COLS.filter(c=>c[1]!=="sel").map(c=>`<label class="colRow" data-row="${c[1]}" style="display:flex;gap:6px;align-items:center;padding:2px 0;font-weight:normal"><span class="grip" title="つかんで上下に動かす" aria-hidden="true">⠿</span><input type="checkbox" data-col="${c[1]}" ${hid.has(c[1])?"":"checked"}>${esc(COL_LABEL(c[1]))}<span class="ud"><button type="button" data-ud="-1" aria-label="${esc(COL_LABEL(c[1]))} を上へ(左へ)" title="上へ(一覧では左へ)">▲</button><button type="button" data-ud="1" aria-label="${esc(COL_LABEL(c[1]))} を下へ(右へ)" title="下へ(一覧では右へ)">▼</button></span></label>`).join("")
+    + `<label style="display:flex;gap:6px;align-items:center;padding:6px 0 2px;margin-top:4px;border-top:1px solid var(--line);font-weight:normal"><input type="checkbox" data-pcon ${pcOff()?"":"checked"}><span style="white-space:nowrap">入力PC</span><span class="small muted">(一番右。「自分の図面のみ」を外した時)</span></label>`
     + `<div style="display:flex;gap:6px;margin-top:8px"><button data-all>全部出す</button><button data-close>閉じる</button></div>`;
   document.body.appendChild(m);
   const r = th.getBoundingClientRect(); m.style.left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px"; m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + "px";
   m.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{ const d = +b.dataset.s; if(d){ sortKey = k; sortDir = d; } else sortKey = null; m.remove(); render(); });
   m.querySelectorAll("[data-col]").forEach(c=>c.onchange=()=>{ const h = colHidden(); c.checked ? h.delete(c.dataset.col) : h.add(c.dataset.col); colHiddenSave(h); });
-  m.querySelector("[data-all]").onclick = ()=>{ colHiddenSave(new Set()); m.querySelectorAll("[data-col]").forEach(c=>c.checked = true); };
+  m.querySelector("[data-pcon]").onchange = e=>pcOffSet(!e.target.checked);
+  m.querySelector("[data-all]").onclick = ()=>{ colHiddenSave(new Set()); m.querySelector("[data-pcon]").checked = true; pcOffSet(false); m.querySelectorAll("[data-col]").forEach(c=>c.checked = true); };
   const rowsNow = ()=>[...m.querySelectorAll(".colRow")], keepOrder = ()=>{ colOrderSave(rowsNow().map(x=>x.dataset.row)); ends(); };
   const ends = ()=>{ const r = rowsNow(); r.forEach((x,i)=>{ x.querySelector('[data-ud="-1"]').disabled = i === 0; x.querySelector('[data-ud="1"]').disabled = i === r.length - 1; }); };
   m.querySelectorAll("[data-ud]").forEach(b=>b.onclick = e=>{ e.preventDefault(); const row = b.closest(".colRow"), y = b.getBoundingClientRect().top, d = +b.dataset.ud;
