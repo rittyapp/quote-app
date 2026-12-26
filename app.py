@@ -1991,7 +1991,7 @@ class H(BaseHTTPRequestHandler):
                         if isinstance(b.get("flags"), dict):
                             stock_items.flags(bool(b["flags"].get("top")), bool(b["flags"].get("calc")))
                         self._curves_reset()
-                        n = store.recalc_all(est())
+                        n = 0 if b.get("recalc") is False else store.recalc_all(est())       # 「閉じる」→「はい」は保存だけ(2026-12-26)
                     return self._send(200, {"ok": True, "recalculated": n, "view": stock.view()})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})

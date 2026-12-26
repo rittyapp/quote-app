@@ -55,6 +55,7 @@ PART_FEATURES: list[tuple[str, str, str]] = [
     ("plug_glue_count", "plug_glue_each", "栓の接着"),
     ("insert_glue_count", "insert_glue_each", "埋込接着"),
 ]
+RING_MM, BORE_MM = 10, 16          # 長さがこれ以下の丸物 = 薄い輪 / 径がこれを超える精密穴 = 中ぐり(2026-12-26)
 HOLE_UNIT = {
     "through": "drill_each", "blind": "drill_each", "other": "drill_each",
     "tap": "tap_each", "reamer": "reamer_each", "pin": "pin_each", "counterbore": "counterbore_each",
@@ -90,7 +91,7 @@ RULE_LABEL = {
     "setup_lathe": "段取り(旋盤)1回", "setup_grind": "段取り(研削)", "setup_resin": "段取り(樹脂)1回", "inspection_report": "検査表作成",
     "setup_sheet": "板金プログラム・段取り", "setup_bend_each": "曲げ段取り1種類", "setup_weld": "溶接段取り",
     "base": "基本(材取り・測定・バリ取り)フライス", "base_lathe": "基本(材取り・測定・バリ取り)旋盤", "inspection": "検査(1個)",
-    "drill_each": "キリ穴・止まり穴1か所", "tap_each": "タップ1か所(下穴込み)", "reamer_each": "リーマ・精密穴1か所", "counterbore_each": "座ぐり1か所",
+    "drill_each": "キリ穴・止まり穴1か所", "tap_each": "タップ1か所(下穴込み)", "reamer_each": "リーマ・精密穴1か所", "bore_each": "中ぐり1か所(φ16を超える精密穴)", "geo_tol_max": "幾何公差の上限(1個の合計。0=なし)", "counterbore_each": "座ぐり1か所",
     "pin_each": "ピン穴1か所", "geo_tol_each": "幾何公差1か所", "grind_cyl_each": "円筒研削1か所", "sheet_inspection": "板金の検査",
     "sheet_base": "板金 材料出し・バリ取り", "sheet_pierce_each": "板金 開け始め1か所", "sheet_tap_each": "板金 タップ1か所", "bend_each": "曲げ1か所",
     "weld_each": "溶接1か所", "clean_pack": "脱脂洗浄・クリーン梱包", "cut_piece": "切り出し1個", "fine_hole_edm_each": "細穴放電1穴",
@@ -696,17 +697,24 @@ class Estimator:
                     add("lot", f"細穴キリの工具費 φ{_fmt(d)}", tier["tool"], mill_rate, 1.0)
                     add("part", f"細穴キリ φ{_fmt(d)}", n * tier["each"], mill_rate, count=n, unit=tier["each"])
                 else:
+                    hu = HOLE_UNIT.get(k, "drill_each")
+                    if hu == "reamer_each" and d is not None and d > BORE_MM and "bore_each" in base_ov:
+                        hu = "bore_each"                      # 太い精密穴はリーマではなく中ぐり(2026-12-26)。分を決めていない時はリーマと同じ
                     det = " ".join(x for x in ("" if h.get("thread") else (f"φ{_fmt(d)}" if d is not None else ""),
                                                f"深さ{_fmt(dep)}" if dep is not None else (str(h.get("depth") or "") if h.get("depth") else ""),
                                                f"×{n}") if x)
                     add("part", f"{HOLE_LABEL.get(k, '穴')}{' ' + h['thread'] if h.get('thread') else ''}",
-                        n * pp[HOLE_UNIT.get(k, "drill_each")], mill_rate, mf, count=n, unit=pp[HOLE_UNIT.get(k, "drill_each")], detail=det, rule=HOLE_UNIT.get(k, "drill_each"))
+                        n * pp[hu], mill_rate, mf, count=n, unit=pp[hu], detail=det, rule=hu)
                 _deep_hole(d, dep, n, sh, add, reasons, mill_rate)
             geo = f.get("geometric_tolerances", []) or []
             if geo:
                 ultra = sum(1 for g in geo if (g.get("value_mm") or 1) <= 0.01)
-                add("part", "幾何公差", len(geo) * pp["geo_tol_each"] + ultra * pp["geo_tol_ultra_extra"], mill_rate, sf,
-                    count=len(geo), unit=pp["geo_tol_each"], rule="geo_tol_each")
+                gm = len(geo) * pp["geo_tol_each"] + ultra * pp["geo_tol_ultra_extra"]
+                cap = float(pp.get("geo_tol_max") or 0)       # 何か所あっても、測るのは1回のつかみでまとめて(上限。2026-12-26)
+                if cap and gm > cap:
+                    add("part", "幾何公差", cap, mill_rate, sf, detail=f"{len(geo)}か所・上限", rule="geo_tol_max")
+                else:
+                    add("part", "幾何公差", gm, mill_rate, sf, count=len(geo), unit=pp["geo_tol_each"], rule="geo_tol_each")
             gf = f.get("grind_faces") or 0
             if gf:
                 s = sorted(dims.get("finished_sizes") or [0, 0, 0])
@@ -858,7 +866,31 @@ class Estimator:
             "material_fixed": float((c.get("by_material_fixed") or {}).get(_g(rec, "material", "grade"), 0) or 0),
             "material_min": float((c.get("by_material_min") or {}).get(_g(rec, "material", "grade"), 0) or 0),
             "drawing": float(_g(rec, "adjust", "drawing_factor", default=1.0)),
+            "size": self._dia_factor(rec), "price": 1.0,
         }
+
+    def _dia_factor(self, rec: dict) -> float:
+        """太い丸物の加工費の倍率(2026-12-26)。by_dia = {"24": 1.6, "40": 1.8} … φ24以上は 1.6倍、φ40以上は 1.8倍。当てはまる中で一番太い区切りだけ"""
+        d = (rec.get("dimensions") or {}).get("diameter_mm")
+        if not d or not str(rec.get("process_main") or "").startswith("lathe"):
+            return 1.0
+        hit = [(float(k), float(v)) for k, v in ((self.corr or {}).get("by_dia") or {}).items() if v and float(k) <= float(d) + 1e-6]
+        if not hit or 0 < float((rec.get("dimensions") or {}).get("length_mm") or 0) <= RING_MM:
+            return 1.0                                       # 薄い輪・座金は、太くても削る量が少ない
+        from . import stock
+        return 1.0 if stock.as_is(self, rec) else max(hit)[1]          # 外径がみがき棒のまま(端面だけ)なら、太くても手間は増えない
+
+    def _price_factor(self, price: float) -> float:
+        """単価の大きさごとの加工費の倍率(2026-12-26)。by_price = {"1500": 1.0, "3000": 1.4} … 間の単価は間の倍率(なめらかに)。両端より外は端の値"""
+        pts = sorted((float(k), float(v)) for k, v in ((self.corr or {}).get("by_price") or {}).items() if v and float(k) > 0)
+        if not pts or price <= 0:
+            return 1.0
+        if price <= pts[0][0]:
+            return pts[0][1]
+        for (a, x), (b, y) in zip(pts, pts[1:]):
+            if price <= b:
+                return x + (y - x) * math.log(price / a) / math.log(b / a)
+        return pts[-1][1]
 
     def unit_price(self, rec: dict, qty: int, main: bool = True) -> dict:
         """1個の原価・売価。分類ごとの値・部分見積もり・社内/外注・売価からの割り振りがある図面は partial.py(2026-12-25)"""
@@ -931,13 +963,16 @@ class Estimator:
         corr = self.corrections(rec)
         # r10.1(ユーザー 2026-10-22「原価計算がキモ。補正は原価に掛けて。板金の補正は加工工程の円に」):
         #   原価 = 材料費×材質補正 + 加工費×工程補正×全体補正×図面補正 + 外注費 / 売価 = 原価×販売係数×客先補正
-        k_mach = corr["process"] * corr["global"] * corr["drawing"]
+        k_mach = corr["process"] * corr["global"] * corr["drawing"] * corr["size"]
         k_mat = 1.0 if mat.get("quoted") or mat.get("stock") or (mm and not mat.get("override")) else corr["material"]      # 材料屋の見積は補正を掛けない
         use_corr = mat_yen is not None and not mm and not mat.get("quoted") and not mat.get("stock") and not mat.get("override")   # 定額・最低額は解析の計算値の時だけ(人の値・見積はそのまま)
         f_mat = corr["material_fixed"] if use_corr else 0.0
         m_mat = corr["material_min"] if use_corr else 0.0
         mat_corr = max((mat_yen or 0) * k_mat + f_mat, m_mat) if mat_yen is not None else 0
         mach_yen = mach["yen_per_piece"]
+        if (self.corr or {}).get("by_price"):               # 倍率を掛ける前の単価(材料+加工。処理・外注は入れない)で決める
+            corr["price"] = round(self._price_factor((mat_corr + mach_yen * k_mach) / (1 - float((self.corr or {}).get("margin_rate") or 0))), 4)
+            k_mach *= corr["price"]
         cost_plain = (mat_yen or 0) + mach_yen + outs["yen_per_piece"] + sub
         cost = mat_corr + mach_yen * k_mach + outs["yen_per_piece"] + sub
         mach = {**mach, "calc_yen_per_piece": mach_yen, "correction": round(k_mach, 4), "yen_per_piece": round(mach_yen * k_mach)}

@@ -35,6 +35,8 @@ PROC = {"mill": "フライス", "lathe": "旋盤", "lathe+mill": "旋盤+フラ�
 SC = {"default": "段取り: 読み取りに無い時の回数", "lathe_default": "段取り: 旋盤+フライスの旋盤の回数", "add": "段取り: 読み取った回数に足す", "min": "段取り: 下限(回)", "max": "段取り: 上限(回。0=なし)"}
 ONE = {"margin_rate": "売価の粗利率", "margin_rate_out": "外注の粗利率", "global": "全体(加工費)"}
 GRP = {"proc": ("by_process", "加工種別", "倍", 1.0), "mat": ("by_material", "材質 倍率", "倍", 1.0), "matfix": ("by_material_fixed", "材質 定額", "円/個", 0), "matmin": ("by_material_min", "材質 最低額", "円/個", 0),
+       "dia": ("by_dia", "太い丸物 加工費", "倍", 1.0),                        # キーは直径(以上)。2026-12-26
+       "price": ("by_price", "単価の大きさ 加工費", "倍", None),               # キーは単価(円)。1.0 も点として要る
        "cust": ("by_customer", "客先", "倍", 1.0)}
 SHOP = {"shopfix": ("fixed", "加工屋 固定額", "円/個", 0), "shopk": ("k", "加工屋 加工費の倍率", "倍", 0)}
 _LOCK = threading.RLock()
@@ -121,6 +123,10 @@ def label(key: str) -> tuple:
         return "全体", ONE[key], "倍" if key == "global" else "%"
     if g == "proc":
         return "加工種別", PROC.get(k, k), "倍"
+    if g == "dia":
+        return GRP[g][1], f"φ{k}以上", GRP[g][2]
+    if g == "price":
+        return GRP[g][1], f"{k}円", GRP[g][2]
     if g in GRP:
         return GRP[g][1], k, GRP[g][2]
     if g in SHOP:
@@ -132,7 +138,7 @@ def label(key: str) -> tuple:
 
 def _check(key: str, v: float) -> None:
     g = key.partition("|")[0]
-    lo, hi = (0, 0.9) if key.startswith("margin") else (0.01, 100) if key == "global" or g in ("proc", "mat", "cust") else (-20, 100) if g == "sc" else (0, 10_000_000)
+    lo, hi = (0, 0.9) if key.startswith("margin") else (0.01, 100) if key == "global" or g in ("proc", "mat", "cust", "dia", "price") else (-20, 100) if g == "sc" else (0, 10_000_000)
     if not (lo <= v <= hi):
         a, b, u = label(key)
         raise ValueError(f"{a}「{b}」の値 {v:g} は範囲の外です({'0〜90%' if key.startswith('margin') else f'{lo:g}〜{hi:g}'})")
@@ -356,6 +362,8 @@ def to_xlsx(data: dict, names: bool = True, est=None, grades=(), variants=(), no
     keys1 = [*ONE, *[f"proc|{p}" for p in PROC]]
     for g in list(sorted({k.partition("|")[2] for k in f if k.startswith("mat")} | set(grades))):
         keys1 += [f"mat|{g}", f"matfix|{g}", f"matmin|{g}"]
+    keys1 += [f"dia|{k}" for k in sorted({k[4:] for k in f if k.startswith("dia|")} | ({"24", "40"} if not any(k.startswith("dia|") for k in f) else set()), key=float)]
+    keys1 += [f"price|{k}" for k in sorted({k[6:] for k in f if k.startswith("price|")} or {"1500", "3000"}, key=float)]
     keys1 += [k for k in f if k.startswith("cust|")]
     for s in dict.fromkeys(k.partition("|")[2] for k in f if k.startswith("shop")):
         keys1 += [f"shopfix|{s}", f"shopk|{s}"]
@@ -425,6 +433,9 @@ def _key_from(kind: str, item: str, key: str, cur: dict, shops: dict) -> Optiona
             return kk
     for g, t in {**{g: v[1] for g, v in GRP.items() if g != "proc"}, **{g: v[1] for g, v in SHOP.items()}, "var": "加工の時間 種類"}.items():
         if kind == unicodedata.normalize("NFKC", t) and item:
+            if g in ("dia", "price"):                    # 「φ24以上」「24」「1,500円」
+                m = re.search(r"\d+(?:\.\d+)?", item.replace(",", ""))
+                return f"{g}|{float(m[0]):g}" if m else None
             nm = shops.get(item, item) if g in ("cust", *SHOP) else item
             return None if re.match(r"No\.|会社-", nm) and g in ("cust", *SHOP) else f"{g}|{nm}"
     return None

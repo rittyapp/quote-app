@@ -40,6 +40,9 @@ materials:
   A2017:  {density: 2.79, base_price_yen_per_kg: 1500, source: "general(A5052×約1.1)"}
   A7075:  {density: 2.80, base_price_yen_per_kg: 2200, source: "general(A5052×約1.6)"}
   C3604:  {density: 8.50, base_price_yen_per_kg: 1850, range: {low: 1841, typical: 1850, high: 1860}, source: "JMD 黄銅丸棒25mm"}
+  C1100:  {density: 8.89, base_price_yen_per_kg: 2500, source: "general(タフピッチ銅の丸棒。C3604×約1.35)"}
+  CAC403: {density: 8.80, base_price_yen_per_kg: 3000, source: "general(青銅鋳物 旧BC3 の連鋳棒。要確認)"}
+  CAC406: {density: 8.80, base_price_yen_per_kg: 2800, source: "general(青銅鋳物 旧BC6 の連鋳棒。要確認)"}
   銅タングステン: {density: 15.0, base_price_yen_per_kg: 25000, source: "general(放電電極用CuW。比重は組成で14〜17。要確認)"}
   超硬:   {density: 14.8, base_price_yen_per_kg: 15000, source: "general(WC-Co G5相当の素材棒。要確認)"}
   # ---- 樹脂・ゴム(板・棒の問屋レベル推定。すべて general) ----
@@ -77,6 +80,9 @@ aliases:
   A2017: [A2017, ジュラルミン, "A2017-T4", 17S, "17S切板"]
   A7075: [A7075, 超々ジュラルミン, "A7075-T6", YH75, "YH75切板"]   # YH75=白銅の高強度アルミ。単価(約4,000円/kg)から7075系と判断(2026-10-30。白銅の資料で未確認)
   C3604: [C3604, 快削黄銅, 真鍮, 黄銅, BsBM]
+  C1100: [C1100, C1100P, C1100B, C1100BD, "C1100BE", タフピッチ銅, 純銅]
+  CAC403: [CAC403, BC3, "BC-3"]
+  CAC406: [CAC406, BC6, "BC-6", 青銅, 砲金]
   銅タングステン: [銅タングステン, CuW, "Cu-W", タングステン銅]
   超硬: [超硬, 超硬合金, WC, "超硬(G5相当)", G5]
   POM: [POM, ジュラコン, ポリアセタール, デルリン, ジュラコンM90, "POM(白)", "POM(黒)"]

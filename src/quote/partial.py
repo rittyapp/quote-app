@@ -161,7 +161,7 @@ def compute(est, rec: dict, qty: int, main: bool = True) -> dict:
     drop = {"machining_override", "outsourcing_yen", "subcontract_yen", "override_unit_price", "partial"} | ({"material_yen"} if P and (mat_ex or n > 1) else set())
     base = est._unit_full({**rec, "adjust": {k: v for k, v in a.items() if k not in drop}}, prod, buy=not split and a.get("subcontract_yen") in (None, ""))
     corr, bought = base["corrections"], bool((base.get("buy_quote") or {}).get("applied"))
-    kc = corr["process"] * corr["global"] * corr["drawing"]
+    kc = corr["process"] * corr["global"] * corr["drawing"] * corr.get("size", 1.0) * corr.get("price", 1.0)
 
     # ---- 材料
     mat = dict(base["material"])
