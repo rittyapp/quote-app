@@ -181,19 +181,25 @@ dialog.wide{max-width:1100px}
 #dCorr h2{position:sticky;top:0;z-index:20;background:var(--panel);margin:-16px -18px 10px;padding:12px 18px 10px;border-bottom:1px solid var(--line)}   /* 設定: タブと 保存・閉じる をいつも上に(2026-12-21) */
 #dFacts.wide{max-width:min(1500px,96vw)}
 .fxTop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;align-items:start}
-#dFacts h2{position:sticky;top:0;z-index:20;background:var(--panel);margin:-16px -18px 10px;padding:12px 18px 10px;border-bottom:1px solid var(--line)}   /* 上へ・下へ・閉じる をいつも上に(2026-12-25) */
-.fxTop>div:first-child{position:sticky;top:64px}
-@media (max-width:900px){.fxTop{grid-template-columns:1fr}.fxTop>div:first-child{position:static}}
+#dFacts h2{position:sticky;top:0;z-index:20;background:var(--panel);margin:-16px -18px 0;padding:12px 18px 10px;border-bottom:1px solid var(--line)}   /* 上へ・下へ・閉じる をいつも上に(2026-12-25) */
+.fxTop>div:first-child{position:sticky;top:var(--fxH,56px);padding-top:8px}
+#fxHead{display:grid;grid-template-columns:var(--fxL,minmax(0,1fr)) 8px var(--fxR,minmax(0,1.15fr));gap:6px;align-items:center}      /* 下の図面・右側と同じ幅で分ける(タブが右側の真上に来る) */
+.fxMv{display:flex;gap:6px;margin-left:auto;white-space:nowrap} #fpBody{overflow-x:auto} #fpBody .costtbl{min-width:560px} .fxTi{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .fxNav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+#fReasonsBox{position:sticky;top:var(--fxH,56px);z-index:15;margin-top:0;padding:8px 10px;background:color-mix(in srgb,#f5c518 16%,var(--panel));border-color:color-mix(in srgb,#f5c518 65%,var(--line));box-shadow:0 6px 8px -7px rgba(0,0,0,.35)}
+#fReasonsBox h3{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 4px} #fReasonsBox h3 button{font-size:12px;padding:2px 10px} #fxAt{margin-left:auto;font-weight:400}
+#fReasons label{display:block} #fReasons.few label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #fReasons.few label:nth-child(n+4){display:none} #fReasons:not(.few){max-height:45vh;overflow:auto}
+@media (max-width:900px){#fxHead{grid-template-columns:1fr} .fxGap{display:none} .fxTop{grid-template-columns:1fr}.fxTop>div:first-child{position:static}}
 .fxR .grid2{grid-template-columns:1fr}
-.fxTabs{display:flex;border-bottom:1px solid var(--line);margin-bottom:8px}
-.fxTabs button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:6px 12px}
+.fxTabs{display:flex;font-size:14px;font-weight:400}
+.fxTabs button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:6px 12px;white-space:nowrap}
 .fxTabs button.on{border-bottom-color:var(--accent);font-weight:700}
 .factform .conf{background:color-mix(in srgb,#e8772e 16%,var(--panel));border-color:#e8772e}
 .confai{font-size:11.5px;font-weight:400;color:#b45309;margin-top:2px} .confai button{padding:0 6px;font-size:11px}
 .confbar{background:color-mix(in srgb,#e8772e 12%,var(--panel));border:1px solid #e8772e;border-radius:6px;padding:6px 10px;margin-bottom:8px}
 .edited.pre{color:#7c3aed} .edited.cf{color:#c2410c} [data-goocr]{cursor:pointer}
 #fPrice[data-tab="cost"] .fpAna, #fPrice[data-tab="ana"] .fpCost{display:none}
-.fxTop.fxSplit{grid-template-columns:var(--fxL,1fr) 8px var(--fxR,1.15fr);gap:6px}
+.fxTop.fxSplit{grid-template-columns:var(--fxL,minmax(0,1fr)) 8px var(--fxR,minmax(0,1.15fr));gap:6px}
+@media (max-width:900px){.fxTop.fxSplit{grid-template-columns:minmax(0,1fr)} .fxTop.fxSplit>.fxBar{display:none}}
 .fxBar{cursor:col-resize;background:var(--line);border-radius:4px;align-self:stretch;min-height:200px}
 .fxBar:hover{background:var(--accent)}
 .costtbl td{padding:3px 6px} .costtbl input.uin{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-color:color-mix(in srgb,var(--accent) 55%,var(--line))} .reAna{padding:1px 8px;font-size:12px;margin-left:4px} .srcTag{display:inline-block;font-size:11px;padding:0 6px;border-radius:8px;background:color-mix(in srgb,var(--accent) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));white-space:nowrap} .reAna:disabled{opacity:.35} .costtbl td.muted{white-space:normal} .costtbl input{width:110px;text-align:right} .costtbl .muted{font-size:11.5px}
@@ -534,19 +540,19 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 </div></dialog>
 
 <dialog id="dFacts" class="wide"><div class="in">
-  <h2 style="display:flex;align-items:center;gap:8px">図面詳細 <span class="small" id="fTitle"></span><span style="margin-left:auto"></span><button id="fxUp" title="一覧の1つ上の図面へ(今の並び順)">▲ 上へ</button><button id="fxDown" title="一覧の1つ下の図面へ(今の並び順)">▼ 下へ</button><button class="fx-close">閉じる</button></h2>
+  <h2 id="fxHead"><div class="fxTi">図面詳細 <span class="small" id="fTitle"></span></div><span class="fxGap"></span>
+    <div class="fxNav"><div class="fxTabs"><button data-fx="cost" class="on">原価</button><button data-fx="ana">解析結果</button><button data-fx="ocr">読取内容</button><button data-fx="mat">材料候補</button></div><div class="fxMv"><button id="fxUp" title="一覧の1つ上の図面へ(今の並び順)">▲ 上へ</button><button id="fxDown" title="一覧の1つ下の図面へ(今の並び順)">▼ 下へ</button><button class="fx-close">閉じる</button></div></div></h2>
   <div class="fxTop">          <!-- 図面詳細 B案(2026-10-24): 左に図面、右をタブで切り替え -->
   <div><img id="fImg" title="クリックで画面いっぱいに大きく表示(長押しして囲むと、そこを拡大)。ダブルクリックで原本(PDF)を開く" style="cursor:zoom-in;width:100%;border:1px solid var(--line);border-radius:4px;background:#fff" alt="図面"></div>
     <div class="fxR">
-      <div class="fxTabs"><button data-fx="cost" class="on">原価</button><button data-fx="ana">解析結果</button><button data-fx="ocr">読取内容</button><button data-fx="mat">材料候補</button><span id="fxAt" class="small muted" style="margin-left:auto;align-self:center;padding-right:4px"></span></div>
+      <!-- 要確認: どのタブでも、下へ送っても、いつも同じ位置に。普段は3行まで(2026-12-26 ユーザー指示) -->
+      <div class="box" id="fReasonsBox"><h3><span>要確認(図面で確かめたらチェック → 確認済みにする)</span><button id="fRevAll" hidden></button><button id="fRevOk" class="primary" hidden></button><span id="fxAt" class="small muted"></span></h3><div id="fReasons"></div></div>
       <div data-fxp="cost ana">
   <div class="box pr" id="fPrice"><h3>金額の計算と決定</h3><div id="fpBody" class="small">読み込み中…</div></div>
       </div>
       <div data-fxp="mat" hidden><div id="fMat" class="small">読み込み中…</div></div>
       <div data-fxp="ocr" hidden>
   <p class="small">AIの読み取りを図面と見比べて直します。保存すると価格を計算し直し、直した内容は履歴に残ります(AIの読み違いの記録として、手順書や類似検索の改善に使います)。選択肢は config の正規値です。</p>
-  <!-- 要確認・訂正のメモはスクロールしなくても見えるように一番上(2026-10-30 ユーザー指示) -->
-  <div class="box" id="fReasonsBox"><h3>要確認(図面で確かめたらチェック → 確認済みにする)</h3><div id="fReasons"></div></div>
   <div class="form"><label>訂正のメモ</label><input type="text" id="fNote" placeholder="例: 幅は10.0(19.6は読み違い) / 客先に確認済み"></div>
     <div id="fConf"></div>
     <div><div class="factform" id="fForm"></div></div>
@@ -1049,6 +1055,24 @@ function fxTab(t){ if(t === "mat") setTimeout(()=>{ const sb = document.querySel
   document.querySelectorAll("#dFacts [data-fx]").forEach(b=>b.classList.toggle("on", b.dataset.fx===t));
   document.querySelectorAll("#dFacts [data-fxp]").forEach(p=>p.hidden = !p.dataset.fxp.split(" ").includes(t));
   const pr = $("#fPrice"); if(pr) pr.dataset.tab = t; fxAtShow(t); }
+// 要確認(2026-12-26 ユーザー指示): 普段は3行まで。多い時・長くて切れた時は「全て表示」。チェックすると、どのタブからでも確認済みにできる
+function fRevShow(list, all){
+  const b = $("#fReasons"); b.dataset.all = all ? 1 : "";
+  b.innerHTML = list.length ? list.map(x=>`<label title="${esc(x)}"><input type="checkbox" value="${esc(x)}"> ${esc(x)}</label>`).join("") : `<span class="small">なし</span>`; fRevFit(); }
+function fRevFit(){
+  const b = $("#fReasons"), n = b.querySelectorAll("label").length; b.classList.add("few");
+  const cut = n > 3 || [...b.querySelectorAll("label")].some(l=>l.scrollWidth > l.clientWidth + 1), all = cut && !!b.dataset.all;
+  b.classList.toggle("few", !all); $("#fRevAll").hidden = !cut; $("#fRevAll").textContent = all ? "3行に戻す" : `全て表示(${n}件)`; fRevBtn(); }
+function fRevBtn(){ const c = document.querySelectorAll("#fReasons input:checked").length; $("#fRevOk").hidden = !c; $("#fRevOk").textContent = `${c}件を確認済みにする`; }
+$("#fRevAll").onclick = ()=>{ $("#fReasons").dataset.all = $("#fReasons").dataset.all ? "" : 1; fRevFit(); };
+$("#fReasons").addEventListener("change", fRevBtn);
+new ResizeObserver(()=>{ if($("#dFacts").open) fRevFit(); }).observe($("#fReasonsBox").parentElement);      // 幅を変えた時
+$("#fRevOk").onclick = async()=>{      // 確認済みだけを保存する(画面は閉じない。ほかの欄の保存していない変更はそのまま残す)
+  const resolved = [...document.querySelectorAll("#fReasons input:checked")].map(i=>i.value), id = fCur && fCur.id; if(!resolved.length || !id) return;
+  try{ const res = await api("/api/facts", {id, patch: {}, resolved, note: ""}), i = rows.findIndex(r=>r.id===id); if(i>=0) rows[i] = res.row; render();
+    toast(`${resolved.length} 件を確認済みにしました`); if(!fCur || fCur.id !== id) return;
+    const j = await api("/api/facts?id=" + encodeURIComponent(id)); if(!fCur || fCur.id !== id) return;
+    fRevShow(j.reasons, $("#fReasons").dataset.all); if(!pDirty) loadPricing(id); }catch(e){ toast("確認済みにできませんでした: " + e.message); } };
 function fxAtShow(t){              // タブごとの日時(2026-11-02): 原価=変更日時 / 解析結果=解析日時 / 材料候補=変更日時。読取内容は入力日時
   const el = $("#fxAt"); if(!el) return; t = t || (document.querySelector("#dFacts [data-fx].on")||{}).dataset?.fx;
   const r = (typeof fCur !== "undefined" && fCur && rows.find(x=>x.id===fCur.id)) || {};
@@ -1083,10 +1107,11 @@ function fxAfterAsk(){ if(fxNav){ const n = fxNav; fxNav = null; active = n; ope
   top.insertBefore(bar, top.children[1]); top.classList.add("fxSplit");
   bar.addEventListener("pointerdown", ev=>{ ev.preventDefault(); bar.setPointerCapture(ev.pointerId);
     const r = top.getBoundingClientRect();
-    const mv = e=>{ const x = Math.min(Math.max(e.clientX - r.left, r.width*0.2), r.width*0.8); top.style.setProperty("--fxL", x+"px"); top.style.setProperty("--fxR", "1fr"); };
+    const mv = e=>{ const x = Math.min(Math.max(e.clientX - r.left, r.width*0.2), r.width*0.8); const d = $("#dFacts"); d.style.setProperty("--fxL", x+"px"); d.style.setProperty("--fxR", "minmax(0,1fr)"); };
     const up = ()=>{ bar.removeEventListener("pointermove", mv); bar.removeEventListener("pointerup", up); };
     bar.addEventListener("pointermove", mv); bar.addEventListener("pointerup", up); });
-  $("#dFacts").addEventListener("close", ()=>{ top.style.removeProperty("--fxL"); top.style.removeProperty("--fxR"); fxNav = null; });
+  $("#dFacts").addEventListener("close", ()=>{ $("#dFacts").style.removeProperty("--fxL"); $("#dFacts").style.removeProperty("--fxR"); fxNav = null; });
+  new ResizeObserver(()=>{ const h = $("#fxHead").offsetHeight; if(h) $("#dFacts").style.setProperty("--fxH", h+"px"); }).observe($("#fxHead"));      // 上の段の高さ(幅が狭いと2段になる)
 })();
 function buySrc(r){ const b = r.buy_src; if(!b) return "";       // 仕入先の資料から入れた図面(客先の図面とは別のファイルなので、同じ図番が2つ並ぶことがある。2026-12-24 ユーザー指示)
   return `<a class="qd" style="background:#fde68a;color:#78350f;text-decoration:none" target="_blank" href="/api/buyq/doc?f=${encodeURIComponent(b.file)}#page=${b.page||1}" onclick="event.stopPropagation()" title="仕入先の資料から入れた図面です。押すと元の資料を開きます&#10;${esc(b.file)} ${b.page||1}ページ">仕入図</a>`; }
@@ -2431,7 +2456,7 @@ async function openFacts(id, tab){
     $("#fForm").querySelectorAll("[data-adopt]").forEach(b=>b.onclick = (ev)=>{ ev.preventDefault(); adoptAi([b.dataset.adopt]); });
     const all = $("#fAdoptAll"); if(all) all.onclick = ()=>{ if(confirm(`違う所 ${n} 件をすべてAIの値にしますか?`)) adoptAi(null); }; }
   $("#fForm").querySelectorAll("[data-k]").forEach(el=>{ el.dataset.orig = el.value; el.addEventListener("input", ()=>el.classList.toggle("changed", el.value!==el.dataset.orig)); el.addEventListener("change", ()=>el.classList.toggle("changed", el.value!==el.dataset.orig)); });
-  $("#fReasons").innerHTML = j.reasons.length ? j.reasons.map((x,i)=>`<label style="display:block"><input type="checkbox" value="${esc(x)}"> ${esc(x)}</label>`).join("") : `<span class="small">なし</span>`;
+  fRevShow(j.reasons);
   renderMat(j.material || {});
   fxTab(tab || "cost");              // 開いたら「原価」から(鉛筆マークから開いた時は「読取内容」)
   $("#fNote").value = "";
