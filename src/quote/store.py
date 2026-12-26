@@ -381,8 +381,8 @@ def _reason_list(x) -> list:
 
 def _bars(m: dict):
     """在庫の丸棒を使う図面: [{key: "S45C|20", dia, len(1個), qty, per_bar, bars, bar_mm, need_mm}]。使わない図面は None"""
-    from .stock import key
-    return [{"key": f"{s['grade']}|{key(s['dia'])}", **{k: s.get(k) for k in ("grade", "dia", "len", "qty", "per_bar", "bars", "bar_mm", "need_mm")}}
+    from .stock import item_key
+    return [{"key": item_key(s), **{k: s.get(k) for k in ("grade", "spec", "dia", "len", "qty", "per_bar", "bars", "bar_mm", "need_mm")}}
             for s in ([m["stock"]] if m.get("stock") else [p["stock"] for p in m.get("parts") or [] if isinstance(p, dict) and p.get("stock")]) if s.get("grade")] or None
 
 

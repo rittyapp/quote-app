@@ -45,13 +45,13 @@ async function load(){ try{ D = await api("/api/stock/items"); }catch(e){ return
 const F = [["normal","通常ストック","number"],["count","今の本数","number"],["low","手配の目安","number"],["ordered","手配日","date"],["order_n","手配本数","number"],["due","入荷予定","date"],["memo","メモ","text"]];
 function draw(){
   const rows = D.rows.filter(r=>(!$("#g").value || r.grade===$("#g").value) && (!$("#f").checked || r.uses.length || F.some(f=>r[f[0]] != null)));
-  $("#info").textContent = !D.rows.length ? "まだ棒がありません。見積アプリの 設定 →「旋盤」の材料価格表に価格を入れると、その直径がここに並びます。"
-    : `${D.top ? "" : "今はトップに出していません(設定 →「旋盤」)。"}${D.calc ? "今の本数が 0 の棒は、計算に使いません。" : "ここの数は、見積の計算には使っていません。"} 行の ▶ で、その棒を使う図面が出ます。「使う予定」にした図面の分だけ「予定」に数え、「使った」にすると今の本数から引きます。`;
-  $("#t thead").innerHTML = rows.length ? `<tr><th></th><th>材質</th><th class="num">直径</th><th class="num">定尺(mm)</th><th class="num">価格</th>${F.slice(0,2).map(f=>`<th>${f[1]}</th>`).join("")}<th class="num">予定(本)</th><th class="num">残り見込み</th>${F.slice(2).map(f=>`<th>${f[1]}</th>`).join("")}</tr>` : "";
+  $("#info").textContent = !D.rows.length ? "まだ棒がありません。見積アプリの 設定 →「旋盤」の材料価格表に価格を入れると、その棒がここに並びます。"
+    : `${D.top ? "" : "今はトップに出していません(設定 →「旋盤」)。"}${D.calc ? "今の本数が 0 の棒は、計算に使いません。" : "ここの数は、見積の計算には使っていません。"} 行の ▶ で、その棒を使う図面が出ます。メモが「参考例」の行は、見本の数です。「使う予定」にした図面の分だけ「予定」に数え、「使った」にすると今の本数から引きます。`;
+  $("#t thead").innerHTML = rows.length ? `<tr><th></th><th>材質</th><th>規格</th><th class="num">直径</th><th class="num">定尺(mm)</th><th class="num">価格</th>${F.slice(0,2).map(f=>`<th>${f[1]}</th>`).join("")}<th class="num">予定(本)</th><th class="num">残り見込み</th>${F.slice(2).map(f=>`<th>${f[1]}</th>`).join("")}</tr>` : "";
   const inp = (r, f)=>`<td><input type="${f[2]}" ${f[2]==="number"?'step="any" min="0"':""} class="${f[0]}" data-k="${esc(r.key)}" data-f="${f[0]}" value="${esc(r[f[0]] ?? "")}"></td>`;
-  $("#t tbody").innerHTML = rows.map(r=>`<tr class="${r.warn?"warn":""}"><td>${r.uses.length?`<button data-o="${esc(r.key)}" style="padding:1px 7px">${open_.has(r.key)?"▼":"▶"} ${r.uses.length}</button>`:""}</td><td><b>${esc(r.grade)}</b></td><td class="num"><b>φ${r.dia}</b></td><td class="num">${n(r.bar_mm)}</td><td class="num">${r.price==null?`<span class="small">価格表に無い</span>`:n(r.price)+" "+esc(r.unit)}</td>
+  $("#t tbody").innerHTML = rows.map(r=>`<tr class="${r.warn?"warn":""}"><td>${r.uses.length?`<button data-o="${esc(r.key)}" style="padding:1px 7px">${open_.has(r.key)?"▼":"▶"} ${r.uses.length}</button>`:""}</td><td><b>${esc(r.grade)}</b></td><td>${esc(r.spec||"")}</td><td class="num"><b>φ${r.dia}</b></td><td class="num">${n(r.bar_mm)}</td><td class="num">${r.price==null?`<span class="small">価格表に無い</span>`:n(r.price)+" "+esc(r.unit)}</td>
     ${F.slice(0,2).map(f=>inp(r,f)).join("")}<td class="num">${r.plan?n(r.plan):r.plan_mm?n(r.plan_mm)+"mm":""}</td><td class="num">${r.left==null?"":r.left<0?`<b class="need">${n(r.left)}</b>`:n(r.left)}</td>${F.slice(2).map(f=>inp(r,f)).join("")}</tr>
-    ${open_.has(r.key)?`<tr class="uses"><td colspan="14"><table><tr><th>状態</th><th>入力日</th><th>図番</th><th>品名</th><th>客先</th><th class="num">数量</th><th class="num">1個の長さ</th><th class="num">合計の長さ</th><th class="num">使う本数</th></tr>
+    ${open_.has(r.key)?`<tr class="uses"><td colspan="15"><table><tr><th>状態</th><th>入力日</th><th>図番</th><th>品名</th><th>客先</th><th class="num">数量</th><th class="num">1個の長さ</th><th class="num">合計の長さ</th><th class="num">使う本数</th></tr>
       ${r.uses.map(u=>`<tr><td><select data-u="${esc(u.id)}">${[["","見積だけ"],["plan","使う予定"],["used","使った"]].map(([v,l])=>`<option value="${v}" ${u.state===v?"selected":""}>${l}</option>`).join("")}</select></td><td>${esc(String(u.input_at||"").slice(0,10))}</td><td>${esc(u.drawing_no||u.id)}</td><td>${esc(u.part_name||"")}</td><td>${esc(u.customer||"")}</td><td class="num">${n(u.qty)}</td><td class="num">${n(u.len)}mm</td><td class="num">${n(u.need_mm)}mm</td><td class="num">${u.need==null?"定尺が未入力":n(u.need)}</td></tr>`).join("")}</table></td></tr>`:""}`).join(""); }
 $("#g").onchange = draw; $("#f").onchange = ()=>{ try{ localStorage.setItem("stockOnly", $("#f").checked ? "1" : "0"); }catch(e){} draw(); };
 $("#t").addEventListener("click", e=>{ const b = e.target.closest("[data-o]"); if(!b) return; const k = b.dataset.o; open_.has(k) ? open_.delete(k) : open_.add(k); draw(); });
@@ -60,7 +60,7 @@ $("#t").addEventListener("change", async e=>{ const t = e.target;
     if(t.dataset.u !== undefined){ await api("/api/stock/use", {id: t.dataset.u, state: t.value}); msg("保存しました"); await load(); return; }
     if(t.dataset.k){ await api("/api/stock/item", {key: t.dataset.k, vals: {[t.dataset.f]: t.value}}); msg("保存しました"); const r = D.rows.find(x=>x.key===t.dataset.k); r[t.dataset.f] = t.value === "" ? null : t.type === "number" ? Number(t.value) : t.value;
       r.left = r.count == null ? null : Math.round((r.count - r.plan) * 100) / 100; r.warn = r.left != null && (r.left < 0 || (r.low != null && r.left <= r.low)) && !r.ordered;
-      const tr = t.closest("tr"); tr.classList.toggle("warn", r.warn); tr.children[8].innerHTML = r.left == null ? "" : r.left < 0 ? `<b class="need">${n(r.left)}</b>` : n(r.left); }
+      const tr = t.closest("tr"); tr.classList.toggle("warn", r.warn); tr.children[9].innerHTML = r.left == null ? "" : r.left < 0 ? `<b class="need">${n(r.left)}</b>` : n(r.left); }
   }catch(x){ msg("保存できませんでした: " + x.message, true); } });
 $("#out").onclick = ()=>{ location.href = "/api/stock/items/xlsx"; };
 $("#in").onclick = ()=> $("#file").click();

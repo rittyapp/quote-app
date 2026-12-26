@@ -19,6 +19,14 @@ def env(tmp_path, monkeypatch):
     stock._C.update(sig=None, val={})
 
 
+@pytest.fixture
+def items(tmp_path, monkeypatch):
+    from quote import stock_items as si
+    monkeypatch.setattr(si, "FILE", tmp_path / "items.json")
+    si._C.update(sig=None, val={})
+    return si
+
+
 def rec(d=20, L=200, g="S45C", **f):
     return {"id": "t", "page_kind": "drawing", "quote_target": True, "process_main": "lathe", "header": {"quantity": 1}, "material": {"grade": g, "supply_code": "ROUND_MIGAKI"},
             "dimensions": {"diameter_mm": d, "length_mm": L}, "features": {"setups_estimated": 1, **f}, "extraction": {"status": "DONE"}, "provenance": {"input_at": "2026-12-20T10:00:00"}}
@@ -93,32 +101,81 @@ def test_materials_of_one_drawing():
 def test_excel_round_trip_and_bad_cells():
     from openpyxl import load_workbook
     v = stock.clean(V)
-    assert len(stock.SIZES) == 109 and 25.4 in v["sizes"]
-    x = stock.to_xlsx(v)
-    r = stock.parse(x, v)
-    assert r["value"]["grades"] == v["grades"] and (r["added"], r["changed"], r["removed"], r["bad"]) == (0, 0, 0, [])
-    wb = load_workbook(io.BytesIO(x))
+    r = stock.parse(stock.to_xlsx(v), v)
+    assert r["value"]["items"] == v["items"] and (r["added"], r["changed"], r["removed"], r["bad"]) == (0, 0, 0, [])
+    wb = load_workbook(io.BytesIO(stock.to_xlsx(v)))
     ws = wb.active
-    row = {ws.cell(i, 1).value: i for i in range(9, ws.max_row + 1)}
-    ws.cell(row[20], 2).value, ws.cell(row[22], 2).value, ws.cell(row[40], 2).value = "1,100円", None, "?"
-    ws.append([12.7, 650])
-    ws.cell(3, 4).value, ws.cell(4, 4).value, ws.cell(row[10], 4).value = "A5052", "円/kg", 1300
+    row = {(ws.cell(i, 1).value, ws.cell(i, 3).value): i for i in range(3, 9)}
+    ws.cell(row["S45C", 20], 5).value, ws.cell(row["S45C", 22], 5).value, ws.cell(row["S45C", 40], 5).value = "1,100円", None, "?"
+    for c, x in enumerate(["A5052", "±0.1", 10, 4000, 1300, "円/本", 5, 2], 1):
+        ws.cell(8, c).value = x
     b = io.BytesIO()
     wb.save(b)
     r = stock.parse(b.getvalue(), v)
-    g = {x["grade"]: x for x in r["value"]["grades"]}
-    assert g["S45C"]["prices"] == {"12.7": 650, "20": 1100, "25.4": 2000} and g["A5052"]["prices"] == {"10": 1300} and len(r["bad"]) == 1 and 12.7 in r["value"]["sizes"]
+    g = {stock.item_key(x): x for x in r["value"]["items"]}
+    assert g["S45C|20"]["price"] == 1100 and g["S45C|22"]["price"] is None and "S45C|40" not in g and len(r["bad"]) == 1
+    assert g["A5052|10|±0.1"]["bar_mm"] == 4000 and g["A5052|10|±0.1"]["as_is"] and (r["added"], r["removed"]) == (1, 1)
     with pytest.raises(ValueError):
         stock.parse(b"xx", v)
-    empty = load_workbook(io.BytesIO(stock.to_xlsx({}))).active
-    assert empty.max_row >= 109
+
+
+def test_old_excel_shape():
+    """2026-12-25 に配った、横に材質・縦に直径の Excel"""
+    from openpyxl import Workbook
+    wb = Workbook()
+    for r in (["説明"], ["材質", "S45C"], ["単位", "円/本"], ["定尺全長(mm)", 5500], ["切断しろ(mm)", 2], ["直径φ(mm)"], [10, 4000], [20, None]):
+        wb.active.append(r)
+    b = io.BytesIO()
+    wb.save(b)
+    x = stock.parse(b.getvalue(), {})["value"]["items"]
+    assert [(i["dia"], i["price"], i["bar_mm"], i["unit"], i["kerf_mm"]) for i in x] == [(10, 4000, 5500, "bar", 2)]
+
+
+def bar(spec, d, price, **k):
+    return {"grade": "S45C", "spec": spec, "dia": d, "unit": "bar", "bar_mm": 2000, "price": price, **k}
+
+
+def test_spec_length_and_waste_per_bar():
+    I = [bar("h9", 22, 2000, end_mm=100, kerf_mm=2), bar("h9", 20, 1800), bar("H7", 22, 5000), bar("黒皮", 22, 100), bar("黒皮", 25, 1000, bar_mm=5500, end_mm=300, kerf_mm=5)]
+    e = est(grades=None, items=I)
+    s = e.unit_price(rec(), 1)["material"]["stock"]
+    assert (s["dia"], s["spec"], s["bar_mm"], s["len"]) == (25, "黒皮", 5500, 215) and s["yen"] == round(1000 * 215 / 5200)       # 規格の違う棒は安い方。黒皮は取り代 3mm から
+    s = est(grades=None, items=I[:3]).unit_price(rec(), 1)["material"]["stock"]
+    assert (s["spec"], s["len"], s["yen"]) == ("h9", 212, round(2000 * 212 / 1900)) and "h9" in est(grades=None, items=I[:3]).unit_price(rec(), 1)["material"]["source_label"]
+    with pytest.raises(ValueError, match="2つ"):
+        stock.clean({"items": [bar("h7", 10, 1), bar("H7", 10.0, 2)]})
+    assert len(stock.clean({"items": [bar("h7", 10, 1), bar("h9", 10, 2), {"grade": "", "dia": ""}]})["items"]) == 2
+
+
+def test_as_is_needs_matching_fit():
+    I = [bar("h9", 20, 1000), bar("h7", 20, 1600), bar("g6", 20, 1800), bar("黒皮", 25, 500)]
+    e = est(grades=None, items=I, migaki={"on": True, "ld": 5})
+    pick = lambda **d: (lambda r: (r.get("spec"), r["as_is"]))(e.unit_price({**rec(), **d.pop("top", {}), "dimensions": {"diameter_mm": 20, "length_mm": 200, **d}}, 1)["material"]["stock"])      # noqa: E731
+    assert pick() == ("h9", True) and pick(tolerance="h7") == ("h7", True) and pick(tolerance="φ20 g6") == ("g6", True)
+    assert pick(tolerance="h6") == ("黒皮", False) and pick(tolerance="H7") == ("h9", True)                # H7 は穴。h6 の棒は無い
+    p = {"top": {"precision_class": "precision"}}
+    assert pick(**copy.deepcopy(p)) == ("黒皮", False) and pick(tolerance="h7", **copy.deepcopy(p)) == ("h7", True)
+
+
+def test_example_is_shown_but_not_used(items):
+    v = stock.view()
+    assert not v["saved"] and not v["on"] and stock.load() == {} and stock.current() == {}
+    assert len(stock.clean(v)["items"]) == len(v["items"]) and all(x["ref"] and x["price"] for x in v["items"])
+    for g in {x["grade"] for x in v["items"]}:
+        assert {6, 8, 10, 12, 30, 50} <= {x["dia"] for x in v["items"] if x["grade"] == g}
+    r = [x for x in items.view([])["rows"] if x["count"] is not None]
+    assert r and all(x["memo"] == "参考例" for x in r) and items.empty() == []
+    x = stock.parse(stock.to_xlsx(v), v)["value"]["items"]
+    assert all(i["ref"] for i in x)
+    items.put(r[0]["key"], {"count": 9})
+    assert items.load()["items"][r[0]["key"]]["count"] == 9 and len([x for x in items.view([])["rows"] if x["count"] is not None]) == len(r)
 
 
 def test_save_history_and_checks():
     stock.save(copy.deepcopy(V), "a")
-    assert stock.load()["on"] and stock.history()[0]["n"] == 5 and stock.past(stock.history()[0]["id"])["grades"] and stock.view()["names"]
+    assert stock.load()["on"] and stock.history()[0]["n"] == 5 and stock.past(stock.history()[0]["id"])["items"] and stock.view()["names"]
     assert stock.save({**V, "since": "new"})["since"][:4] > "2025"
-    for bad in ({"grades": [{"grade": "ナゾ合金X9"}]}, {"grades": [{"grade": "S45C"}, {"grade": "S45C"}]}, {"grades": [{"grade": "S45C", "unit": "bar", "prices": {"20": 1}}]}, {"dia_add": "abc"}):
+    for bad in ({"items": [{"grade": "ナゾ合金X9", "dia": 5}]}, {"items": [{"grade": "S45C", "dia": ""}]}, {"grades": [{"grade": "S45C", "unit": "bar", "prices": {"20": 1}}]}, {"dia_add": "abc"}):
         with pytest.raises(ValueError):
             stock.clean(bad)
     with pytest.raises(ValueError):
@@ -140,15 +197,7 @@ def test_bars_waste_and_cut_minutes():
         est(grades=[{**g, "end_mm": 1000}])
     v = stock.clean({**V, "grades": [g], "by_size": {"22": {"bar_mm": 2000}}})
     r = stock.parse(stock.to_xlsx(v), {})["value"]
-    assert r["grades"] == v["grades"] and r["by_size"] == v["by_size"]
-
-
-@pytest.fixture
-def items(tmp_path, monkeypatch):
-    from quote import stock_items as si
-    monkeypatch.setattr(si, "FILE", tmp_path / "items.json")
-    si._C.update(sig=None, val={})
-    return si
+    assert r["items"] == v["items"] and r["items"][0]["bar_mm"] == 2000
 
 
 def test_stock_items_count_and_undo(items):
@@ -186,9 +235,9 @@ def test_stock_items_excel(items):
     items.put("S45C|22", {"count": 4, "memo": "棚1"})
     wb = load_workbook(io.BytesIO(items.to_xlsx(items.view([])["rows"])))
     ws = wb.active
-    i = next(r for r in range(3, ws.max_row + 1) if ws.cell(r, 2).value == 22)
-    ws.cell(i, 4).value, ws.cell(i, 9).value, ws.cell(i, 6).value = 7, "-", "2026/12/30"
-    ws.cell(i + 1, 4).value = "たくさん"
+    i = next(r for r in range(3, ws.max_row + 1) if ws.cell(r, 3).value == 22)
+    ws.cell(i, 5).value, ws.cell(i, 10).value, ws.cell(i, 7).value = 7, "-", "2026/12/30"
+    ws.cell(i + 1, 5).value = "たくさん"
     b = io.BytesIO()
     wb.save(b)
     r = items.import_xlsx(b.getvalue())

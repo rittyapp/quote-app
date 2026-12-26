@@ -25,12 +25,20 @@ LABEL = {"normal": "通常ストック(本)", "count": "今の本数", "low": "�
 STATES = {"": "見積だけ", "plan": "使う予定", "used": "使った"}
 
 
+def _first() -> dict:
+    """まだ何も入れていない時: 価格表の参考例の棒に、参考の本数を入れて見せる(計算には、チェックするまで使わない)"""
+    from . import stock
+    from .stock_example import counts
+    ref, ex = {stock.item_key(x) for x in stock.shown()["items"] if x.get("ref")}, counts()
+    return {"top": False, "calc": False, "items": {k: dict(v) for k, v in ex.items() if k in ref}, "use": {}}
+
+
 def load() -> dict:
     try:
         st = FILE.stat()
         sig = (st.st_mtime_ns, st.st_size)
     except OSError:
-        return {"top": False, "calc": False, "items": {}, "use": {}}
+        return _first()
     with _LOCK:
         if _C["sig"] != sig:
             try:
@@ -82,7 +90,7 @@ def _clean(field: str, x):
 
 
 def _new(key: str, vals: dict) -> dict:
-    if not re.fullmatch(r"[^|]{1,30}\|[0-9.]{1,8}", key or ""):
+    if not re.fullmatch(r"[^|]{1,30}\|[0-9.]{1,8}(\|[^|]{1,20})?", key or ""):
         raise ValueError("棒の指定が正しくありません")
     return {f: _clean(f, vals[f]) for f in (*NUM, *TXT) if f in vals}
 
@@ -135,15 +143,12 @@ def need(b: dict) -> Optional[float]:
 def view(rows: list) -> dict:
     """在庫のページ用。rows = 一覧の行(store.summary)"""
     from . import stock
-    s, v = stock.load(), load()
-    out: dict = {}
-    for g in s.get("grades") or []:
-        for d in g.get("prices") or {}:
-            o = (s.get("by_size") or {}).get(d) or {}
-            out[f"{g['grade']}|{d}"] = {"grade": g["grade"], "dia": float(d), "price": g["prices"][d], "unit": stock.UNITS[g["unit"]], "bar_mm": o.get("bar_mm") or g.get("bar_mm")}
-    for k in v["items"]:
-        g, _, d = k.partition("|")
-        out.setdefault(k, {"grade": g, "dia": float(d), "price": None, "unit": "", "bar_mm": None})      # 価格表から外した棒も、数は残して見せる
+    s, v = stock.shown(), load()
+    out: dict = {stock.item_key(x): {"grade": x["grade"], "spec": x.get("spec") or "", "dia": float(x["dia"]), "price": x["price"], "unit": stock.UNITS[x["unit"]], "bar_mm": x.get("bar_mm")} for x in s["items"] if x.get("price")}
+    for k, i in v["items"].items():
+        g, d, sp = (k.split("|") + [""])[:3]
+        if k not in out and i.get("memo") != "参考例":
+            out[k] = {"grade": g, "spec": sp, "dia": float(d), "price": None, "unit": "", "bar_mm": None}      # 価格表から外した棒も、数は残して見せる
     for k, x in out.items():
         x.update(key=k, **{f: (v["items"].get(k) or {}).get(f) for f in (*NUM, *TXT)}, uses=[], plan=0.0, plan_mm=0)
     seen = set()
@@ -164,10 +169,10 @@ def view(rows: list) -> dict:
         x["left"] = None if x["count"] is None else round(x["count"] - x["plan"], 2)
         x["warn"] = bool(x["left"] is not None and (x["left"] < 0 or (x["low"] is not None and x["left"] <= x["low"])) and not x["ordered"])
         x["uses"].sort(key=lambda u: (u["state"] != "plan", u["state"] != "used", str(u["input_at"] or "")), reverse=False)
-    return {"top": v["top"], "calc": v["calc"], "on": bool(s.get("on")), "rows": sorted(out.values(), key=lambda x: (x["grade"], x["dia"]))}
+    return {"top": v["top"], "calc": v["calc"], "on": bool(s.get("on")), "rows": sorted(out.values(), key=lambda x: (x["grade"], x["dia"], x["spec"]))}
 
 
-HEAD = ["材質", "直径φ", *[LABEL[f] for f in ("normal", "count", "low", "ordered", "order_n", "due", "memo")]]
+HEAD = ["材質", "規格", "直径φ", *[LABEL[f] for f in ("normal", "count", "low", "ordered", "order_n", "due", "memo")]]
 FIELDS = ("normal", "count", "low", "ordered", "order_n", "due", "memo")
 
 
@@ -180,17 +185,17 @@ def to_xlsx(rows: list) -> bytes:
     ws.append(["黄色の所を書き換えて「Excelで入力」。空欄は変えません(消す時は - を入れる)"])
     ws.append(HEAD)
     for x in rows:
-        ws.append([x["grade"], x["dia"], *[x.get(f) for f in FIELDS]])
+        ws.append([x["grade"], x["spec"] or None, x["dia"], *[x.get(f) for f in FIELDS]])
     for r in ws.iter_rows():
         for c in r:
             c.font = Font(name="Meiryo UI", size=10, bold=c.row == 2, color="FFFFFF" if c.row == 2 else "000000")
             if c.row == 2:
                 c.fill = PatternFill("solid", fgColor="2F5FD0")
-            elif c.row > 2 and c.column > 2:
+            elif c.row > 2 and c.column > 3:
                 c.fill = PatternFill("solid", fgColor="FFF7D6")
-    for c, w in zip("ABCDEFGHI", (12, 9, 17, 11, 21, 13, 15, 13, 40)):
+    for c, w in zip("ABCDEFGHIJ", (12, 12, 9, 17, 11, 21, 13, 15, 13, 40)):
         ws.column_dimensions[c].width = w
-    ws.freeze_panes = "C3"
+    ws.freeze_panes = "D3"
     b = io.BytesIO()
     wb.save(b)
     return b.getvalue()
@@ -198,7 +203,7 @@ def to_xlsx(rows: list) -> bytes:
 
 def import_xlsx(data: bytes, by: str = "") -> dict:
     from openpyxl import load_workbook
-    from .stock import key
+    from .stock import item_key, spec_key
     try:
         ws = load_workbook(io.BytesIO(data), data_only=True).worksheets[0]
     except Exception:  # noqa: BLE001
@@ -217,7 +222,7 @@ def import_xlsx(data: bytes, by: str = "") -> dict:
         try:
             vals = {f: None if str(r[col[LABEL[f]]]).strip() in ("-", "ー") else r[col[LABEL[f]]] for f in FIELDS if LABEL[f] in col and r[col[LABEL[f]]] not in (None, "")}
             if vals:
-                k = f"{str(r[0]).strip()}|{key(r[col['直径φ']])}"
+                k = item_key({"grade": str(r[0]).strip(), "dia": r[col["直径φ"]], "spec": spec_key(r[col["規格"]]) if "規格" in col else ""})
                 news[k] = _new(k, vals)
         except (ValueError, TypeError) as ex:
             bad.append(f"{i}行目: {ex}")

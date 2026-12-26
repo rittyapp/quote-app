@@ -1239,7 +1239,7 @@ class H(BaseHTTPRequestHandler):
                 if u.path == "/api/stock":
                     return self._send(200, stock.past(q["id"]) if q.get("id") else stock.view())
                 it = u.path == "/api/stock/items/xlsx"
-                blob = stock_items.to_xlsx(stock_items.view(_rows_cached("all"))["rows"]) if it else stock.to_xlsx(stock.load())
+                blob = stock_items.to_xlsx(stock_items.view(_rows_cached("all"))["rows"]) if it else stock.to_xlsx(stock.shown())
                 self.send_response(200)
                 self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f"{'材料在庫' if it else '材料価格表'}_{datetime.now():%y%m%d}.xlsx"))
