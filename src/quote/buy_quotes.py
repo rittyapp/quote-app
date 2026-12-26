@@ -861,6 +861,11 @@ def ocr_doc(rel: str, supplier: str = "", date: str = "", orig_name: str = "", s
             if not dd and fn.get("date"):
                 dd = fn["date"]
                 guess["date"] = "ファイル名の日付(受け取った日)"
+            from . import buy_format
+            fm, fr = buy_format.pick(ocr, canon(sup_name)) if sup_name else (None, None)      # この会社のフォーマットを覚えていれば、それで読む(2026-12-26)
+            if fm:
+                out += [{**x, "supplier": canon(sup_name) or None, "date": dd, "file": rel, "sha": sha or None} for x in buy_format.to_rows(fm, fr, pno + 1)]
+                continue
             from .market import _ensure_lines
             lines = _ensure_lines(ocr)
             for r in extract_page(ocr, sup, cfg) if sup else []:
@@ -1020,7 +1025,7 @@ def _drawing_rows(have: set, unread: frozenset = frozenset()) -> list[dict]:
     return out
 
 
-_LIST_KEYS = ("id", "status", "supplier", "supplier_raw", "drawing_no", "name", "grade", "size", "qty", "unit_price", "date", "file", "page", "bulk", "guess", "unread", "human_fields", "at", "origin")
+_LIST_KEYS = ("id", "status", "supplier", "supplier_raw", "drawing_no", "name", "grade", "size", "qty", "unit_price", "date", "file", "page", "bulk", "guess", "unread", "human_fields", "at", "origin", "fmt")
 
 
 def list_rows() -> list[dict]:
@@ -1041,12 +1046,16 @@ def list_rows() -> list[dict]:
         elif st == "要確認" and q.get("bulk") and not q.get("human_fields"):
             st = "図面なし"                               # 【5】をまとめて読んだ物で、今の図面に合う図番が無い(2026-12-23)
         r = {k: q[k] for k in _LIST_KEYS if q.get(k) not in (None, "", [], {})}      # 画面で使う物だけ(空の欄は送らない。2026-12-24)
-        if not r.get("grade") and "grade" not in (q.get("human_fields") or []):
+        if not r.get("grade") and not q.get("fmt") and "grade" not in (q.get("human_fields") or []):      # 覚えたフォーマットで読んだ行は、材質を推定で埋めない(2026-12-26)
             g = q.get("material") or grade_in(f"{q.get('name') or ''} {q.get('size') or ''}")
             if g:
                 r.update(grade=g, guess={**(q.get("guess") or {}), "grade": "品名の文字から"} if not q.get("material") else q.get("guess"))
         if not q.get("drawing_no") and "drawing_no" not in (q.get("human_fields") or []) and (q.get("order_no") or q.get("item_no")):      # 図番が無い材料の見積は、注番か資料の No. を見せる(原価の照合には使わない)
             r.update(drawing_no=q.get("order_no") or f"{int(q['item_no']):02d}", guess={**(r.get("guess") or {}), "drawing_no": "お客様注番" if q.get("order_no") else "資料の No."})
+        if q.get("fmt") and not (q.get("check") or {}).get("ok", True):
+            r["why"] = " / ".join((q["check"].get("why") or [])[:2])
+        if q.get("fmt"):
+            r["seq"] = q.get("seq")
         r.update(id=q["id"], status=st, folder=known.get(q.get("_key") or ""))
         sc, src, sure = scope_of(q)
         r.update(scope_label=scope_label(sc), scope_sure=sure)
@@ -1066,7 +1075,7 @@ def list_rows() -> list[dict]:
             r["sent"] = {k: s.get(k) for k in ("at", "by", "id")}
         if f not in days:                                # 受け取った日時(ファイル名)の新しい順。無ければ資料の日付、それも無ければ入れた日時(2026-12-24 ユーザー指示)
             days[f] = buy5_batch.stamp(Path(f).name) or r.get("date") or r.get("at") or ""
-    out.sort(key=lambda r: r.get("page") or 0)
+    out.sort(key=lambda r: (r.get("page") or 0, r.get("seq") or 0))      # 資料に書いてある順
     out.sort(key=lambda r: (days[str(r.get("file") or "")], r.get("file") or ""), reverse=True)
     return out
 

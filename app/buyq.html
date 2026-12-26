@@ -59,6 +59,14 @@ button.send{border-color:var(--accent);color:var(--accent);font-weight:700;paddi
 .tile .th{display:block;height:230px;background:#fff;border-bottom:1px solid var(--line2)} .tile .th img{width:100%;height:100%;object-fit:contain;display:block}
 .tile>input{position:absolute;left:8px;top:8px;width:18px;height:18px} .tile .bs{position:absolute;right:8px;top:8px;display:flex;gap:4px}
 .tile .bd{padding:8px 10px 10px;display:flex;flex-direction:column;gap:2px;flex:1} .tile .bd .send,.tile .bd .b-sent{margin-top:auto;align-self:flex-start}
+#fd{width:min(1700px,97vw);max-width:none;height:94vh;max-height:none;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text)} #fd::backdrop{background:rgba(0,0,0,.45)}
+#fd .top{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+#fd .bd2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;padding:12px 16px} #fPg{position:relative;background:#fff;border:1px solid var(--line);user-select:none} #fPg img{width:100%;display:block}
+#fPg .cl{position:absolute;border-left:2px solid #2563eb;border-right:2px solid #2563eb;background:rgba(37,99,235,.09)} #fPg .cl.no{border-color:#9ca3af;background:rgba(120,120,120,.12)} #fPg .cl.hot{background:rgba(245,158,11,.22)}
+#fPg .cl b{position:absolute;left:0;right:0;top:-19px;height:19px;font-size:11px;line-height:19px;text-align:center;color:#fff;background:#2563eb;overflow:hidden;white-space:nowrap} #fPg .cl.no b{background:#9ca3af}
+#fPg .eg{position:absolute;top:0;bottom:0;width:12px;margin-left:-6px;cursor:col-resize;z-index:3;touch-action:none}
+#fd table{min-width:0;table-layout:auto;width:100%;font-size:12.5px} #fd td,#fd th{padding:4px 6px} #fd thead th{position:static} #fd .ng td{background:var(--warnbg)}
+@media (max-width:1000px){#fd .bd2{grid-template-columns:1fr}}
 </style><script>/* 接続の許可(2026-12-21): 許可が取り消されたら パスワードの画面に切り替える */
 (function(){const f=window.fetch;let done=false;window.fetch=async function(){const r=await f.apply(this,arguments);
 if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="required"){done=true;location.reload();}}catch(e){}}return r;};})();</script>
@@ -119,6 +127,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
     <span class="row" id="asBox" style="gap:6px"><input type="text" id="asSup" list="supList" placeholder="選んだ資料の会社" style="width:190px"><button id="asBtn" disabled title="選んだページの仕入先を、この会社にします。同じ送り元(ファイル名の頭の電話番号・会社名)の資料も、次からこの会社になります">会社を割り当てる</button></span>
     <button id="ignSel" disabled title="選んだ行を原価に使わない印にします。消えません。後で戻せます">選んだ行を使わない</button>
     <button id="useSel" disabled>選んだ行を使う(戻す)</button>
+    <span class="row" id="fmBox" style="gap:6px"><button id="fmBtn" disabled title="選んだ資料を開いて、どの位置の文字をどの項目に入れるかを、会社ごとに覚えさせます">フォーマットを学習</button><button id="rrBtn" disabled title="選んだ資料を、その会社の覚えたフォーマットで読み直します(AIは使いません)">再取得</button><label class="small" title="チェックが無い時は、人が入れた欄(青)をそのまま残します"><input type="checkbox" id="rrHum"> 人が直した欄も入れ替える</label><span class="small" id="rrSt"></span></span>
     <span class="sub" id="cnt"></span>
     <span class="row" style="gap:6px"><select id="csvBy" title="CSV を分ける単位"><option value="supplier">仕入先ごと</option><option value="customer">客先ごと</option></select><button id="csvOut" title="今の絞り込みに合う行を CSV に出します。2社以上は zip になります">CSV出力</button></span>
     <span class="sub" id="legend" style="margin-left:auto"><span class="legend">OCR の値</span> <span class="legend" style="background:var(--hum);border-color:var(--accent)">人が入れた値</span> <span class="legend" style="border-style:dashed;border-color:var(--warn);font-style:italic">推定(ファイル名・品名)</span> <span class="legend" style="outline:2px solid var(--warn)">未保存</span></span>
@@ -150,6 +159,15 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
 </section>
 </main>
 <datalist id="supList"></datalist>
+<dialog id="fd"><div class="top"><b id="fdT"></b><select id="fdSel" title="この会社に保存してあるフォーマット"></select><input type="text" id="fdNm" placeholder="フォーマットの名前(例 見積書)" style="width:200px">
+  <button id="fdAi" title="文字と位置だけを解析AIに渡して、列の割り振りを決めさせます(金額は伏せます)">解析AIにフォーマットを学習させる</button><button id="fdDraft" title="罫線・見出しと、直してある行から作り直します">下書きを作り直す</button>
+  <span style="flex:1"></span><button id="fdDel" hidden>このフォーマットを消す</button><button id="fdSave">保存</button><button class="primary" id="fdSaveR">保存して、選んだ資料を再取得</button><button id="fdX">閉じる</button>
+  <div class="small" id="fdMsg" role="status" style="flex-basis:100%"></div></div>
+  <div class="bd2"><div style="padding-top:4px"><div id="fPg"></div></div>
+    <div><h2>読み取りの結果 <span class="small muted" id="fdSum"></span></h2><div style="overflow:auto;max-height:42vh;border:1px solid var(--line);border-radius:8px;background:var(--card)"><table id="fdR"></table></div>
+      <h2 style="margin-top:16px">列の割り振り <span class="small muted" style="font-weight:400">左の図の青い線をつかんで動かせます</span></h2><div id="fdC"></div>
+      <div class="row" style="margin-top:8px"><button id="fdAdd">右端に列を足す</button><label class="small">1件が使う行 <select id="fdMul"></select></label><label class="small" title="例「材質:C3604」。チェックが無い時は、材質は空のままです"><input type="checkbox" id="fdGn"> 表の外の「材質:○○」を材質に入れる</label><label class="small" title="「φ」の文字が読めなかった時のため"><input type="checkbox" id="fdR2"> 寸法が2つの時は丸棒(φ)とみなす</label></div>
+      <div style="margin-top:10px"><label class="small">読み違いの置き換え(品名・材質・処理・備考。1行に1つ、例 <code>白了ル=白アル</code>)<br><textarea id="fdFix" rows="3" style="width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text)"></textarea></label></div></div></div></dialog>
 <div id="msg"></div>
 <script>
 const $ = s => document.querySelector(s);
@@ -171,7 +189,7 @@ function showTab(t){
   document.querySelector('[data-p="in"]').hidden = t !== "in";
   document.querySelector('[data-p="list"]').hidden = !(t === "pre" || t === "all");
   document.querySelector('[data-p="sup"]').hidden = t !== "sup";
-  if(SEL.size) SEL.clear(); ["#fStatus","#saveAll","#ignSel","#useSel","#legend","#asBox"].forEach(x => $(x).hidden = t === "pre"); $("#csvOut").parentElement.hidden = t === "pre";      // 解析前は、値がまだ無いので 直す・CSV のボタンを出さない
+  if(SEL.size) SEL.clear(); ["#fStatus","#saveAll","#ignSel","#useSel","#legend","#asBox","#fmBox"].forEach(x => $(x).hidden = t === "pre"); $("#csvOut").parentElement.hidden = t === "pre";      // 解析前は、値がまだ無いので 直す・CSV のボタンを出さない
   try{ localStorage.setItem("buyqTab", t); }catch(e){}
   if(t === "in"){ if(F5T) f5load(); return; }
   if(VER){ t === "sup" ? drawSups() : drawList(true); } if(BOOT) load();      // 変わっていなければ、中身は送られてこない
@@ -325,14 +343,15 @@ function drawList(reset){
         <td class="num">${inp(r,"qty","数量")}</td><td class="num">${inp(r,"unit_price","単価")}</td>
         <td class="num" style="text-align:right">${qty && up ? yen(qty*up) : ""}</td>
         <td class="small"><div class="ell" title="${esc(r.scope_label)}">${esc(r.scope_label||"")}${r.scope_sure||!r.scope_label?"":' <b class="warn">範囲は要確認</b>'}</div>
-          <div class="ell muted" title="${esc(r.folder||"")}">${r.folder ? "図面: " + esc(r.folder) + (r.bulk && r.status==="要確認" ? ' <b class="warn">まだ原価に使っていません</b>' : "") : (r.status==="要確認" ? "図面が見つかりません" : "")}</div></td>
+          ${r.why ? `<div class="warn" title="資料を開いて、値を確かめてください">⚠ ${esc(r.why)}</div>` : ""}<div class="ell muted" title="${esc(r.folder||"")}">${r.folder ? "図面: " + esc(r.folder) + (r.bulk && r.status==="要確認" ? ' <b class="warn">まだ原価に使っていません</b>' : "") : (r.status==="要確認" ? "図面が見つかりません" : "")}</div></td>
         <td><button data-save ${DIRTY[r.id]?"":"disabled"}>保存</button></td></tr>`; }).join("");
   }).join("") || `<tr><td colspan="11" class="sub" style="padding:20px">${TAB==="pre"?"解析前の資料はありません(全部読み終わっています)":"行がありません"}</td></tr>`;
   wireList(); updBtns();
 }
+const filesSel = () => [...new Set(ROWS.filter(r => SEL.has(r.id) && /\.pdf$/i.test(r.file||"")).map(r => r.file))];
 function dirtyCount(){ return Object.keys(DIRTY).length; }
 function updBtns(){ const n = dirtyCount(); $("#saveAll").disabled = !n; $("#saveAll").textContent = n ? `変更をまとめて保存(${n} 行)` : "変更をまとめて保存";
-  $("#ignSel").disabled = $("#useSel").disabled = $("#asBtn").disabled = !SEL.size; const k = pagesOf(SEL).length; $("#sendSel").disabled = !k; $("#sendSel").textContent = "選んだ図面を自動見積に入れる" + (k ? `(${k} 枚)` : ""); }
+  $("#ignSel").disabled = $("#useSel").disabled = $("#asBtn").disabled = $("#fmBtn").disabled = $("#rrBtn").disabled = !SEL.size; { const n = filesSel().length; $("#rrBtn").textContent = "再取得" + (n ? `(${n} 件)` : ""); } const k = pagesOf(SEL).length; $("#sendSel").disabled = !k; $("#sendSel").textContent = "選んだ図面を自動見積に入れる" + (k ? `(${k} 枚)` : ""); }
 function wireList(){
   const tb = $("#tbl tbody");
   tb.querySelectorAll("input[data-f]").forEach(i => i.oninput = () => {
@@ -391,6 +410,62 @@ async function assign(name){       // 選んだページに会社を割り当て
   $("#asBtn").disabled = true; $("#busy").textContent = "割り当てています…";
   try{ const j = await api("/api/buyq/edit_many", {qids: ids, fields: {supplier: name}}); SEL.clear(); say(`${pg.size} ページを「${name}」にしました${learnTxt(j)}`); await load(); drawList(); }catch(e){ say(e.message, false); }
   $("#busy").textContent = ""; updBtns(); }
+// ---------- 仕入先ごとのフォーマット・再取得(2026-12-26 ユーザー指示)
+let FD = null, FF = {}, FM = {}, FALL = [], FT = null, FN = 0;
+const fmsg = (t, bad) => { $("#fdMsg").textContent = t || ""; $("#fdMsg").className = "small" + (bad ? " bad" : ""); };
+async function fmtOpen(){
+  const r = ROWS.find(x => SEL.has(x.id) && /\.pdf$/i.test(x.file||"")); if(!r) return say("PDF の資料を選んでください", false);
+  const page = r.page || 1, rows = ROWS.filter(x => x.file === r.file && (x.page||1) === page && x.unit_price), sup = val(r, "supplier"); if(!sup) return say("先に、この資料の会社を割り当ててください", false);
+  const taught = rows.map(x => { const f = {}; for(const k of ["drawing_no","name","grade","size"]) if((x.human_fields||[]).includes(k) || (DIRTY[x.id] && k in DIRTY[x.id])) f[k] = val(x, k) ?? ""; return {unit_price: x.unit_price, qty: x.qty, fields: f}; }).filter(x => Object.keys(x.fields).length);
+  FD = {file: r.file, page, supplier: sup, taught, fmt: null, res: null, files: filesSel()}; const me = FD;
+  $("#fdT").textContent = `「${nfkc(sup)}」のフォーマット`; $("#fPg").innerHTML = `<img alt="資料" src="/mimg/l/${encodeURIComponent(r.file)}/${page}">`; $("#fdR").innerHTML = $("#fdC").innerHTML = $("#fdSum").textContent = ""; $("#fdSel").innerHTML = "";
+  if(!$("#fd").open) $("#fd").showModal(); fmsg("資料の文字を読んでいます(初めての資料は数十秒かかります)…"); fBusy(true);
+  try{ const [a, j] = await Promise.all([api("/api/buyq/format"), api("/api/buyq/format", {do:"open", file:r.file, page, supplier:sup, taught})]); if(FD !== me) return;
+    FALL = a.formats; FF = a.fields; FM = a.multi; $("#fdMul").innerHTML = Object.entries(FM).map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join(""); FD.draft = j.draft; fBusy(false); if(j.rot) $("#fPg img").style.transform = "rotate(180deg)"; fSet(j.use || {...j.draft, id:"", name:""});
+    fmsg(j.use ? `保存してある「${j.use.name}」を重ねています。ずれていれば、直して保存してください` : `アプリが下書きを作りました。${j.draft.note||""}${j.draft.note ? "。" : ""}違う所は、右の表か、図の線で直してください`); if(j.ai && j.ai.state === "run") fAiWait(); }
+  catch(e){ if(FD === me) fmsg("開けませんでした: " + e.message, true); } }
+function fBusy(b){ ["#fdAi","#fdDraft","#fdSave","#fdSaveR","#fdAdd"].forEach(x => $(x).disabled = b); }
+function fSel(){ const mine = FALL.filter(f => nfkc(f.supplier) === nfkc(FD.supplier)); $("#fdSel").innerHTML = mine.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join("") + `<option value="">＋新しいフォーマット</option>`; $("#fdSel").value = FD.fmt.id || ""; $("#fdDel").hidden = !FD.fmt.id; }
+function fSet(f){ FD.fmt = JSON.parse(JSON.stringify(f)); FD.fmt.supplier = FD.supplier; $("#fdNm").value = f.name || ""; $("#fdMul").value = f.multi || "one"; $("#fdGn").checked = !!f.grade_note; $("#fdR2").checked = !!f.round2; $("#fdFix").value = (f.fix||[]).map(x => x.join("=")).join("\n"); fSel(); fDraw(); fTest(true); }
+function fDraw(){ const c = FD.fmt.columns, p = $("#fPg"), top = FD.fmt.y0, h = Math.max(0.03, FD.fmt.y1 - FD.fmt.y0); p.querySelectorAll(".cl,.eg").forEach(x => x.remove());
+  c.forEach((x, i) => { const st = `top:${top*100}%;height:${h*100}%;`;
+    p.insertAdjacentHTML("beforeend", `<div class="cl ${x.field?"":"no"}" data-c="${i}" style="${st}left:${x.x0*100}%;width:${(x.x1-x.x0)*100}%"><b title="${esc(FF[x.field])}">${esc(FF[x.field])}</b></div>`);
+    if(!i || Math.abs(c[i-1].x1 - x.x0) > 0.0005) p.insertAdjacentHTML("beforeend", `<div class="eg" data-e="${i}|x0" style="${st}left:${x.x0*100}%"></div>`); p.insertAdjacentHTML("beforeend", `<div class="eg" data-e="${i}|x1" style="${st}left:${x.x1*100}%"></div>`); });
+  $("#fdC").innerHTML = c.map((x, i) => `<span style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 6px 0" data-r="${i}"><span class="small muted">${i+1}</span><select data-cf="${i}" aria-label="${i+1}番目の列の項目">${Object.entries(FF).sort((a,b) => (a[0]==="")-(b[0]==="")).map(([k,v]) => `<option value="${k}" ${k===x.field?"selected":""}>${esc(v)}</option>`).join("")}</select><button data-half="${i}" title="この列を2つに分ける" style="padding:2px 7px">分ける</button><button data-cdel="${i}" title="この列を消す(左の列に足す)" style="padding:2px 7px">×</button></span>`).join("");
+}
+function fTest(now){ clearTimeout(FT); const n = ++FN; FT = setTimeout(async () => { if(!FD || !FD.fmt) return; try{ const r = await api("/api/buyq/format", {do:"test", file:FD.file, page:FD.page, fmt:FD.fmt}); if(n !== FN || !FD) return; FD.res = r; fRes(r); }catch(e){ if(n === FN){ $("#fdR").innerHTML = ""; $("#fdSum").textContent = ""; fmsg(e.message, true); } } }, now ? 0 : 350); }
+function fRes(r){ const ks = ["drawing_no","name","grade","size","qty","unit_price","amount","process","note"].filter(k => ["drawing_no","name","grade","size","qty","unit_price","amount"].includes(k) || r.rows.some(x => x[k]));
+  $("#fdSum").textContent = r.rows.length ? `${r.rows.length} 行。検算(数量×単価=金額)が合う行 ${r.ok}${r.total ? ` ・ 資料の合計 ${yen(r.total)}` : ""}` : "";
+  $("#fdR").innerHTML = r.rows.length ? `<thead><tr><th></th>${ks.map(k => `<th>${esc(FF[k])}</th>`).join("")}</tr></thead><tbody>${r.rows.map(x => `<tr class="${x.ok?"":"ng"}" title="${esc(x.why.join(" / "))}"><td>${x.ok?'<b class="ok">✓</b>':'<b class="warn">⚠</b>'}</td>${ks.map(k => `<td style="${["qty","unit_price","amount"].includes(k)?"text-align:right":""}">${typeof x[k] === "number" ? x[k].toLocaleString() : esc(x[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody>` : `<tr><td class="sub" style="padding:14px">この割り振りでは、明細を1行も読めません。「単価」の列の位置を確かめてください</td></tr>`; }
+$("#fPg").addEventListener("pointerdown", ev => { const e = ev.target.closest(".eg"); if(!e || !FD) return; ev.preventDefault(); const [i, k] = e.dataset.e.split("|"), c = FD.fmt.columns, box = $("#fPg").getBoundingClientRect(), at = +i, nx = k === "x1" ? c[at+1] : null, tied = nx && Math.abs(nx.x0 - c[at].x1) <= 0.0005;
+  const lo = k === "x1" ? c[at].x0 + 0.006 : at ? c[at-1].x1 : 0, hi = k === "x0" ? c[at].x1 - 0.006 : nx ? (tied ? nx.x1 - 0.006 : nx.x0) : 1;
+  const mv = e2 => { const x = Math.min(hi, Math.max(lo, (e2.clientX - box.left) / box.width)); c[at][k] = x; if(tied) nx.x0 = x; fDraw(); }, up = () => { document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); fTest(); };
+  document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up); });
+$("#fdC").addEventListener("change", ev => { const i = ev.target.dataset.cf; if(i === undefined) return; FD.fmt.columns[+i].field = ev.target.value; fDraw(); fTest(); });
+$("#fdC").addEventListener("click", ev => { const c = FD.fmt.columns, d = ev.target.dataset; if(d.half !== undefined){ const x = c[+d.half], m = (x.x0 + x.x1) / 2; c.splice(+d.half + 1, 0, {field:"", x0:m, x1:x.x1}); x.x1 = m; } else if(d.cdel !== undefined){ const i = +d.cdel, x = c.splice(i, 1)[0]; if(i) c[i-1].x1 = x.x1; else if(c[0]) c[0].x0 = x.x0; } else return; fDraw(); fTest(); });
+$("#fdC").addEventListener("pointerover", ev => { const r = ev.target.closest("[data-r]"); $("#fPg").querySelectorAll(".cl").forEach(x => x.classList.toggle("hot", !!r && x.dataset.c === r.dataset.r)); });
+$("#fdAdd").onclick = () => { const c = FD.fmt.columns, l = c.length ? c[c.length-1].x1 : 0.05; if(l > 0.985) return fmsg("右に空きがありません。「分ける」で列を増やしてください", true); c.push({field: c.length ? "" : "unit_price", x0: l, x1: Math.min(1, l + 0.1)}); fDraw(); fTest(); };
+$("#fdMul").onchange = e => { FD.fmt.multi = e.target.value; fTest(); }; $("#fdR2").onchange = e => { FD.fmt.round2 = e.target.checked; fTest(); }; $("#fdFix").oninput = e => { FD.fmt.fix = e.target.value.split("\n").map(x => x.split(/[=＝]/)).filter(x => x.length === 2 && x[0].trim()); fTest(); };
+$("#fdGn").onchange = e => { FD.fmt.grade_note = e.target.checked; fTest(); };
+$("#fdSel").onchange = async e => { const id = e.target.value; if(!id) return fSet({...FD.draft, id:"", name:""}); try{ const j = await api("/api/buyq/format", {do:"open", file:FD.file, page:FD.page, id}); if(j.fmt) fSet(j.fmt); }catch(x){ fmsg(x.message, true); } };
+$("#fdDraft").onclick = () => { fSet({...FD.draft, id: FD.fmt.id, name: $("#fdNm").value}); fmsg("下書きに戻しました。まだ保存していません"); };
+$("#fdDel").onclick = async () => { const f = FD.fmt; try{ const j = await api("/api/buyq/format", {do:"delete", id:f.id}); FALL = j.formats; fSet({...f, id:""}); fmsg(`「${f.name}」を消しました。画面には残っているので、「保存」で戻せます`); }catch(e){ fmsg(e.message, true); } };
+async function fSave(){ FD.fmt.name = $("#fdNm").value.trim(); FD.fmt.src = {file: FD.file, page: FD.page}; const j = await api("/api/buyq/format", {do:"save", fmt:FD.fmt}); FALL = j.formats; FD.fmt.id = j.fmt.id; FD.fmt.name = $("#fdNm").value = j.fmt.name; fSel(); return j.fmt; }
+$("#fdSave").onclick = async () => { try{ const f = await fSave(); fmsg(`「${f.name}」を保存しました。これから届く「${nfkc(f.supplier)}」の資料も、この形で読みます`); }catch(e){ fmsg(e.message, true); } };
+$("#fdSaveR").onclick = async () => { try{ await fSave(); const fs = FD.files; $("#fd").close(); reread(fs); }catch(e){ fmsg(e.message, true); } };
+$("#fdX").onclick = () => $("#fd").close(); $("#fd").addEventListener("close", () => { FD = null; });
+$("#fdAi").onclick = async () => { $("#fdAi").disabled = true; try{ const j = await api("/api/buyq/format", {do:"ai", file:FD.file, page:FD.page, supplier:FD.supplier, taught:FD.taught, fmt:FD.fmt}); fmsg(j.ai.message, j.ai.state === "ng"); if(j.ai.state === "run") return fAiWait(); }catch(e){ fmsg(e.message, true); } $("#fdAi").disabled = false; };
+function fAiWait(){ const me = FD; $("#fdAi").disabled = true; const go = async () => { if(FD !== me) return; try{ const {ai} = await api(`/api/buyq/format?run=1&f=${encodeURIComponent(me.file)}&p=${me.page}`); if(FD !== me) return; if(ai.state === "run"){ fmsg(ai.message + "…"); return setTimeout(go, 4000); }
+    if(ai.fmt) fSet({...me.fmt, ...ai.fmt, id: me.fmt.id, name: $("#fdNm").value}); fmsg(ai.message + (ai.fmt ? "。まだ保存していません" : ""), ai.state === "ng"); }catch(e){ fmsg(e.message, true); } $("#fdAi").disabled = false; }; go(); }
+$("#fmBtn").onclick = fmtOpen;
+let RR = null;
+async function reread(files){ if(!files.length) return say("PDF の資料を選んでください", false); const human = $("#rrHum").checked;
+  try{ const r = await api("/api/buyq/reread", {files, human}); if(human) ROWS.forEach(x => { if(files.includes(x.file)) delete DIRTY[x.id]; }); SEL.clear(); $("#rrHum").checked = false; drawList(); rrShow(r); rrWait(); }catch(e){ say(e.message, false); } }
+function rrShow(r){ const t = !r.total ? "" : r.on ? `再取得中 ${r.done} / ${r.total} 件` : `再取得 ${r.total} 件: 明細 ${r.rows} 行` + (r.bad ? ` ・ 検算が合わない ${r.bad} 行` : "") + (r.kept ? ` ・ 人が直した欄 ${r.kept} 個は残しました` : "") + (r.none_n ? ` ・ 読めない ${r.none_n} 件` : "");
+  $("#rrSt").textContent = t; $("#rrSt").className = "small" + (!r.on && (r.none_n || r.bad) ? " warn" : ""); $("#rrSt").title = (r.none||[]).map(x => `${x.file}: ${x.why}`).join("\n"); }
+function rrWait(){ clearTimeout(RR); RR = setTimeout(async () => { try{ const {run} = await api("/api/buyq/format?run=1"); rrShow(run); if(run.on) return rrWait(); await load(); if(run.none_n) say(`${run.none_n} 件は読めませんでした(前の値のまま)。${run.none[0].why}`, false); }catch(e){ rrWait(); } }, 2500); }
+$("#rrBtn").onclick = () => reread(filesSel());
+api("/api/buyq/format?run=1").then(j => { if(j.run.on){ rrShow(j.run); rrWait(); } }).catch(() => {});
 $("#asBtn").onclick = () => assign($("#asSup").value);
 $("#sendSel").onclick = () => sendPages(pagesOf(SEL));
 $("#useSel").onclick = () => setIgnored(false);

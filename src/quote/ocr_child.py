@@ -33,6 +33,9 @@ def do(q: dict):
     if op == "buy":
         from quote import buy_quotes as bq
         return bq.ocr_doc(q["rel"], q["sup"], q["date"], q["name"], q["sha"])
+    if op == "look":                                     # 仕入先のフォーマット: 文字と縦の罫線
+        from quote import buy_format
+        return buy_format.look(q["rel"], int(q["page"]))
     raise ValueError(op)
 
 

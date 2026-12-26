@@ -855,6 +855,9 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/buyq/folder5":          # 【5】フォルダの資料の数・日時・まとめて解析の様子(2026-12-23)
                 from quote import buy5_batch
                 return self._send(200, buy5_batch.view(q.get("v") or ""))
+            if u.path == "/api/buyq/format":           # 仕入先ごとのフォーマットと、再取得の進み具合(2026-12-26)
+                from quote import buy_format as bf
+                return self._send(200, {"run": bf.state(), **({} if q.get("run") else {"formats": bf.all_(), "fields": bf.FIELDS, "multi": bf.MULTI}), **({"ai": bf.ai_state(q["f"], int(q.get("p") or 1))} if q.get("f") else {})})
             if u.path == "/api/buyq/watch":            # 30分ごとに見るフォルダ(2026-12-24)
                 from quote import buy_watch
                 return self._send(200, {**buy_watch.view(), "local": self._local()})
@@ -1752,6 +1755,35 @@ class H(BaseHTTPRequestHandler):
                     rows = rows + [x for x in bq.all_quotes() if bq.nk(x.get("supplier")) in ns]
                 threading.Thread(target=lambda: _buyq_recalc(bq.pages_for(rows)), daemon=True).start()
                 return self._send(200, {"ok": True, "n": len(its), "learned": learned})
+            if u.path in ("/api/buyq/format", "/api/buyq/reread"):      # フォーマットを覚える・選んだ資料の再取得(2026-12-26 ユーザー指示)
+                from quote import access_log as _al7, buy_format as bf, buy_quotes as bq, ocr_proc
+                b, who = self._body(), _al7.who(self._ip())
+                try:
+                    if u.path.endswith("reread"):
+                        return self._send(200, bf.reread([str(x) for x in b.get("files") or []], bool(b.get("human")), who, _buyq_recalc))
+                    do = b.get("do")
+                    if do == "delete":
+                        bf.delete(str(b["id"]))
+                        return self._send(200, {"ok": True, "formats": bf.all_()})
+                    if do == "save":
+                        f = bf.save(b["fmt"], who)
+                        print(f"仕入先FAX: 「{f['supplier']}」のフォーマット「{f['name']}」を保存しました")
+                        return self._send(200, {"ok": True, "fmt": f, "formats": bf.all_()})
+                    rel, pg = str(b["file"]), int(b.get("page") or 1)
+                    if BUY_PDF.resolve() not in (BUY_PDF / rel).resolve().parents or not (BUY_PDF / rel).is_file():
+                        return self._send(404, {"error": "資料が見つかりません"})
+                    if do == "ai":
+                        return self._send(200, {"ai": bf.ask_ai(rel, pg, str(b.get("supplier") or ""), b.get("taught") or [], b.get("fmt"))})
+                    ocr = bf.page(rel, pg)
+                    if do == "test":
+                        return self._send(200, bf.read(ocr, bf.clean(b["fmt"])))
+                    if b.get("id"):
+                        return self._send(200, {"fmt": next((bf.here(ocr, x) for x in bf.all_() if x["id"] == b["id"]), None)})
+                    fm = bf.pick(ocr, b.get("supplier"))[0]
+                    d = bf.draft(ocr, b.get("taught") or [])
+                    return self._send(200, {"draft": d, "use": bf.here(ocr, fm) if fm else None, "rot": ocr.get("rot") or 0, "ai": bf.ai_state(rel, pg)})
+                except (ValueError, ocr_proc.Off) as ex:            # 列の決め忘れなど: 画面に理由を出すだけ
+                    return self._send(400, {"error": str(ex)})
             if u.path == "/api/buyq/supplier_delete":   # 仕入先を一覧から消す / 元に戻す(undo)
                 b = self._body()
                 from quote import buy_quotes as bq
