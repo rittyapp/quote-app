@@ -504,7 +504,7 @@ if(r.status===401&&!done){try{const j=await r.clone().json();if(j&&j.auth==="req
   </div>
   <div class="form" data-save><label>補正値のメモ</label><input type="text" id="cNote"></div>
 </div></dialog>
-<dialog id="dAsk" style="max-width:460px"><div class="in"><p style="font-size:18px;font-weight:700;margin:4px 0 6px">保存しますか？</p>
+<dialog id="dCAsk" style="max-width:460px"><div class="in"><p style="font-size:18px;font-weight:700;margin:4px 0 6px">保存しますか？</p>
   <p class="small muted" style="margin:0 0 14px">「はい」で保存した値は、これから解析する図面に使います。今ある図面も変える時は「全案件再計算」を押してください。</p>
   <div class="row" style="gap:10px"><button id="cAskNo" style="min-width:110px">いいえ</button><button class="primary" id="cAskYes" style="min-width:110px">はい</button></div></div></dialog>
 
@@ -2197,8 +2197,8 @@ const cForm = ()=>{
 const tForm = ()=>({exe: $("#tDir").value.trim(), unit: $("#tUnit").value.trim(), remark: $("#tRemark").value.trim(), machining_to: "加工費単価", open_folder: $("#tOpen").checked}); let tSaved = "";
 const cCh = f => { try{ return !!f(); }catch(e){ return false; } };      // 調べられない時は「変えていない」とみなす(閉じられなくしない)
 const cWhat = ()=>({corr: cCh(()=> ptDirty || (cSig && cSig !== JSON.stringify(cForm()))), pend: !!cbPend, stock: cCh(()=> stD && stSaved && JSON.stringify(stForm()) !== stSaved), techs: cCh(()=> tSaved && tSaved !== JSON.stringify(tForm())), bulk: cCh(()=> uSaved && uSaved !== JSON.stringify(uForm()))});
-function cClose(){ if(Object.values(cWhat()).some(Boolean)){ if(!$("#dAsk").open) $("#dAsk").showModal(); return; } cShut(); }
-function cShut(){ if($("#dAsk").open) $("#dAsk").close(); if($("#dCorr").open) $("#dCorr").close(); }
+function cClose(){ if(Object.values(cWhat()).some(Boolean)){ if(!$("#dCAsk").open) $("#dCAsk").showModal(); return; } cShut(); }
+function cShut(){ if($("#dCAsk").open) $("#dCAsk").close(); if($("#dCorr").open) $("#dCorr").close(); }
 async function cSaveAll(all){
   const w = cWhat(), jobs = [];
   try{

@@ -32,3 +32,11 @@ def test_setup_zips():
         assert z.read(f"{n}/はじめにお読みください.txt").startswith(b"\xef\xbb\xbf")
         assert z.read(f"{n}/利用許諾書.txt").decode("utf-8-sig").split() == (ROOT / "docs/利用許諾書.txt").read_text(encoding="utf-8-sig").split()
     assert "lathe_mode.txt" in (ROOT / "セットアップ/setup_install.ps1").read_text(encoding="utf-8-sig")
+
+
+def test_no_duplicate_ids_in_pages():
+    import re
+    from collections import Counter
+    for p in (ROOT / "app").glob("*.html"):
+        t = re.sub(r"<script.*?</script>", "", p.read_text(encoding="utf-8"), flags=re.S)
+        assert not [k for k, n in Counter(re.findall(r'\sid="([^"$]+)"', t)).items() if n > 1], p.name
