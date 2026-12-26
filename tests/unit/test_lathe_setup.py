@@ -25,12 +25,15 @@ def test_first_run_starts_in_lathe_mode_only_when_nothing_is_saved(tmp_path, mon
 def test_setup_zips():
     for n in ("自動見積もりアプリサーバー初期設定", "自動見積もりアプリサーバー初期設定_旋盤モード"):
         z = zipfile.ZipFile(ROOT / f"{n}.zip")
-        assert len(z.infolist()) == 3 and all(i.flag_bits & 0x800 and i.filename.startswith(n + "/") for i in z.infolist())
+        assert len(z.infolist()) == 4 and all(i.flag_bits & 0x800 and i.filename.startswith(n + "/") for i in z.infolist())
         b = z.read(f"{n}/{n}.bat")
         t = b.decode("cp932")
         assert b.count(b"\n") == b.count(b"\r\n") and ("lathe_mode.txt" in t) == n.endswith("旋盤モード") and "GitHub" not in t
         assert z.read(f"{n}/はじめにお読みください.txt").startswith(b"\xef\xbb\xbf")
         assert z.read(f"{n}/利用許諾書.txt").decode("utf-8-sig").split() == (ROOT / "docs/利用許諾書.txt").read_text(encoding="utf-8-sig").split()
+        u = z.read(f"{n}/見積アプリのアンインストール.bat")
+        assert u == (ROOT / "セットアップ/見積アプリのアンインストール.bat").read_bytes() and u.count(b"\n") == u.count(b"\r\n") and u.decode("cp932").count("#PS#") == 1
+        assert "アプリの消し方" in z.read(f"{n}/はじめにお読みください.txt").decode("utf-8-sig")
     assert "lathe_mode.txt" in (ROOT / "セットアップ/setup_install.ps1").read_text(encoding="utf-8-sig")
 
 
